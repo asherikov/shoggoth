@@ -169,8 +169,9 @@ which knows nothing about the <domain> rewrite.
 YAML form, for a pod spec:
   {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
 
-JSON form, for the podSpecPatch in argo-workflows.yaml (a JSON
-document embedded in a YAML block scalar):
+JSON form, for a podSpecPatch (a JSON document embedded in a YAML
+block scalar) — the workflowDefaults default in
+argo-workflows.yaml, where it is the entire patch body:
   {{- include "shoggoth.podDnsConfigJson" . | nindent 10 }}
 */}}
 {{- define "shoggoth.podDnsConfig" -}}
@@ -181,7 +182,7 @@ dnsConfig:
 
 {{- define "shoggoth.podDnsConfigJson" -}}
 "dnsPolicy": "None",
-"dnsConfig": {{ include "shoggoth.dnsConfigJson" . }},
+"dnsConfig": {{ include "shoggoth.dnsConfigJson" . }}
 {{- end -}}
 
 {{/*

@@ -416,6 +416,171 @@ spec:
     synchronization:
       mutexes:
         - name: command-handler-worker-mutex
+    # git-cred sidecar, injected per-template rather than through
+    # workflowDefaults: this is one of the two templates whose
+    # container runs git — task / ci-failure / pr-update clone over
+    # SSH and push over HTTP+SSH against gitea, and
+    # GitCredentials().wait_until_ready gates the command on the
+    # sidecar's ready flag. A template-level podSpecPatch composes
+    # with the workflow-level one (DNS config only — see the
+    # workflowDefaults comment in the argo-workflows chart
+    # template): the controller applies the workflow patch first and
+    # this patch second (workflow/controller/workflowpod.go,
+    # processPodSpecPatch).
+    #
+    # The init container must run first: kubelet
+    # mounts the emptyDir as root:root with default perms, the sidecar
+    # runs as uid 1000 (securityContext.runAsUser below), and
+    # git-credential-cache refuses the directory if it's looser than
+    # 0700 — so we chown+chmod the mountpoint to 1000:1000/0700 as
+    # root before the sidecar starts. Without this, the sidecar's
+    # own `chmod 0700 /shoggoth/git-cred` leaves the dir
+    # `drwx------ root:root` and the main container (ccws / uid 1000)
+    # cannot traverse it, breaking every SSH clone and HTTPS push.
+    #
+    # git-cred is deliberately NOT a native sidecar (no container-level
+    # `restartPolicy: Always`). A native sidecar is restarted by the
+    # kubelet whenever it exits — including when argo's own
+    # `cleanUpPod` → `TerminateContainers` SIGTERMs it after `main`
+    # has completed. On a workflow pod (pod-level
+    # `restartPolicy: Never`) that makes an unbreakable loop: argo
+    # terminates git-cred, the kubelet restarts it, argo terminates
+    # it again. The pod phase never reaches a terminal value, so
+    # `assessNodeStatus` keeps returning NodeRunning, the workflow DAG
+    # never advances past the first step, and every step eventually
+    # fails with "retry exceeded workflow deadline". Symptom on the
+    # cluster: `Back-off restarting failed container git-cred` plus a
+    # growing `RESTARTS` count on a step whose `main` and `wait`
+    # containers had already exited 0.
+    #
+    # Without the container-level restartPolicy, git-cred inherits the
+    # pod's `restartPolicy: Never`, so once argo terminates it stays
+    # terminated. The pod then reaches a terminal phase and argo
+    # resolves the node: `assessNodeStatus` maps PodSucceeded to
+    # NodeSucceeded directly, and for PodFailed `inferFailedReason`
+    # explicitly ignores sidecar exit codes 137/143 (the codes argo's
+    # own `TerminateContainers` produces) before returning NodeSucceeded
+    # on `mainContainerSucceeded && waitContainerSucceeded`.
+    #
+    # git-cred and `main` therefore start concurrently rather than
+    # sidecar-first. That is not a gap in gating: a native sidecar only
+    # waits for git-cred's container to start, not for its readinessProbe
+    # (no startupProbe is set), so main never waits on the daemons either
+    # way. The real gate is the
+    # /shoggoth/git-cred/ready flag, which consumers poll — see
+    # `GitCredentials().wait_until_ready` in the workflow scripts.
+    #
+    # K8s also exposes a `startOrder` field on Container that would gate
+    # the main container on git-cred's readinessProbe; we intentionally
+    # do not set it because shoggoth's running k3s build does not expose
+    # `startOrder` in its apiserver OpenAPI v2 — `kubectl apply` rejects
+    # it with "field not declared in schema", and even if accepted, the
+    # kubelet would not honour it. The readinessProbe is therefore
+    # purely diagnostic (kubectl describe pod, Events). failureThreshold
+    # 60 s is 2× the 30 s sidecar bootstrap budget to absorb ssh-keyscan
+    # retries against a freshly-started gitea-ssh pod.
+    #
+    # terminationMessagePolicy: FallbackToLogsOnError makes the
+    # sidecar's FATAL line (e.g. `git-cred-bootstrap: FATAL:
+    # ssh-keyscan failed on git.<domain>`) land in
+    # `containerState.terminated.message` so `kubectl describe pod`
+    # surfaces it on failure instead of leaving it in the truncated
+    # log buffer. Mirrors the slave-dind / slave-term templates.
+    #
+    # The wait-bootstrap init container mirrors the controller's own
+    # wait-bootstrap (which protects the argo-workflow-controller
+    # Deployment itself): it blocks the pod until the two
+    # externalsecrets the sidecar reads via secretKeyRef are Ready, so
+    # the kubelet cannot resolve an empty Secret value. RBAC for the
+    # `argo` SA is the `argo-workflow-pod-bootstrap-wait` RoleBinding.
+    # Each wait is guarded by a `kubectl get`: a disabled service
+    # deletes its ExternalSecret, and waiting on an absent CR would
+    # sit at NotFound until the timeout and fail a pod for a secret it
+    # was never going to have.
+    #
+    # The git-cred + git-cred-bootstrap volumes come from this patch;
+    # the main container's own git-cred mount resolves against the
+    # template's `volumes:` below — the controller resolves
+    # volumeMounts before it applies the patch (see the
+    # workflowDefaults comment in the argo-workflows chart template).
+    # An identical patch lives on slave-test's `check` template; the
+    # two copies must stay identical.
+    podSpecPatch: |
+      {
+        "initContainers": [
+          {
+            "name": "wait-bootstrap",
+            "image": "asherikov/shoggoth_tools:host",
+            "imagePullPolicy": "IfNotPresent",
+            "env": [
+              {"name": "SHOGGOTH_NAMESPACE", "value": "{{workflow.parameters.SHOGGOTH_NAMESPACE}}"}
+            ],
+            "command": ["bash", "-c"],
+            "args": ["set -euo pipefail\nNS=\"{{workflow.parameters.SHOGGOTH_NAMESPACE}}\"\nTIMEOUT=\"600s\"\n# Wait for the externalsecrets the git-cred sidecar reads via\n# secretKeyRef to be Ready (= the K8s Secret is populated).\n# Without this wait the pod can start before the external-secrets\n# controller has synced, the kubelet resolves the secretKeyRef to an\n# empty value, and SSH_ID_RSA reaches the sidecar as \"\" — bootstrap.sh\n# then fatal()s, and on a restartPolicy: Never pod that is a pod\n# failure, not a retry.\n# Mirrors the controller's wait-bootstrap (which protects the\n# argo-workflow-controller Deployment itself) so workflow pods have\n# the same gate. RBAC for the `argo` SA is granted by the\n# `argo-workflow-pod-bootstrap-wait` RoleBinding.\n# Each wait is guarded by a `kubectl get`: a disabled service deletes\n# its ExternalSecret, and waiting on an absent CR would sit at NotFound\n# until the timeout and fail a pod for a secret it was never going to\n# have.\nfor es in gitea-slave-token-pull ssh-slave-private-key-pull; do\n  if kubectl get \"externalsecret/${es}\" -n \"${NS}\" >/dev/null 2>&1; then\n    kubectl wait --for=condition=Ready --timeout=\"${TIMEOUT}\" -n \"${NS}\" \"externalsecret/${es}\" || { echo \"FAIL: externalsecret/${es} not Ready after ${TIMEOUT}\"; exit 1; }\n    echo \"wait-bootstrap: externalsecret/${es} Ready\"\n  else\n    echo \"wait-bootstrap: externalsecret/${es} absent — skipping\"\n  fi\ndone"],
+            "resources": {
+              "requests": {"memory": "32Mi", "cpu": "50m"},
+              "limits": {"memory": "64Mi", "cpu": "200m"}
+            }
+          },
+          {
+            "name": "init-git-cred-perms",
+            "image": "asherikov/shoggoth_tools:host",
+            "imagePullPolicy": "IfNotPresent",
+            "command": ["sh", "-c"],
+            "args": ["set -eu\nchown 1000:1000 /shoggoth/git-cred\nchmod 0700 /shoggoth/git-cred"],
+            "volumeMounts": [
+              {"name": "git-cred", "mountPath": "/shoggoth/git-cred"}
+            ],
+            "resources": {
+              "requests": {"memory": "16Mi", "cpu": "10m"},
+              "limits": {"memory": "32Mi", "cpu": "50m"}
+            }
+          }
+        ],
+        "containers": [
+          {
+            "name": "git-cred",
+            "image": "asherikov/shoggoth_tools:host",
+            "imagePullPolicy": "IfNotPresent",
+            "command": ["/bin/bash", "/git-cred/bootstrap.sh"],
+            "env": [
+              {"name": "SHOGGOTH_DOMAIN", "value": "{{workflow.parameters.SHOGGOTH_DOMAIN}}"},
+              {"name": "SHOGGOTH_NAMESPACE", "value": "{{workflow.parameters.SHOGGOTH_NAMESPACE}}"},
+              {"name": "SSH_ID_RSA", "valueFrom": {"secretKeyRef": {"name": "ssh-slave-private-key", "key": "ssh-id-rsa"}}},
+              {"name": "GITEA_SLAVE_TOKEN", "valueFrom": {"secretKeyRef": {"name": "gitea-slave-token", "key": "token"}}}
+            ],
+            "volumeMounts": [
+              {"name": "git-cred", "mountPath": "/shoggoth/git-cred"},
+              {"name": "git-cred-bootstrap", "mountPath": "/git-cred", "readOnly": true}
+            ],
+            "resources": {
+              "requests": {"memory": "32Mi", "cpu": "20m"},
+              "limits": {"memory": "64Mi", "cpu": "100m"}
+            },
+            "securityContext": {
+              "runAsUser": 1000
+            },
+            "terminationMessagePolicy": "FallbackToLogsOnError",
+            "readinessProbe": {
+              "exec": {
+                "command": ["sh", "-c", "test -f /shoggoth/git-cred/ready"]
+              },
+              "initialDelaySeconds": 0,
+              "periodSeconds": 1,
+              "timeoutSeconds": 1,
+              "successThreshold": 1,
+              "failureThreshold": 60
+            }
+          },
+          {
+            "name": "main"
+          }
+        ],
+        "volumes": [
+          {"name": "git-cred", "emptyDir": {}},
+          {"name": "git-cred-bootstrap", "configMap": {"name": "git-cred-bootstrap", "defaultMode": 493}}
+        ]
+      }
     container:
       image: registry.{{workflow.parameters.SHOGGOTH_DOMAIN}}/slave:noble
       imagePullPolicy: IfNotPresent

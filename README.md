@@ -1009,7 +1009,9 @@ Two caveats when declaring one:
   `secretKeyRef` dependency on `ai-default-token` and `gitea-slave-token` —
   runs first, so the poll’s 300 s budget only starts once those Secrets
   exist.
-- the Argo workflow `podSpecPatch` waits for two ExternalSecrets to reach
+- the per-template Argo `podSpecPatch` — on command-handler's worker-step
+  and slave-test's check, the two templates whose containers run git —
+  waits for two ExternalSecrets to reach
   Ready before the workflow pod starts. `kubectl wait` is the only mechanism
   that blocks on a CR condition, and it is an internal LIST + WATCH: the LIST
   establishes the resourceVersion and the WATCH streams the condition change,
@@ -1017,10 +1019,13 @@ Two caveats when declaring one:
   uses `kubectl wait` therefore needs `list` and `watch` on the
   externalsecrets it waits for, on top of `get`.
 
-Each wait carries the same `services.<x>.enabled` guard as the object it
-waits for, so `make stop SERVICE=<x>` — which flips the toggle and deletes
-the workloads the chart owns for that service — cannot leave a pod waiting
-on a resource that is no longer supposed to exist.
+Each chart-rendered wait carries the same `services.<x>.enabled` guard as the
+object it waits for, so `make stop SERVICE=<x>` — which flips the toggle and
+deletes the workloads the chart owns for that service — cannot leave a pod
+waiting on a resource that is no longer supposed to exist. The workflow-pod
+wait lives in a verbatim file with no Helm pass, so it guards each wait with
+a `kubectl get` instead: a disabled service's ExternalSecret is gone, and the
+wait skips it rather than sitting at NotFound until its timeout.
 
 **Labels.** `shoggoth.labels` and `shoggoth.selectorLabels` set the standard
 label set. `shoggoth.labelsWithMap` overrides individual keys — the
@@ -1044,7 +1049,9 @@ written down exactly once:
     {{- include "shoggoth.podDnsConfig" . | nindent 6 }}       # pod spec
     {{- include "shoggoth.podDnsConfigJson" . | nindent 10 }}  # podSpecPatch
 
-The JSON form is for `argo-workflows.yaml`, whose `podSpecPatch` is a JSON
+The JSON form is for the Argo `podSpecPatch`s — the workflowDefaults default
+in `argo-workflows.yaml` and the per-template sidecar patches in
+`command-handler.yaml` / `slave-test.yaml` — each a JSON
 document embedded in a YAML block scalar. Do not hand-write a
 `dnsPolicy` / `dnsConfig` block instead: the search list is what keeps a
 pod's resolution in step with the namespace's, and two copies of it drift.
