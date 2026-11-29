@@ -139,10 +139,8 @@ class HttpApiClient:
         for non-JSON bodies, ``(status, body_dict)`` for JSON bodies.
         The body is best-effort — callers that only need the status
         code should use ``http_status`` instead. This is the
-        counterpart used by the token-validation checks (e.g.
-        ``SlaveToken._api_rejects_token``) where the operator
-        wants to know *who* the stored token authenticates as,
-        not just that the call succeeded.
+        counterpart for checks that need to know *who* a stored token
+        authenticates as, not just that the call succeeded.
         """
         req = Request(url, headers=headers or {}, method="GET")
         try:
@@ -163,7 +161,7 @@ class HttpApiClient:
     def _headers(self):
         """Default headers for token-authenticated JSON requests.
 
-        Includes Content-Type/accept because every public Gitea/Redmine
+        Includes Content-Type/accept because every public JSON
         endpoint expects application/json. Endpoints that need a
         different Accept (e.g. ``.diff``) build their own Request and
         pass headers via ``_auth_header`` directly.
@@ -211,8 +209,8 @@ class HttpApiClient:
 
         On HTTP/URL/OS error logs the canonical warning and returns the
         ``_http_warn`` return value (``None`` — falsy). Used by ``put``
-        and ``delete``: both only need the success/failure signal and
-        were duplicated apart from the verb. ``payload`` defaults to
+        and ``delete``: both only need the success/failure signal.
+        ``payload`` defaults to
         ``None`` so ``delete`` (no body) and ``put`` (optional body)
         share the same plumbing.
         """
@@ -275,8 +273,7 @@ class HttpApiClient:
 
         Marked staticmethod because it doesn't touch any per-instance
         state — it's a generic pagination loop shared by every
-        subclass's list endpoint (``Gitea.list_orgs``, ``Gitea.list_branches``,
-        ``Github.list_repos``, etc.). Static so subclasses can't
+        subclass's list endpoint. Static so subclasses can't
         accidentally inherit a hook into ``self``.
 
         Returns ``[]`` on transport failure (the first ``data is
@@ -312,15 +309,9 @@ class HttpApiClient:
           ``(items, None)``
 
         Callers branch on ``error is not None``: a transport failure
-        is a hard error (the caller must ``die()`` so the step reports
-        it); an empty list on a list endpoint is just a fact about
-        the org / repo. ``_paginate`` collapses the two to ``[]``,
-        which silently skips the org — the failure the
-        ``SlaveAccess._add_to_mirrored_repos`` /
-        ``_ensure_force_push_access`` defensive checks surface.
-        ``list_org`` etc. remain on the class for callers that
-        legitimately do not need to distinguish; new callers use
-        ``get_list``.
+        is a hard error; an empty list on a list endpoint is just a
+        fact about the org / repo. ``_paginate`` collapses the two to
+        ``[]``, which silently skips the org.
         """
         page = 1
         items = []

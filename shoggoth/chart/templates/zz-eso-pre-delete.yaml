@@ -19,9 +19,9 @@
   controller, but it does NOT need OpenBao or any other provider.
 
   So on every uninstall the controller gets its SIGTERM at roughly the same
-  moment the 19 ExternalSecret deletes arrive, controller-runtime cancels the
+  moment the ExternalSecret deletes arrive, controller-runtime cancels the
   manager context, and the finalizers are never removed. The CRs stay
-  Terminating forever, and Helm's `WaitForDelete` (helm >= 3.17 polls every
+  Terminating forever, and Helm's `WaitForDelete` (polls every
   deleted object until it is NotFound, under the --timeout context) blocks
   for the whole timeout:
 
@@ -49,8 +49,6 @@
       (it is unhealthy, or the service was toggled off), the hook clears the
       finalizers itself — the objects are already terminating, so this only
       completes a delete that was requested anyway;
-    - if even that fails, it says so and exits 0, leaving the
-      forced-cleanup fallback as the backstop.
     - if it cannot READ the cluster at all, it says that too, and says that
       it cleared nothing. A count that ends in `2>/dev/null | wc -l`
       reports zero for an API server it cannot reach — the error goes to
@@ -200,11 +198,8 @@ spec:
       {{- end }}
       containers:
         - name: teardown
-          # Same tools image as every other kubectl-using container in this
-          # chart. It must NOT be registry.k8s.io/*: that registry is not in
-          # the k3s mirror list (shoggoth/shoggoth.nix) and the cluster is
-          # offline-first, so such a pod never pulls and the Job dies with
-          # BackoffLimitExceeded — which fails the whole release.
+          # The tools image is pinned for the reason zz-crd-ready-wait.yaml
+          # gives.
           image: asherikov/shoggoth_tools:host
           imagePullPolicy: IfNotPresent
           env:
@@ -215,8 +210,9 @@ spec:
             - name: RELEASE_NAME
               value: {{ .Release.Name }}
             # How long to wait for the controller to drain the finalizers.
-            # A healthy controller needs a couple of seconds for 19 CRs;
-            # this budget only has to be long enough to see that happen.
+            # A healthy controller needs a couple of seconds for the CRs of
+            # this release; this budget only has to be long enough to see that
+            # happen.
             # It must stay well below the uninstall --timeout, because Helm
             # aborts the uninstall when a hook outlives that deadline.
             - name: DRAIN_TIMEOUT_SECONDS

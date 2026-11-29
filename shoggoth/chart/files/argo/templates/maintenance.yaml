@@ -4,7 +4,7 @@
 # Single-flight via synchronization mutex, so a submitted run queues in
 # Pending until the holder completes instead of racing it. DAG ordering
 # preserves only the real cross-step dependencies; steps with
-# disjoint state run in parallel. The five levels are:
+# disjoint state run in parallel. The levels are:
 #   L0  setup-argo-webhooks               ┐ setup-redmine-argo-webhook (Redmine,
 #                                          ┘   independent of Gitea webhook state)
 #   L1  setup-redmine-webhooks (after L0)  ┐ gitea-ldap-sync             ┐ redmine-ldap-sync
@@ -32,7 +32,7 @@ spec:
   # Required by the submit-time validator (workflow/validate/validate.go):
   # templates referencing {{workflow.parameters.SHOGGOTH_*}} must resolve
   # to a declared parameter here. Values are fetched from the
-  # shoggoth-workflow-config ConfigMap at admission time. All four are
+  # shoggoth-workflow-config ConfigMap at admission time. All are
   # referenced in the inline step templates below (shoggoth-tools-step,
   # argo-webhook-step, redmine-webhook-step, redmine-argo-webhook-step,
   # secret-bootstrap-step).

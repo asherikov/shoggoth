@@ -1,12 +1,12 @@
 {{- /*
   templates/basic-memory.yaml — basic-memory MCP + silverbullet UI.
-  Two deployments share a single PVC.
+  The MCP and UI Deployments share a single PVC.
 
-  Two `app:` labels: `basic-memory` (the MCP Deployment) and
+  Each carries its own `app:` label: `basic-memory` (the MCP Deployment) and
   `basic-memory-ui` (the silverbullet UI). Each is toggled on its own, and
-  the PVC follows the union of the two toggles because both Deployments
-  mount it — leaving the UI on with the MCP off must not orphan it against
-  a missing claim.
+  the PVC follows the union of the toggles because the Deployments mount it
+  — leaving the UI on with the MCP off must not orphan it against a missing
+  claim.
 */}}
 {{- if or (include "shoggoth.isServiceEnabled" (list . "basic-memory")) (include "shoggoth.isServiceEnabled" (list . "basic-memory-ui")) }}
 apiVersion: v1
@@ -21,9 +21,6 @@ metadata:
     shoggoth.io/group: ai
     shoggoth.io/exposure: internal
   annotations:
-    # Kept across `helm uninstall` so uninstalling stops the workloads but
-    # preserves data. Reinstall adopts it: shoggoth.labels survives
-    # uninstall, so Helm's ownership check still passes.
     helm.sh/resource-policy: keep
 spec:
   accessModes:

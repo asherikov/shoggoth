@@ -5,12 +5,10 @@
 # Submit action on the template in the Argo UI (http://argo.<domain>/).
 #
 # Mechanism (both halves are plain Docker Registry HTTP API V2 calls
-# against the in-cluster `registry` Service on its fixed port 80
-# (chart/templates/_helpers.tpl:shoggoth.registryServicePort); zot runs
-# with anonymous access, so no credentials are needed):
+# against the in-cluster `registry` Service on its fixed port 80; zot
+# runs with anonymous access, so no credentials are needed):
 #   evict  — DELETE /v2/<repo>/manifests/<tag> drops the cached tag. 404
-#            (tag not cached) counts as success, matching
-#            ansible/drop_image_tag.yml.
+#            (tag not cached) counts as success.
 #   repull — GET the same path. zot's on-demand sync extension sees the
 #            manifest miss, fetches the image from the upstream
 #            registries (probed in the order configured in the registry
@@ -68,8 +66,7 @@ spec:
     #
     # No SHOGGOTH_* parameters, unlike the other templates: the
     # workflow-scripts volume is a workflow-level default injected by
-    # workflowDefaults' `volumes:` (chart/templates/argo-workflows.yaml,
-    # Helm-rendered instance dir), the registry is reached on its fixed
+    # workflowDefaults' `volumes:`; the registry is reached on its fixed
     # in-cluster Service port, and SHOGGOTH_DOMAIN — the one env var
     # state.py's Parameters() demands of every shoggoth.py command — is
     # bound straight from the shoggoth-workflow-config ConfigMap in the
@@ -166,7 +163,7 @@ spec:
         value: "11400"
       volumeMounts:
       # The volume itself is a workflow-level default injected by
-      # workflowDefaults' `volumes:` (chart/templates/argo-workflows.yaml)
+      # workflowDefaults' `volumes:`
       # — merged into every workflow's spec before the controller builds
       # its pods — so this template declares no `volumes:` and no
       # SHOGGOTH_INSTANCE_DIR parameter. It must come from

@@ -7,8 +7,7 @@
 # file, and a `--set services.<key>.enabled=false` layers over those.
 #
 # Template comments say only what is specific to the file they open: what it
-# renders, who consumes it, what gate it follows. The shared house rules live
-# in README "Chart template conventions".
+# renders, who consumes it, what gate it follows.
 
 # Chart naming. templates/_helpers.tpl dereferences .Values.shoggoth.* in
 # `shoggoth.name` and `shoggoth.fullname`, so this map MUST exist even when
@@ -184,10 +183,10 @@ gadget:
   # configures containerd rather than the daemon's registry client. This image
   # needs a direct path to ghcr.io from the pod network.
   gadgetImage: ghcr.io/inspektor-gadget/gadget/top_tcp:v0.58.0
-  # The otel-metrics endpoint. ONE spelling, consumed by the daemon's listen
-  # address, the Service below and the otelcol scrape job in
-  # templates/otelcol.yaml, so the three cannot drift apart. It is also IG's
-  # own default, which is why it is not a per-instance value.
+  # The otel-metrics endpoint. A single spelling, consumed by the daemon's
+  # listen address, the Service below and the otelcol scrape job in
+  # templates/otelcol.yaml, so the consumers cannot drift apart. It is also
+  # IG's own default, which is why it is not a per-instance value.
   metricsPort: "2224"
   # top_tcp ships with no metrics annotations, so everything the otel-metrics
   # operator needs is passed here. The comma-separated form is required: the
@@ -213,8 +212,7 @@ gadget:
   # key set — without addr_raw/port two connections from one process to
   # different external IPs would collide and freeze the snapshot at its last
   # good value. comm is also in the eBPF key but is not a datasource field, so
-  # it cannot join the set. The README's Service Map section carries the full
-  # rationale.
+  # it cannot join the set.
   #
   # Sum sent_raw alone: a link between two pods in the same namespace is
   # recorded once per socket direction, so sent_raw + received_raw would count

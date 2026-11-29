@@ -21,9 +21,6 @@ metadata:
     app.kubernetes.io/component: registry
     shoggoth.io/exposure: external
   annotations:
-    # Kept across `helm uninstall` so uninstalling stops the workloads but
-    # preserves data. Reinstall adopts it: shoggoth.labels survives
-    # uninstall, so Helm's ownership check still passes.
     helm.sh/resource-policy: keep
 spec:
   accessModes:
@@ -131,7 +128,7 @@ spec:
   # replicas: 1 defaults to maxUnavailable 25% (floors to 0) and maxSurge 25%
   # (rounds to 1), so any pod-template change starts a second zot first: it
   # crash-loops on "address already in use", the old ReplicaSet is never scaled
-  # down, and `helm upgrade --wait` blocks until it times out. The overlap is
+  # down and the rollout never converges. The overlap is
   # also destructive -- the new pod's cleanup-sync-staging init container rm -rf's
   # every .sync directory in the shared data PVC while the old, still-serving
   # zot is writing into them.

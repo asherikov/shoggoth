@@ -15,48 +15,26 @@ from .state import params, secrets_store
 class Gitea(HttpApiClient):
     def __init__(self, read_tokens=True):
         # Lazy validation: ``Parameters`` doesn't make GITEA_SERVER_URL
-        # required because the Redmine-only maintenance steps
-        # (``redmine-argo-webhooks``, ``redmine-ldap-sync``) deliberately
-        # don't inject it — they never instantiate a ``Gitea`` client.
-        # When the program does construct one, the env var must be set
-        # or every API call would silently target ``/api/v1`` (a
-        # nonsensical URL on the pod's empty API base). Fail loudly
-        # at this natural boundary instead.
+        # required because not every entrypoint instantiates a
+        # ``Gitea`` client. When the program does construct one, the
+        # env var must be set or every API call would silently target
+        # ``/api/v1`` (a nonsensical URL on an empty API base). Fail
+        # loudly at this natural boundary instead.
         if not params.gitea_server_url:
             die("GITEA_SERVER_URL is required for Gitea-using commands")
         self.api_url = params.gitea_server_url + "/api/v1"
-        # Read the Gitea token from K8s. The ``server`` token carries
-        # the site-admin scopes the maintenance scripts need
-        # (``gitea-ldap-sync``, ``slave-access``, ``ssh-key`` etc.);
-        # the ``slave`` token is the fallback for contexts that don't
-        # need admin scope (``github-mirror-sync``). When the script
-        # runs against the web-internal api-proxy (``api.${DOMAIN}``)
-        # the proxy replaces whatever Authorization header we send
-        # with the real slave token, so an empty token is acceptable
-        # in that case — see the lenience block below.
+        # Read the Gitea token from K8s. The ``server`` token carries the
+        # site-admin scopes the maintenance scripts need. When the client
+        # runs against the api-proxy the proxy replaces whatever
+        # Authorization header we send with the real slave token, so an
+        # empty token is acceptable in that case — see the lenience block
+        # below.
         #
-        # ``read_tokens=False`` skips the two ``kubectl get
-        # secret`` round-trips. The dispatcher
-        # (``shoggoth/workflow/dispatch.py``) opts into
-        # this because (a) its pod runs under
-        # ``shoggoth-sandbox-spawner`` SA which is
-        # scoped to pods/services CRUD only — no ``get`` on
-        # gitea-slave-token / gitea-server-token — so each read
-        # would 403 with "secrets 'gitea-server-token' is
-        # forbidden", (b) the dispatcher's Gitea usage is
-        # limited to payload introspection (read on the
-        # in-memory payload, no API calls that need a token) and
-        # the sandbox branch's ``post_pr_comment`` call goes
-        # through the api-proxy at api.${DOMAIN}/gitea, where
-        # web-internal injects the argo-webhook-receiver /
-        # gitea-slave bearer token for the dispatcher. Skipping
-        # the reads keeps the dispatcher pod logs free of the
-        # two 403 lines and avoids the wasted kubectl
-        # round-trips on every webhook delivery.
+        # ``read_tokens=False`` skips the token read; the
+        # api-proxy injects the bearer token for callers that use it.
         if read_tokens:
-            self.token = (secrets_store.read("gitea/server-token", key="token")
-                          or secrets_store.read("gitea/slave-token", key="token")
-                          or "")
+            self.token = (secrets_store.read("gitea/server-token",
+                                             key="token") or "")
         else:
             self.token = ""
         if not self.token:
@@ -64,19 +42,15 @@ class Gitea(HttpApiClient):
             if hostname.startswith("api."):
                 log("No Gitea client token configured; relying on api service proxy to inject Authorization")
             else:
-                die("Neither gitea-server-token nor gitea-slave-token is readable "
-                    "from K8s; grant the script's SA `get` on those Secrets")
+                die("gitea-server-token is not readable from K8s; "
+                    "grant the script's SA `get` on that Secret")
         self.domain = params.shoggoth_domain
         # Initialise to ``{}`` (not ``None``) so the ``get_*`` payload
         # accessors (``get_repo_full_name`` / ``get_pr_number`` / etc.)
         # don't ``AttributeError: 'NoneType' object has no attribute
-        # 'get'`` if ``load_payload`` is never called.
-        # ``DispatchCommand`` intentionally skips ``load_payload``
-        # for ``sandbox`` because the sandbox handler's payload
-        # accessors all read keys that may legitimately be absent (and
-        # should return a default empty string / None rather than
-        # crashing). Maintenance commands that don't need the payload
-        # never call ``load_payload`` either, so this default matters
+        # 'get'`` if ``load_payload`` is never called. Callers whose
+        # payload accessors read keys that may legitimately be absent
+        # skip ``load_payload`` on purpose, so this default matters
         # for them too.
         self._payload = {}
 
@@ -127,27 +101,24 @@ class Gitea(HttpApiClient):
         return self._payload.get("pull_request", {}).get("head", {}).get("ref", "")
 
     def has_review(self):
-        # Gitea's PullRequestPayload struct serialises the `Review *ReviewPayload`
-        # field WITHOUT `omitempty` (modules/structs/hook.go in gitea/gitea),
-        # so pull_request_review_request events (action=review_requested /
-        # review_request_removed) arrive here as `"review": null` — the key is
-        # present but the value is None. `dict.get("review")` returns None in
+        # Gitea serialises the review field without ``omitempty``, so
+        # pull_request_review_request events arrive here as
+        # ``"review": null`` — the key is
+        # present but the value is None. ``dict.get("review")`` returns None in
         # that case (the default-{} only fires when the key is *absent*); a
         # truthiness check is the predicate the rest of this class already
-        # relies on via `_payload.get("review") or {}`. Without the truthiness
-        # check, is_review_by_slave_user() crashes with
-        # AttributeError: 'NoneType' object has no attribute 'get' before
-        # the action=="review_requested" branch (the one actually meant
-        # for review-request events) can run.
+        # relies on via ``_payload.get("review") or {}``. Without the
+        # truthiness check, ``is_review_by_slave_user()`` crashes with
+        # AttributeError: 'NoneType' object has no attribute 'get'.
         return bool(self._payload.get("review"))
 
     def is_review_by_slave_user(self):
         slave_user = params.shoggoth_slave_user
-        # `or {}` (not `.get("review", {})`): on pull_request_review_request
-        # events Gitea serialises the `Review *ReviewPayload` field WITHOUT
-        # `omitempty`, so `"review": null` arrives — the key is present but
-        # the value is None. `.get(key, {})` only falls back when the key
-        # is *absent*; the `or {}` coercion handles both. Without it this
+        # ``or {}`` (not ``.get("review", {})``): on
+        # pull_request_review_request events ``"review": null`` arrives
+        # — the key is present but
+        # the value is None. ``.get(key, {})`` only falls back when the key
+        # is *absent*; the ``or {}`` coercion handles both. Without it this
         # method raises AttributeError on the very payloads the predicate
         # is meant to safely return False for.
         review = self._payload.get("review") or {}
@@ -263,12 +234,8 @@ class Gitea(HttpApiClient):
         names ``pull`` / ``push`` / ``admin`` / ``maintain`` /
         ``triage`` booleans.
 
-        Returns ``None`` (not False) on lookup failure — the caller
-        distinguishes "Gitea said no" from "we don't know". The
-        ``_preflight_push`` consumer treats ``None`` as
-        fail-closed (it would rather over-refuse than commit to a
-        destructive local op on a permission state it cannot
-        read).
+        Returns ``None`` (not False) on lookup failure — the
+        caller distinguishes "Gitea said no" from "we don't know".
         """
         data = self.get_repo(repo_full)
         if not data:
@@ -299,8 +266,8 @@ class Gitea(HttpApiClient):
         file line the comment anchors to), ``body`` (all
         participants combined as ``[login]: body`` blocks, sorted
         by comment id) and ``commit_id`` (the root comment's
-        ``CommitSHA``, used by the caller's outdated check).
-
+        by comment id) and ``commit_id`` (the root comment's
+        ``CommitSHA``).
         Resolution is evaluated per THREAD, not per comment:
         Gitea resolves a conversation by writing
         ``resolve_doer_id`` onto the single root comment row
@@ -389,27 +356,23 @@ class Gitea(HttpApiClient):
         participants, or ``None`` if no such thread
         exists (or all its comments are resolved).
 
-        Used by the ``/do`` slash command, which is
-        reply-only: the triggering ``/do`` comment must
+        Reply-only: the triggering ``/do`` comment must
         be a reply to a specific review comment (so the
         thread anchor is recoverable by id-lookup
         against the per-review comments endpoint — see
         ``find_review_comment_by_id``, since the webhook
-        payload itself only carries the reply's ``id``;
-        the dispatcher feeds those recovered
-        ``path``/``position`` values into this function
-        as the anchor). The workflow then asks Gitea
-        for JUST that thread and feeds its body to the
-        agent — no other comments on the PR are visible
-        to the agent. This is the load-bearing property
-        for the "``/do`` should never apply to all
-        comments in the MR" requirement: a function that
-        returns the full PR comment list (even if
-        filtered client-side afterwards) makes it
-        easy for the agent to be re-introduced to
-        the rest of the comments via MCP reads; a
-        function that returns ONE thread, by
-        contract, cannot leak the rest.
+        payload itself only carries the reply's ``id``).
+        Gitea is asked for JUST that thread and its body
+        is fed to the agent — no other comments on the PR
+        are visible to the agent.
+        This is the load-bearing property for the
+        "``/do`` should never apply to all comments in
+        the MR" requirement: a function that returns
+        the full PR comment list (even if filtered
+        client-side afterwards) makes it easy for the
+        agent to be re-introduced to the rest of the
+        comments via MCP reads; a function that returns
+        ONE thread, by contract, cannot leak the rest.
 
         The Gitea REST API does not expose a
         "list review comments filtered by
@@ -506,24 +469,10 @@ class Gitea(HttpApiClient):
         database id, or ``None`` if no review comment with that
         id exists on the PR.
 
-        Used by the ``/do`` slash command's dispatcher to
-        recover the inline anchor ``(path, position,
-        pull_request_review_id)`` for the comment that triggered
-        the webhook. The webhook's
-        ``IssueCommentPayload.Comment`` struct
-        (``modules/structs/issue_comment.go``) carries only
-        the ``id`` — ``path``/``position`` are not serialised —
-        because the reply path
-        (``routers/api/v1/repo/pull_review.go`` →
-        ``CreateCodeComment`` → ``notify_service.CreateIssueComment``
-        → ``convert.ToAPIComment``) goes through the
-        stripped-down ``*api.Comment`` converter
-        (``services/convert/issue_comment.go``) instead of
-        the ``*api.PullReviewComment`` converter used by the
-        ``/reviews/{id}/comments`` REST endpoint
-        (``services/convert/pull_review.go``, which DOES
-        carry ``Path``/``LineNum``). The dispatcher therefore
-        has to recover the anchor via id lookup, not from the
+        The webhook payload for a comment reply carries only the
+        comment ``id`` — ``path``/``position`` are not serialised
+        on that path — so the inline anchor is recovered here by
+        id lookup rather than read off the payload.
         payload directly.
 
         Gitea does not expose a "review comment by id"
@@ -548,9 +497,6 @@ class Gitea(HttpApiClient):
             — typical for a top-level PR comment whose
             ``Type == CommentTypeComment`` and which therefore
             is never returned by ``/reviews/{id}/comments``.
-        The caller treats all three cases as "no inline anchor
-        recoverable, drop the trigger silently" — matching the
-        existing top-level-comment rejection policy.
         """
         if not comment_id:
             return None
@@ -577,14 +523,11 @@ class Gitea(HttpApiClient):
         back), so the JSON-body ``post()`` helper cannot be used here:
         its ``json.loads`` on the empty body raises
         ``JSONDecodeError``, ``_http_warn`` swallows it and returns
-        ``None``, and every caller then reports a SUCCESSFUL resolve as
-        "resolve failed" — the workflow log says the comment could not
-        be resolved while the thread is closed in the Gitea UI.
+        ``None``, which would report a SUCCESSFUL resolve as
+        "resolve failed".
 
         ``_send_status`` keys the outcome off the HTTP status code
         instead of the body, and returns ``True`` on a 2xx — the
-        contract the two call sites (``_pr_comment`` and
-        ``_slash_do``) already branch on.
         """
         return self._send_status(
             "POST", f"repos/{repo}/pulls/comments/{comment_id}/resolve", {})
@@ -597,8 +540,6 @@ class Gitea(HttpApiClient):
         drafts.
 
         Hits ``GET /repos/{repo}/pulls/{n}/reviews``
-        (handler ``ListPullReviews`` at
-        ``routers/api/v1/repo/pull_review.go``,
         paginated by the same ``_paginate`` pattern used
         by the other list endpoints in this class — the
         route returns the full list in one page on Gitea,
@@ -618,32 +559,21 @@ class Gitea(HttpApiClient):
             this state for a reviewer who's been
             re-requested after their previous submission,
             so it does NOT indicate a fresh review is
-            available — see the dispatch in
-            ``commands/pr_update.py:execute``)
+            available)
           - ``commit_id`` (the head SHA the review was
             posted against; only present for submitted
             reviews — pending drafts omit it)
           - ``submitted_at``
 
-        The dispatcher uses this list to gate
-        ``_pr_review`` on the slave user's review
-        status: "review requested" (in
-        ``requested_reviewers``) does NOT trigger a
-        re-review when the slave already has a
-        ``COMMENT`` / ``APPROVED`` /
-        ``REQUEST_CHANGES`` review on the current head
-        SHA. ``REQUEST_REVIEW`` and ``PENDING`` are
-        explicitly treated as not-submitted so a
-        pending draft or a previously-dismissed re-
-        request leaves the door open for a fresh review.
+        ``REQUEST_REVIEW`` and ``PENDING`` count as
+        not-submitted, so a pending draft or a
+        previously-dismissed re-request leaves the door
+        open for a fresh review.
 
-        Returns ``[]`` on transport failure (the
-        caller treats that as "no submitted review" —
-        safe because the dispatch already gates on
-        ``_pr_review``'s own state check after this
-        check passes; we err on the side of running
-        again rather than skipping a real first
-        request).
+        Returns ``[]`` on transport failure: a failed
+        listing is reported as "no reviews", which errs
+        on the side of running again rather than skipping
+        a real first request.
         """
         reviews = self._paginate(lambda page, limit: self.get(
             f"repos/{repo}/pulls/{pr_number}/reviews",
@@ -669,7 +599,7 @@ class Gitea(HttpApiClient):
         one submitted review on the PR's current head
         SHA.
 
-        "Submitted" is the union of the three states that
+        "Submitted" is the union of the states that
         Gitea's ``ReviewStateType`` enum marks as final
         reviewer output (``COMMENT`` / ``APPROVED`` /
         ``REQUEST_CHANGES``). The check is additionally
@@ -680,23 +610,10 @@ class Gitea(HttpApiClient):
         drops the old review out of scope, even though
         the row still sits in the table.
 
-        Used by ``PrUpdateCommand.execute`` to gate the
-        ``_pr_review`` dispatch: a re-request webhook
-        (``action == "review_requested"``) fires every
-        time a reviewer is added to ``requested_reviewers``,
-        including re-requests after the slave already
-        submitted. Without this check the slave would
-        re-review the same head on every push of a
-        "request changes" button; with it, the slave
-        only re-reviews when the head has actually moved
-        past the previously-submitted commit, which is
-        the F2 requirement.
-
         Returns ``False`` when:
           - ``list_pr_reviews`` returned ``[]`` (e.g.
-            the API call failed — the caller treats that
-            as "no submitted review" and runs the review
-            once, which is the safe default for a first
+            the API call failed, which reads as "no submitted
+            review" — the safe default for a first
             request),
           - the slave has no rows at all on this PR,
           - every slave row is a ``PENDING`` /
@@ -764,9 +681,7 @@ class Gitea(HttpApiClient):
         ``(path, position)``, so a failure here means every
         inline comment in the batch was rejected — the caller
         falls back to ``post_pr_review_chunked`` (body only)
-        and the inline comments are lost. A per-comment
-        retry loop is a future improvement; today the helper
-        is a pass-through.
+        and the inline comments are lost.
         """
         payload = {
             "body": body,
@@ -810,13 +725,10 @@ class Gitea(HttpApiClient):
     def request_reviewer(self, repo, pr_number, username):
         """Request a review from ``username`` on the given PR.
 
-        Used by ``PrUpdateCommand``'s ``/review`` slash command
-        so the user-driven path and the existing
-        ``pull_request_review_request`` workflow trigger
-        converge on the same Gitea API call. Re-requests are
-        handled by gating ``_pr_review`` on the slave's existing
-        review state (see ``slave_has_submitted_review_on_head``);
-        the dispatch path does not clear the request with a
+        Re-requests are handled by gating on the slave's existing
+        review state (see
+        ``slave_has_submitted_review_on_head``); no symmetric
+        DELETE clears the request.
         symmetric DELETE.
         """
         return self.post(
@@ -828,8 +740,7 @@ class Gitea(HttpApiClient):
 
         Distinct from ``post_pr_review`` (which posts a review with a
         verdict on the PR's review tab). Issue comments are top-level
-        timeline comments used by the ``/help`` / ``/review`` /
-        ``/squash`` / ``/rebase`` slash-command responses.
+        top-level timeline comments.
         """
         return self.post(f"repos/{repo}/issues/{pr_number}/comments",
                           {"body": body})
@@ -850,42 +761,24 @@ class Gitea(HttpApiClient):
 
         Reads ``payload.sender.login`` — Gitea populates ``sender``
         for every ``pull_request_comment`` / ``pull_request_review``
-        / ``issues`` / ``pull_request`` event (and the
-        ``command-handler`` bindings for ``/sandbox``, ``/help``,
-        ``/do``, ``/review``, ``/squash``, ``/rebase`` all carry a
-        comment field whose ``action == "created"`` was posted by a
-        human user). Returns the empty string when the payload has
-        no ``sender`` (e.g. a synthetic / non-user event); the
-        caller is expected to treat empty as "no attribution
-        available" and skip the prefix.
+        / ``issues`` / ``pull_request`` event. Returns the empty
+        string when the payload has no ``sender`` (e.g. a
+        synthetic / non-user event); the empty string means no
+        attribution is available.
         """
         return self._payload.get("sender", {}).get("login", "")
 
     def post_pr_comment_attributed(self, repo, pr_number, body):
-        """Post a slash-command response PR comment that
-        references the commenter who triggered the command.
+        """Post a slash-command response comment prefixed with the
+        triggering commenter's login.
 
         Prefixes the body with ``@user,`` so the PR-thread
         reader (and the Gitea notification fan-out, which
         fires on the ``@`` mention) can tell at a glance
         which slash command invocation the bot is
-        responding to. Important for ``/sandbox`` in
-        particular — multiple users can post ``/sandbox`` on
-        the same PR over its lifetime, and each comment-
-        thread response is otherwise indistinguishable
-        without the attribution.
-
-        Used by ``DispatchCommand._handle_sandbox`` (the
-        ``/sandbox`` command, where each workflow run maps to
-        one commenter's request) and by every
-        ``_slash_<command>`` handler in
-        ``shoggoth/commands/pr_update.py`` via
-        ``_post_slash_response`` (the ``/help`` / ``/do`` /
-        ``/review`` / ``/squash`` / ``/rebase`` commands).
-        Non-slash-command callers (e.g. ``_pr_review``'s
-        review body) keep the plain ``post_pr_comment`` so
-        the bot's review isn't misattributed to whichever
-        user last commented.
+        responding to. Multiple users can post slash commands
+        on the same PR over its lifetime, and each response is
+        otherwise indistinguishable without the attribution.
 
         Empty ``sender`` (synthetic event, unrecognised
         payload) falls through to a plain ``post_pr_comment`` —
@@ -1116,10 +1009,7 @@ class Gitea(HttpApiClient):
         Returns ``True`` on 204 (the user was a collaborator and
         is now gone) and ``True`` on 404 (the user was not a
         collaborator — idempotent). ``False`` on any other
-        transport / status error. Used by the maintenance pass
-        to force a ``RecalculateUserAccess`` on the next add
-        when the ``Access`` table is suspected stale (e.g.
-        after a team removal that did not propagate).
+        transport / status error.
         """
         # ``_send_status`` returns ``True`` on 2xx and ``None``
         # (via ``_http_warn``) on HTTPError/URLError/OSError.
@@ -1129,10 +1019,9 @@ class Gitea(HttpApiClient):
         # and 404 apart with the boolean ``_send_status`` returns
         # (it collapses 2xx to True and 4xx/5xx to None), so a
         # more nuanced check is not possible without a status-code
-        # variant. The boolean is enough for the caller: the
-        # "force-refresh" semantic only needs the request to
-        # reach Gitea and either delete the collaborator or
-        # confirm absence.
+        # variant. The boolean is enough here: the request only
+        # needs to reach Gitea and either delete the
+        # collaborator or confirm absence.
         return bool(self._send_status(
             "DELETE", f"repos/{repo_full}/collaborators/{username}"))
 

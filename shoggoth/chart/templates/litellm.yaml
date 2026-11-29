@@ -23,9 +23,6 @@ metadata:
     shoggoth.io/group: ai
     shoggoth.io/exposure: internal
   annotations:
-    # Kept across `helm uninstall` so uninstalling stops the workloads but
-    # preserves data. Reinstall adopts it: shoggoth.labels survives
-    # uninstall, so Helm's ownership check still passes.
     helm.sh/resource-policy: keep
 spec:
   accessModes:
@@ -205,33 +202,31 @@ spec:
           value: http/protobuf
         - name: OTEL_TRACES_EXPORTER
           value: otlp
-        # Console verbosity. litellm/_logging.py reads LITELLM_LOG at
-        # import and setLevels it on the proxy/verbose loggers; without
-        # it the default is DEBUG, which floods the pod log with one
-        # block per request. The proxy CLI has no log-level flag
-        # (proxy_cli.py: only --detailed_debug, which forces DEBUG),
-        # so the env var is the only knob. Caveat: uvicorn's own
-        # access/error loggers are not wired to it — those stay at
-        # uvicorn's default info, which is sparse enough to keep.
+        # Console verbosity. LiteLLM reads LITELLM_LOG at import; without it
+        # the default is DEBUG, which floods the pod log with one block per
+        # request. The proxy CLI has no log-level flag, so the env var is
+        # the only knob. Caveat: uvicorn's own access/error loggers are not
+        # wired to it — those stay at uvicorn's default info, which is
+        # sparse enough to keep.
         - name: LITELLM_LOG
           value: WARNING
         # Boot with no master key. This proxy has no per-client auth model:
-        # the slave image, basic-memory and setup-client.sh each call it with
+        # the slave image, basic-memory and setup-client.sh call it with
         # their own static literal key, and the deployment is VPN-only behind
         # web-internal, which is its access control. It refuses to boot
-        # in that state (litellm commit fe480533, "refuse to start with an
-        # unset, empty, or publicly known master key"), so the sanctioned
-        # override is what keeps that model working. A real LITELLM_MASTER_KEY
+        # in that state (LiteLLM refuses to start with an unset, empty, or
+        # publicly known master key), so the sanctioned override is what
+        # keeps that model working. A real LITELLM_MASTER_KEY
         # is not a drop-in replacement: with one set, only the master key
         # itself and DB-provisioned virtual keys are accepted, which would 401
         # every existing client until they are re-keyed.
         #
         # NO OIDC CLIENT IS REGISTERED FOR THIS SERVICE, and the reason is the
-        # same master key: the UI SSO needs BOTH LITELLM_MASTER_KEY and
+        # same master key: the UI SSO needs LITELLM_MASTER_KEY and
         # DATABASE_URL to be set — show_missing_vars_in_env() short-circuits
         # the /sso/key/generate route otherwise, so the button cannot work
         # without a master key. Setting one would retire every static token
-        # setup-client.sh hands out until each client is re-keyed, which is a
+        # setup-client.sh hands out until clients are re-keyed, which is a
         # worse trade than keeping the proxy on keys, so the chart keeps
         # key-based auth and answers the boot refusal with the override above
         # rather than with a master key that cannot be rolled out.
@@ -244,15 +239,15 @@ spec:
         # the URL is also visible from `kubectl exec ... env`
         # without grepping the rendered file. The headroom guardrail
         # implementation reads `api_base` from the YAML; the env
-        # var is only the documented fallback for the same field.
+        # var is the documented fallback for that field.
         - name: HEADROOM_API_BASE
           value: http://headroom:8787
         # Bearer token for the headroom guardrail. The litellm
         # headroom guardrail
         # (litellm/proxy/guardrails/guardrail_hooks/headroom/headroom.py)
         # reads `api_key` from litellm_params and falls back to this
-        # env var, then sets `Authorization: Bearer <key>` on every
-        # /v1/compress request. Without this the headroom proxy's
+        # env var, then sets `Authorization: Bearer <key>` on
+        # /v1/compress requests. Without this the headroom proxy's
         # bind_policy rejects the call with 401 and the guardrail
         # surfaces as a 502 to the LLM caller
         # ("Headroom compression service returned an error").
@@ -437,7 +432,7 @@ data:
     # upstream model. The proxy is deployed in templates/headroom.yaml
     # and reached in-cluster at http://headroom:8787.
     #
-    # default_on: true — every virtual key and every request goes
+    # default_on: true — all virtual keys and all requests go
     # through headroom unless the caller passes `x-headroom-bypass: true`.
     # The opt-in alternative (LiteLLM's recommended posture) keeps an
     # accidentally-enrolled key from being tripped up by a content type

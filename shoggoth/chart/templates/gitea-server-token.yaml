@@ -13,8 +13,7 @@
   that this ExternalSecret projects the same value into the K8s Secret.
   The script that owns the file on disk is authoritative, and a
   controller refresh must not race the disk read — the file-backed
-  credential case is documented in README.md, "Chart template
-  conventions".
+  credential case is documented in CONVENTIONS.md.
 
   Gated on ``gitea``: the only consumer is the gitea bootstrap path,
   and gitea is on-by-default.

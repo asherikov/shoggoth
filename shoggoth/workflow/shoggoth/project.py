@@ -1,9 +1,7 @@
-"""Project resolution, shared by the worker checkout and the sandbox.
+"""Project resolution.
 
 Which repository a job works on, where it is cloned from, and whether it
-is a plain repository or a ccws workspace are the same questions for the
-PR-comment / Redmine-task worker and for the sandbox pod, so they are
-answered in one place.
+is a plain repository or a ccws workspace are answered in one place.
 """
 import json
 
@@ -29,7 +27,7 @@ class ProjectResolver:
 
         The branch names the project (``<project>/<topic>``); a branch
         that names no known project falls back to the repository's own
-        name, which is what the worker does.
+        name.
         """
         project = self.redmine.identify_project_from_branch(branch,
                                                             repo_full)

@@ -16,7 +16,7 @@ SHOGGOTH_CHART_ROOT?=$(CURDIR)/shoggoth/chart
 # This variable has to be defined, and leaving it undefined is silent. `helm
 # template` with no `--values` renders every default in values.yaml, and every
 # default there is empty, so the result is a render that validates nothing
-# that gets deployed: the three hostNetwork Services render `port:` with
+# that gets deployed: the hostNetwork Services render `port:` with
 # nothing after it, which is YAML null and is rejected by the schema; the dns
 # Service loses its pinned clusterIP; and every hostPath lands under
 # /var/lib/rancher/k3s/storage// with an empty instanceDir. That is exactly
@@ -54,8 +54,8 @@ HOST_IP?=$(shell getent hosts ${HOST} | cut -f 1 -d ' ')
 # inherit it any other way. ssh ignores an IdentityAgent path that does
 # not answer — verified: `ssh -o IdentityAgent=/nonexistent -i <key>`
 # still authenticates with the key file — so a target that ran no setup
-# (`make ssh` before anything else) keeps exactly the behaviour it had
-# without the option. The path is absolute because docker resolves a
+# (`make ssh` before anything else) behaves as it does without the
+# option. The path is absolute because docker resolves a
 # relative `-v` source against the daemon's working directory, not the
 # client's.
 TOOLS_CLIENT_AGENT_PROBE := $(shell ssh-add -l >/dev/null 2>&1; [ $$? -ne 2 ] && printf %s "$$SSH_AUTH_SOCK")
@@ -68,7 +68,7 @@ SSH_COMMON_ARGS=-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o I
 # `--target client` — see that file's header for why the host-side tools are a
 # second image rather than part of `:host`. It carries kube-linter,
 # updatecli, KubeDiagrams with the graphviz `dot` it shells out to,
-# ansible-core with the two collections and the `kubernetes` client its
+# ansible-core with the collections and the `kubernetes` client its
 # modules import, kubectl, helm, yq, jq, yamlfmt, yamllint and rsync, so every
 # target that would otherwise need one of those on the host needs only docker.
 TOOLS_IMAGE_CLIENT?=asherikov/shoggoth_tools:client
@@ -100,7 +100,7 @@ TOOLS_CLIENT_TTY = $$([ -t 0 ] && printf -- -it || printf -- -i)
 # image name, and a call site often needs flags of its own after this prefix
 # — a read-only mount, an `-e`. So each site spells
 # `$(TOOLS_CLIENT_RUN) <its flags> $(TOOLS_IMAGE_CLIENT) <command>`, which
-# also makes visible which image runs what. The four exceptions are
+# also makes visible which image runs what. The exceptions are
 # $(TOOLS_CLIENT_HELM), $(TOOLS_CLIENT_YQ), $(TOOLS_CLIENT_JQ) and
 # $(TOOLS_CLIENT_KUBECTL) below, which fold the prefix into the tool name
 # because there are enough call sites for them to be worth sharing.
@@ -132,9 +132,7 @@ SHOGGOTH_CHART_ROOT_CLIENT = $(patsubst $(CURDIR)/%,$(TOOLS_CLIENT_WORKDIR)/%,$(
 
 # helm and yq as `docker run` prefixes, so a call site reads
 # `$(TOOLS_CLIENT_HELM) template ...` and the image and the repo mount follow
-# behind it. Both used to be client-host prerequisites; they now run from the
-# client image like kube-linter and updatecli, and docker is the only thing
-# the host needs. Each site is its own container, which is what keeps the
+# behind it. Each site is its own container, which is what keeps the
 # invocations independent — the clusterviz pipeline in make/chore.mk is the
 # one place where helm, yq and the diagram tools share one, because there the
 # stream between them is the point.
@@ -142,11 +140,11 @@ TOOLS_CLIENT_HELM = $(TOOLS_CLIENT_RUN) $(TOOLS_CLIENT_REPO) $(TOOLS_IMAGE_CLIEN
 TOOLS_CLIENT_YQ = $(TOOLS_CLIENT_RUN) $(TOOLS_CLIENT_REPO) $(TOOLS_IMAGE_CLIENT) yq
 
 # jq as a `docker run` prefix for the JSON filters in make/repair.mk,
-# make/k3s.mk and make/gitea.mk, which used to run a jq installed on the
-# client host. Two differences from the pair above. No repo mount: every site
-# is a mid-pipeline filter — `kubectl ... -o json | jq`, `curl ... | jq` —
-# that touches no repo file. And `-i`: docker otherwise hands the container a
-# closed stdin, and a jq with no file argument filters an empty stream. No new
+# make/k3s.mk and make/gitea.mk. Differences from the pair above. No repo mount:
+# every site is a mid-pipeline filter — `kubectl ... -o json | jq`,
+# `curl ... | jq` — that touches no repo file. And `-i`: docker otherwise
+# hands the container a closed stdin, and a jq with no file argument filters
+# an empty stream. No new
 # image content either — the `tools` stage of shoggoth/dockerfiles/tools
 # installs jq for the in-cluster scripts (openbao.yaml's bootstrap, the
 # Secret-reading convention the README documents) and `client` is built FROM
@@ -165,7 +163,7 @@ TOOLS_CLIENT_JQ = $(TOOLS_CLIENT_RUN) -i $(TOOLS_IMAGE_CLIENT) jq
 TOOLS_CLIENT_SSH_ENV = -e USER=$(or $(USER),$(shell id -un)) -e HOST_IP=$(HOST_IP)
 
 # kubectl as a `docker run` prefix for the operator targets in make/k3s.mk and
-# make/repair.mk, which used to run it on the host. KUBECONFIG is baked into
+# make/repair.mk. KUBECONFIG is baked into
 # the image (ENV in shoggoth/dockerfiles/tools) at the repo-relative
 # private/kubeconfig `make control_setup` fetches.
 #
@@ -195,8 +193,8 @@ TOOLS_CLIENT_KUBECTL_TTY = $(TOOLS_CLIENT_RUN) $(TOOLS_CLIENT_TTY) \
 # container each time, and DOMAIN is referenced across the tree; the `:=`
 # runs the container once per make process instead. `// "null"` keeps the
 # field a non-empty string. With docker unavailable or the config missing
-# the value comes out empty — the failure a missing host yq used to
-# produce, reported where the value is used rather than at parse time.
+# the value comes out empty, reported where the value is used rather than at
+# parse time.
 SHOGGOTH_DOMAIN := $(shell $(TOOLS_CLIENT_RUN) $(TOOLS_CLIENT_REPO) $(TOOLS_IMAGE_CLIENT) yq -r '.identity.domain // "null"' $(TOOLS_CLIENT_WORKDIR)/$(SHOGGOTH_CONFIG) 2>/dev/null)
 DOMAIN ?= $(SHOGGOTH_DOMAIN)
 
@@ -222,7 +220,7 @@ DOMAIN ?= $(SHOGGOTH_DOMAIN)
 # passwd entry's home). The image carries no entry for the invoking uid,
 # so without these mounts every ssh aborts before it opens a socket — the
 # undelegated host_state tasks and the synchronize task's
-# `rsync --rsh ssh` alike. What the mounts no longer have to cover is a
+# `rsync --rsh ssh` alike. The mounts do not have to cover a
 # user config file: none is read, because the config source is pinned
 # everywhere — `-F /dev/null` in ansible.cfg's ssh_common_args covers
 # every ssh in the image. Read-only: nothing in the container writes them.
@@ -261,7 +259,7 @@ TOOLS_CLIENT_IDENT_SOCK = $(TOOLS_CLIENT_IDENT) \
 #     group_vars/instances.yml reads the ssh user from lookup('env','USER')
 #     and the address from lookup('env','HOST_IP'), so without them the
 #     ssh user becomes "1000" and the connection fails on an empty host.
-#     Both come from $(TOOLS_CLIENT_SSH_ENV) — the tunnel in front of every
+#     They come from $(TOOLS_CLIENT_SSH_ENV) — the tunnel in front of every
 #     live play authenticates with the same pair.
 #   * KUBECONFIG, baked into the image (ENV in shoggoth/dockerfiles/tools)
 #     at the repo-relative private/kubeconfig the plays read.
@@ -301,7 +299,7 @@ TOOLS_CLIENT_ANSIBLE = $(TOOLS_CLIENT_RUN) $(TOOLS_CLIENT_TTY) \
 # the roles wrapper, and `ansible-inventory --list --export`. They parse and
 # resolve variables and nothing else, so an ssh to $HOST_IP would make an
 # offline gate depend on a reachable host, a loaded agent and a live
-# apiserver — three things that have nothing to do with whether a playbook
+# apiserver — none of which has anything to do with whether a playbook
 # parses. Same base, same identity mounts, same environment; the image name
 # ends the prefix, so a call site appends its ansible command line to it.
 TOOLS_CLIENT_ANSIBLE_OFF = $(TOOLS_CLIENT_RUN) $(TOOLS_CLIENT_TTY) \
@@ -313,15 +311,15 @@ TOOLS_CLIENT_ANSIBLE_OFF = $(TOOLS_CLIENT_RUN) $(TOOLS_CLIENT_TTY) \
 # `ansible-playbook ansible/deploy.yml`.
 #
 # The value ends in the `ansible` directory so each call site appends its
-# playbook to it. The two flags sit ahead of that: every playbook in the tree
+# playbook to it. The flags sit ahead of that: every playbook in the tree
 # is `hosts: instances`, and `--limit $(INSTANCE)` together with
-# `-e ansible_host=$(HOST_IP)` is the one-instance-on-one-host targeting all
-# eight call sites pass. Spelling it here keeps it in one place.
+# `-e ansible_host=$(HOST_IP)` is the one-instance-on-one-host targeting every
+# call site passes. Spelling it here keeps it in one place.
 # `--ask-become-pass` deliberately is NOT shared — it prompts every play it
 # touches (see ansible/README.md). Recursive (`=`), so `INSTANCE=` and
 # `HOST_IP=` on the command line still reach it.
 #
-# ansible-playbook runs inside the client image: the two collections, the
+# ansible-playbook runs inside the client image: the collections, the
 # `kubernetes` client and ansible-core itself are baked in there, so the
 # control node needs nothing but docker. The environment is carried as `-e`
 # flags on the `docker run`: a `VAR=x cmd` prefix would set the variable for
@@ -337,7 +335,7 @@ ANSIBLE = $(TOOLS_CLIENT_ANSIBLE) ansible-playbook \
 # falls back to a password prompt and burns MaxAuthTries until "Too many
 # authentication failures" — an error that says nothing about the cause.
 #
-# Three cases, in the order they are decided:
+# The cases, in the order they are decided:
 #
 #   1. The environment's agent answers with identities — the operator's
 #      own agent, the normal case, holding every key and hardware token
@@ -410,8 +408,8 @@ restart: tunnel_up
 ssh:
 	ssh ${SSH_COMMON_ARGS} "${USER}@${HOST_IP}"
 
-sshkey:
-	ssh-copy-id ${SSH_COMMON_ARGS} -i "${HOME}/.ssh/id_rsa.pub" "${USER}@${HOST_IP}"
+sshkey: ssh_agent_setup
+	SSH_AUTH_SOCK="$(TOOLS_CLIENT_SSH_SOCK)" ssh-copy-id ${SSH_COMMON_ARGS} "${USER}@${HOST_IP}"
 
 shutdown:
 	-${MAKE} out

@@ -213,19 +213,10 @@ It is not a values key: the privileged Deployments are baked into the
 templates, so any stricter profile breaks the install outright rather
 than degrading gracefully.
 
-ONE source, TWO renderings, so the declaration and the strip cannot drift:
+A single source with several renderings, so the declarations cannot drift:
   - shoggoth.podSecurityProfile — the word itself;
-  - shoggoth.podSecurityLabels — the three label lines, for the
-    Namespace object in templates/namespace.yaml.
-
-The installer does not SET these labels, it STRIPS them (ansible/deploy.yml,
-"Strip any PodSecurity profile from the instance namespace"): a namespace
-that is new to the release — the first install, where the namespace is
-created outside the release, by a kubectl call beforehand or by
---create-namespace — is not reconciled with the profile Helm computes for
-it, so the declaration above does not land there. The strip leaves the
-namespace unlabelled instead, which PodSecurity admission reads as
-`privileged`. See the header of templates/namespace.yaml.
+  - shoggoth.podSecurityLabels — the label lines, for the Namespace object
+    in templates/namespace.yaml.
 */}}
 {{- define "shoggoth.podSecurityProfile" -}}privileged{{- end -}}
 

@@ -1,5 +1,5 @@
 {{- /*
-  templates/sandbox-spawner.yaml — ServiceAccount + Role + 3 RoleBindings for
+  templates/sandbox-spawner.yaml — ServiceAccount, Role and RoleBindings for
   the sandbox dispatcher (command-handler DAG). An internal artifact: it
   renders under services.sandbox-spawner.enabled.
 */}}

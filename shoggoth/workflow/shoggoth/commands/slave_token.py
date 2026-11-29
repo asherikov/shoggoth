@@ -127,14 +127,13 @@ class SlaveToken(GiteaCommand):
         # "access token name has been used already" when an old token
         # with the same name is still present. We have to delete the
         # existing token first; only then can we create the new one.
-        # This means there is an unavoidable window where consumers
-        # (the K8s Secret, the git-cred sidecar, the web-internal
-        # gateway proxy_set_header) still hold the old value while the
-        # old token is gone — those consumers will see 401 from Gitea
-        # until the write below completes. Re-running this command
-        # after a mid-rotation failure is the recovery: by then the
-        # old token is gone, so the create path succeeds and the write
-        # overwrites the stale consumer value.
+        # This means there is an unavoidable window where downstream
+        # consumers still hold the old value while the old token is
+        # gone — they will see 401 from Gitea until the write below
+        # completes. Re-running this command after a mid-rotation
+        # failure is the recovery: by then the old token is gone, so
+        # the create path succeeds and the write overwrites the stale
+        # consumer value.
         if existing_tok_id is not None:
             print(f"Deleting existing token '{self.TOKEN_NAME}' (id={existing_tok_id})")
             if not self.gitea.delete_user_token(self.slave_user, existing_tok_id):

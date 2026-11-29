@@ -1,7 +1,7 @@
 ---
 # slave-test — end-to-end verification of the services the slave depends on.
 #
-# Nine checks (gitea-api, redmine-api, git-http, git-ssh,
+# Checks (gitea-api, redmine-api, git-http, git-ssh,
 # embeddings, mcp, telemetry, pip-cache, apt-cache)
 # followed by a final "assert all passed" step. Serialized:
 # spec.parallelism: 1 caps the workflow at one active pod at a time, so
@@ -131,7 +131,7 @@ spec:
     # A failing check is recorded as Failed but does not skip
     # dependents.
     #
-    # The eight "dependency-free" parallel checks (gitea-api, redmine-api,
+    # The "dependency-free" parallel checks (gitea-api, redmine-api,
     # git-http, embeddings, mcp-servers, telemetry,
     # pip-cache, apt-cache)
     # have NO `continueOn`. This is intentional: Argo's validator forbids
@@ -149,7 +149,7 @@ spec:
     # `assert-all-passed`, which reports the failure via its non-zero
     # exit at workflow end.
     #
-    # The two DAG tasks that DO declare `depends:` (`git-ssh` and
+    # The DAG tasks that DO declare `depends:` (`git-ssh` and
     # `assert-all-passed`) encode "run regardless of upstream outcome"
     # in `depends:` via task-result notation, e.g.
     # `(git-http.Succeeded || git-http.Failed || git-http.Errored)`.
@@ -165,12 +165,11 @@ spec:
     # workflowDefaults: the git-http and git-ssh checks validate the
     # sidecar itself — SSH_AUTH_SOCK and known_hosts for ssh://
     # clones, the git-credential-cache socket for http:// clones —
-    # so this is the second of the two templates that carries the
-    # patch. It composes with the workflow-level DNS-only patch
-    # (workflowDefaults in the argo-workflows chart template). The
-    # sidecar's k8s mechanics (restartPolicy, the ready flag, the
+    # so this template carries the patch. It composes with the
+    # workflow-level DNS-only patch. The sidecar's k8s mechanics
+    # (restartPolicy, the ready flag, the
     # probe, the perms init container) are documented on the
-    # worker-step copy in command-handler.yaml; the two patches must
+    # worker-step copy in command-handler.yaml; the patches must
     # stay identical.
     podSpecPatch: |
       {
@@ -277,8 +276,7 @@ spec:
       - name: GITEA_SERVER_URL
         # Web-internal API gateway proxies /gitea/ to the gitea service
         # and replaces our Authorization header with the real slave
-        # token before forwarding (see web-internal.yaml:
-        # `proxy_set_header Authorization "Bearer ${GITEA_SLAVE_TOKEN}"`).
+        # token before forwarding.
         # The script therefore doesn't need to acquire the slave token
         # for HTTP API calls — anything we send is overwritten by the
         # gateway.
@@ -303,9 +301,8 @@ spec:
       - name: GITEA_SSH_HOST
         value: "git.{{workflow.parameters.SHOGGOTH_DOMAIN}}"
       - name: REDMINE_SERVER
-        # Web-internal API proxy path: web-internal.yaml sets
-        # `proxy_set_header X-Redmine-API-Key "${REDMINE_TOKEN}"` for
-        # any request under /redmine/, so the script never has to
+        # Web-internal API gateway injects the Redmine API key for any
+        # request under /redmine/, so the script never has to
         # supply a token (and doesn't need kubectl to fetch one from
         # K8s). Mirrors the GITEA_SERVER_URL pattern above; the
         # ``Redmine.__init__`` constructor detects the ``api.`` host

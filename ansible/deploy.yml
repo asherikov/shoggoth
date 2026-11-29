@@ -1,5 +1,5 @@
 ---
-# The deploy play — two passes, in order:
+# The deploy play — the passes, in order:
 #   Pass 0  provision /var/lib/rancher/k3s/storage/<instance>/ and its content
 #   Pass 1  the CRDs — every run, server-side, from upstream sources
 #   Pass 2  `kubectl get namespace || kubectl create namespace`, then
@@ -41,7 +41,8 @@
 #     files, which no module wraps;
 #   * the Established wait is `kubectl wait`.
 #
-# `kubernetes.core.helm` does expose `--take-ownership` (since 6.1.0) and
+# `kubernetes.core.helm` does expose `--take-ownership` (in the pinned
+# collection) and
 # `ansible/service.yml` uses it; the upgrade below drives the helm CLI
 # directly.
 - name: Deploy the shoggoth release and provision the host state
@@ -52,7 +53,7 @@
     - name: Load the instance configuration
       ansible.builtin.include_vars:
         file: "{{ shoggoth_instance_config }}"
-      # The same six values the chart derives, from the same file. Runs
+      # The same values the chart derives, from the same file. Runs
       # locally.
 
     # -----------------------------------------------------------------------
@@ -180,7 +181,7 @@
     # their pods `FailedCreate` with
     # `forbidden: violates PodSecurity "baseline:latest"`.
     #
-    # The trailing `-` removes a label. A namespace with none of the three
+    # The trailing `-` removes a label. A namespace with none of them
     # carries no PodSecurity profile, so Kubernetes applies the cluster default
     # — `privileged` on k3s — which is what the chart needs.
     #
@@ -223,7 +224,7 @@
           pod-security.kubernetes.io/enforce- — and re-run.
       # `is defined` because `command` does not support check mode: a dry run
       # SKIPS the strip, and `.rc` off a skipped result is undefined rather
-      # than zero. The strip MUTATES, so — unlike the two probes above — it is
+      # than zero. The strip MUTATES, so — unlike the probes above — it is
       # deliberately NOT forced to run in check mode: a check that relabels the
       # namespace is not a check.
       when: shoggoth_podsecurity_strip.rc is defined and shoggoth_podsecurity_strip.rc != 0
@@ -247,7 +248,7 @@
     #   * `helm uninstall --wait` times out on the ESO CRs' finalizers (see
     #     zz-eso-pre-delete.yaml's header) and leaves it `pending-uninstall`.
     #
-    # Both are states the next deploy inherits. down.yml clears the record too,
+    # Either is a state the next deploy inherits. down.yml clears the record too,
     # but only when its uninstall succeeds.
     - name: Check the state of the release record
       ansible.builtin.command:
@@ -310,13 +311,13 @@
         - (shoggoth_release_record.stdout | default('{}', true) | from_json).get('info', {}).get('status', 'absent') != 'deployed'
       delegate_to: localhost
       # `shoggoth_helm_timeout_uninstall`, not `shoggoth_helm_timeout`: this is
-      # an uninstall, and both are defined for every play from
+      # an uninstall, and each is defined for every play from
       # group_vars/instances.yml.
       #
       # `--wait` because the step after it re-adopts whatever survives:
       # `--take-ownership` claims pre-existing resources matching by
       # (kind, name, namespace), so a half-deleted release still works — but
-      # without the wait the two runs can overlap on the same objects.
+      # without the wait the runs can overlap on the same objects.
       #
       # Deliberately NOT `ignore_errors`: failing here, under a name that says
       # what was being cleared, is the honest error. A release whose RESOURCES

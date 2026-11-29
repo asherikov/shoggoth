@@ -15,7 +15,7 @@ KUBE_LINTER_CONFIG?=make/kube-linter.yaml
 # version is pinned in that file's ARGs.
 #
 # The binary is spelled out on the command line because that image has no
-# ENTRYPOINT: it carries five tools, and an entrypoint could name only one of
+# ENTRYPOINT: it carries several tools, and an entrypoint could name only one of
 # them. It is alpine-based with ca-certificates, which is what the schema
 # check needs — see the HTTPS note on the target below.
 
@@ -49,7 +49,7 @@ KUBE_LINTER_CFG=$(patsubst $(CURDIR)/%,%,$(KUBE_LINTER_CONFIG))
 # $(TOOLS_CLIENT_REPO): `update` rewrites pinned versions through its mount
 # and this one only reads.
 #
-# The container needs outbound HTTPS: the schema check fetches 18 schemas
+# The container needs outbound HTTPS: the schema check fetches schemas
 # from raw.githubusercontent.com and the CRDs-catalog on every run, since
 # no cache is configured. On a host whose docker network is locked down,
 # that is where a run fails, and the failure names the URL.
@@ -118,8 +118,8 @@ ${LINT_COLLISION_B}: ${CHART_SOURCES} $(SHOGGOTH_CONFIG) | ${LINT_TMP_DIR}
 # render the gates loop produces for the `gadget` key — same release name,
 # same namespace, same values, same --set — and it is rendered a second
 # time rather than shared, because the gate renders are files written
-# inside a recipe and nothing can declare a prerequisite on them. The two
-# ways to share one both cost more than the duplicate render: a recursive
+# inside a recipe and nothing can declare a prerequisite on them. Either way
+# of sharing one costs more than the duplicate render: a recursive
 # make per key re-parses the makefiles, and the parse-time derivations run
 # a container each, and depending on the gates target would fail this
 # play's CEL proof whenever an unrelated toggle regresses.
@@ -134,8 +134,8 @@ ${LINT_INSPEKTOR_OFF}: ${CHART_SOURCES} $(SHOGGOTH_CONFIG) | ${LINT_TMP_DIR}
 helm_lint_render: ${LINT_RENDER}
 	wc -l < ${LINT_RENDER}
 
-# The whole chart, checked against 63 built-in rules, four CEL checks of our
-# own and the Kubernetes JSON schemas. One binary, one render: the
+# The whole chart, checked against the built-in rules, the custom CEL checks in
+# make/kube-linter.yaml and the Kubernetes JSON schemas. One binary, one render: the
 # duplicate-key guard, the roleRef resolver and both halves of the gadget
 # scope check are CEL checks in make/kube-linter.yaml, where the reason each
 # one exists is a comment rather than a pipeline.
@@ -157,13 +157,13 @@ helm_lint_render: ${LINT_RENDER}
 # Duplicate mapping keys are caught here too, by the schema check with
 # strict: true — kubeconform switches to yaml.UnmarshalStrict for the whole
 # document, which is what reports them. The class it covers is the
-# duplicate-label-key bug in five templates.
+# duplicate-label-key bug.
 #
-# Twelve of kube-linter's default-on checks are excluded in the config, each
+# Some of kube-linter's default-on checks are excluded in the config, each
 # with the design fact that explains it. They are the checks written for a
 # generic multi-tenant cluster — no read-only root fs, no NET_RAW drop, no
 # host mounts, no host network — which fire on every third-party image this
-# chart runs and on the two host-level daemons it exists to deploy. A gate
+# chart runs and on the host-level daemons it exists to deploy. A gate
 # that reports a hundred deliberate choices is a gate nobody reads.
 #
 # `--fail-if-no-objects-found` is not passed: the render is asserted
@@ -220,7 +220,7 @@ helm_lint_gates: ${LINT_RENDER}
 	diff ${LINT_TMP_DIR}/gates-keys.txt ${LINT_TMP_DIR}/gates-keys-removed.txt
 
 # A cluster-scoped object (ClusterRole, ClusterRoleBinding) has no
-# namespace to separate two shoggoth instances on one cluster. When both
+# namespace to separate shoggoth instances on one cluster. When both
 # instances render the SAME name, `make up` — which passes --take-ownership
 # — silently re-labels the first instance's ClusterRole to the second
 # release and rewrites the ClusterRoleBinding's `subjects` list
@@ -249,8 +249,8 @@ helm_lint_collision: ${LINT_COLLISION_A} ${LINT_COLLISION_B}
 		> ${LINT_TMP_DIR}/collision-shared.names
 	diff /dev/null ${LINT_TMP_DIR}/collision-shared.names
 
-# Six ConfigMaps carry a whole YAML document inside a block scalar: the
-# collector pipeline, the gadget daemon's own config, and four service
+# ConfigMaps carry a whole YAML document inside a block scalar: the
+# collector pipeline, the gadget daemon's own config, and the service
 # templates. Nothing parses those blocks until the process that reads them
 # starts and exits, and a broken block scalar is otherwise invisible -- the
 # ConfigMap is valid YAML whatever its data values are, so the render and
@@ -288,9 +288,9 @@ helm_lint_embedded: ${LINT_RENDER}
 	cat ${LINT_TMP_DIR}/embedded.log
 	diff /dev/null ${LINT_TMP_DIR}/embedded.failed
 
-# The three NetworkPolicies' ingress allowlists duplicate pod labels by hand,
+# The NetworkPolicies' ingress allowlists duplicate pod labels by hand,
 # and nothing pinned the two sets together: a pod-label rename leaves every
-# policy admitting pods that no longer exist, and a deleted `podSelector`
+# policy admitting pods that do not exist, and a deleted `podSelector`
 # entry silently stops admitting a consumer -- both with every helm_lint_*
 # target green. The reverse direction compares the admitted set against the
 # expected table below, which is what catches a removal, and it is the half
@@ -336,7 +336,7 @@ helm_lint_netpol: ${LINT_RENDER}
 # pipeline keeps running until the DaemonSet is deleted by hand. The
 # annotation is what makes the edit visible, and this is its regression
 # guard -- it renders twice with a value that changes only that ConfigMap
-# and asserts the pod template is no longer byte-identical. Removing the
+# and asserts the pod template is not byte-identical. Removing the
 # annotation fails here.
 helm_lint_rollout: ${LINT_RENDER}
 	$(TOOLS_CLIENT_HELM) template shoggoth-lint $(SHOGGOTH_CHART_ROOT_CLIENT) \
@@ -367,20 +367,20 @@ helm_lint_rollout: ${LINT_RENDER}
 # A check that returns "" on a render where the job is correctly absent is
 # indistinguishable from a check that never ran -- which is the whole
 # difficulty with this one, because the pass case and the broken case look
-# identical to kube-linter. Two greps close it: the job is asserted PRESENT
+# identical to kube-linter. Greps close it: the job is asserted PRESENT
 # in the full render, and otelcol-config is asserted PRESENT in the
 # gadget-off one, so the check had both a job to find and a render to look
 # for it in. Rename the Service back, or un-gate the job, and the first
 # grep still passes while kube-linter reports the violation.
 #
 # --do-not-auto-add-defaults is what makes this a gate rather than a
-# second full lint: only the custom checks and the two netpol checks run.
+# second full lint: only the custom checks and the netpol checks run.
 # The built-ins would otherwise fire on a partial cluster -- dangling-service
 # alone flags every Service whose pods the toggle removed -- and none of
 # that is a regression. Custom checks are always enabled regardless of the
 # flag, which is what keeps this from silently becoming a no-op: if the
 # config ever lost the inspektor-job-gated entry, kube-linter would exit 0
-# with nothing checked, and the two greps above would still pass.
+# with nothing checked, and the greps above would still pass.
 helm_lint_inspektor: ${LINT_RENDER} ${LINT_INSPEKTOR_OFF}
 	$(TOOLS_CLIENT_YQ) -r 'select(.kind == "ConfigMap" and .metadata.name == "otelcol-config") | .data["config.yaml"]' ${LINT_RENDER} \
 		| grep 'job_name: inspektor' > ${LINT_TMP_DIR}/inspektor-on.txt
@@ -398,7 +398,7 @@ helm_lint_inspektor: ${LINT_RENDER} ${LINT_INSPEKTOR_OFF}
 
 .PHONY: ansible_lint ansible_check
 
-# Every .yml under ansible/ that is a PLAYBOOK. Three paths are excluded,
+# Every .yml under ansible/ that is a PLAYBOOK. Some paths are excluded,
 # because `--syntax-check` on any of them fails with "a playbook must be a
 # list of plays" (or simply finds no play at all): requirements.yml is a
 # collection requirements list, group_vars/ is variable data rather than a
@@ -589,7 +589,7 @@ ansible_lint: | ${LINT_TMP_DIR}
 # that image carries kubectl, helm and rsync — see the Dockerfile's client
 # stage.
 #
-# Two of the plays need a value the real targets take from the command line.
+# Some of the plays need a value the real targets take from the command line.
 # `drop_image_tag.yml` gets literals, and they are never used for a request:
 # `uri` has no check-mode support, so its DELETE is SKIPPED and nothing is
 # sent — a check that dropped the tag would not be a check. The literals

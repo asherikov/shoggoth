@@ -18,7 +18,7 @@
   The CRDs themselves are not here — they are applied straight from the
   argo-workflows submodule, outside the chart.
 
-  Note on cluster-scoped names: the 3 ClusterRoles and 3 ClusterRoleBindings
+  Note on cluster-scoped names: the ClusterRoles and ClusterRoleBindings
   here are named `{{ include "shoggoth.fullname" . }}-<base>`, NOT bare
   `<base>`. A cluster-scoped object has no namespace to separate two shoggoth
   instances on one cluster, so a bare name would make both instances render
@@ -460,7 +460,7 @@ subjects:
   namespace: {{ .Release.Namespace }}
 ---
 # Required by the wait-bootstrap initContainer in the argo-workflow-controller
-# Deployment, which waits for the three ExternalSecrets the workflows
+# Deployment, which waits for the ExternalSecrets the workflows
 # reference (gitea-slave-token-pull, ssh-slave-private-key-pull,
 # gitea-runner-token-pull)
 # and for the openbao-unseal-key Secret before the git-cred sidecar starts
@@ -744,14 +744,14 @@ spec:
           # a polling loop (`kubectl get -o json | jq`) re-forks kubectl + jq
           # every 10s and OOMs at 128Mi.
           #
-          # The three ExternalSecrets are waited for in ONE `kubectl wait`
+          # The ExternalSecrets are waited for in ONE `kubectl wait`
           # call, not one call per secret. kubectl builds a single timeout
           # context for the whole invocation and shares it across every
           # resource it visits — `ctx, cancel :=
           # watchtools.ContextWithOptionalTimeout(context.Background(), o.Timeout)`
           # once in RunWait, then `o.ConditionFn(ctx, info, o)` per resource
           # — so --timeout is a budget for the SET, not a budget per
-          # resource. Three separate calls are three separate 600s budgets,
+          # resource. Separate calls are separate 600s budgets,
           # up to 1800s in this init container, while the
           # Deployment's progressDeadlineSeconds is 600s (the API server's
           # default for an unset field), so a slow ESO sync makes the
@@ -1090,7 +1090,7 @@ spec:
       # rather than on a host directory: a packaged chart then carries
       # everything the apply-workflows init container needs, with no
       # host-sync prerequisite and no host state that can drift from
-      # git. Two volumes, not one, so the projected layout still presents
+      # git. Separate volumes keep the projected layout still presenting
       # /workflow/argo/templates and /workflow/argo/bindings as separate
       # directories — the init container applies each kind from its own
       # directory.
@@ -1124,7 +1124,7 @@ kind: ConfigMap
 metadata:
   name: shoggoth-workflow-config
   namespace: {{ .Release.Namespace }}
-  # v4's controller discovers parameter-sourcing ConfigMaps via this label
+  # The controller discovers parameter-sourcing ConfigMaps via this label
   # (workflow/controller/controller.go: typedConfigMapInformer sets
   # LabelSelector = common.LabelKeyConfigMapType at the API-server level,
   # then distinguishes Parameter vs ExecutorPlugin in handler-side filters).
@@ -1187,7 +1187,7 @@ data:
     port: 9090
   workflowDefaults: |
     spec:
-      # Default arguments for every workflow. v4 dropped v3's
+      # Default arguments for every workflow. Argo dropped the
       # controller-side `$VAR` / `${VAR}` substitution from its env
       # into workflow specs (the substitution engine in
       # util/template/template.go uses fasttemplate's `{{`{{...}}`}}` syntax
@@ -1195,7 +1195,7 @@ data:
       # `{{`{{workflow.parameters.SHOGGOTH_DOMAIN}}`}}` etc. and the values
       # below, which Helm fills from .Values directly — there is no envsubst
       # pass over the rendered manifests — so what lands in the cluster is
-      # the literal domain, namespace, etc. The four parameters cover every
+      # the literal domain, namespace, etc. The parameters cover every
       # `${SHOGGOTH_*}` reference in
       # shoggoth/chart/files/argo/templates/*.yaml (image references,
       # env values, URL fragments, and hostPath volumes).
@@ -1224,7 +1224,7 @@ data:
       # ahead of applyPodSpecPatch), so a mount satisfied only by the
       # patch fails with "volume 'workflow-scripts' not found in
       # workflow spec". WorkflowSpec.volumes merges by name
-      # (patchMergeKey), so the four templates that still declare their
+      # (patchMergeKey), so the templates that still declare their
       # own identical workflow-scripts entry keep working unchanged —
       # and a template's own declaration wins the resolution anyway.
       volumes:
@@ -1289,12 +1289,7 @@ data:
 # That is a deliberate trade, not a gap. The deployment is VPN-only, and an
 # SSO login would gate only the UI while the webhook and CLI paths keep
 # running unauthenticated in server mode anyway — a login page that hides
-# nothing. No half-wired SSO is present to re-enable by accident: restoring
-# it means assembling the `sso` block of
-# argo-workflow-controller-configmap, the `--auth-mode sso` flag, the
-# `authelia-secrets`/`sso` Secret grants on the `argo-workflow-server` Role,
-# the Authelia client, the OpenBao seed paths and the ExternalSecret
-# projections together.
+# nothing. No half-wired SSO is present to re-enable by accident.
 apiVersion: v1
 kind: Service
 metadata:
@@ -1356,20 +1351,20 @@ spec:
         # web-internal proxies to
         # argo:80 as plaintext HTTP — web-internal injects the
         # argo-webhook-receiver SA token
-        # so the v4 interceptor
+        # so the interceptor
         # short-circuits on the Authorization header and argo's
         # gatekeeper does bearer validation. Without --secure=false the
         # hop from web-internal to argo-server trips the same TLS fatal
         # alert as a direct plaintext POST.
         #
-        # --auth-mode=server does NOT force TLS in v4 (the two flags
+        # --auth-mode=server does NOT force TLS (the two flags
         # are independent in cmd/argo/commands/server.go), so
         # server-mode bearer-token validation still runs through the
         # gatekeeper. Webhook endpoints require either an
         # Authorization: Bearer header (gatekeeper validates against
         # k8s) OR an `argo-workflows-webhook-clients` Secret with
         # per-provider signature matchers (bitbucket/github/gitlab only
-        # — gitea is not in v4's webhookParsers map at server/auth/
+        # — gitea is not in the webhookParsers map at server/auth/
         # webhook/interceptor.go). shoggoth takes the bearer-token
         # route via web-internal, so neither the Secret nor a gitea
         # matcher patch is needed.
@@ -1378,8 +1373,8 @@ spec:
         # support httpGet.insecureSkipTLSVerify;
         # TCP accept on port 80 is a sufficient "pod responsive"
         # signal — listener is up means http.Protocols is demuxing
-        # connections to the right handler (v3.x) or the gRPC gateway
-        # is bound (v4.x).
+        # connections to the right handler (earlier) or the gRPC gateway
+        # is bound (current).
         - argo
         - server
         - --auth-mode
@@ -1473,18 +1468,14 @@ spec:
             - NET_BIND_SERVICE
 {{- end }}
 ---
-# Argo Events sensor-equivalent is not used: the workflow-controller's
-# /api/v1/events/{namespace}/{discriminator} endpoint is hit directly by
-# webhook deliveries from Gitea and Redmine.
-#
 # The workflow sources themselves live in
 # shoggoth/chart/files/argo/{templates,bindings}/ and reach the
 # cluster through the two ConfigMaps below. The apply-workflows init
 # container in the argo-workflow-controller Deployment mounts them at
 # /workflow/argo/{templates,bindings} and hard-resets the CRs (delete ->
 # wait -> apply -> verify) on every controller pod start, after
-# wait-bootstrap confirms the required ExternalSecrets are Ready. Two
-# ConfigMaps, not one, so each kind is applied from its own directory.
+# wait-bootstrap confirms the required ExternalSecrets are Ready. Each
+# kind is applied from its own directory.
 #
 # VERBATIM (render=false): these files carry Argo's own parameter syntax
 # (the double-braced workflow.parameters / inputs / steps references Argo

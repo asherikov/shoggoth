@@ -37,12 +37,11 @@ from .util import die
 
 # Commands that consume trailing positionals. Every other command
 # ignores ``args`` — including the empty ``""`` always forwarded as
-# the trailing ``"${SHOGGOTH_TASK_ID}"`` argument for ``ci-failure`` /
-# ``pr-update``: an empty value expands to one argv element that the
-# ``args`` bucket (``nargs="*"``, default ``[]``) collects — there
-# is no ``task_id`` argument to default it away. That is why the
-# empty-value check in ``_positionals`` is scoped to this set — applied
-# globally it would fail every non-task worker run.
+# the trailing task-ID argument for ``ci-failure`` / ``pr-update``: an
+# empty value expands to one argv element that the ``args`` bucket
+# (``nargs="*"``, default ``[]``) collects — there is no
+# ``task_id`` argument to default it away. That is why the
+# empty-value check in ``_positionals`` is scoped to this set.
 POSITIONAL_COMMANDS = {
     "task", "slave-test", "argo-webhooks", "redmine-webhooks",
 }
@@ -52,9 +51,7 @@ def _positionals(args):
     """Trailing arguments, for the commands in ``POSITIONAL_COMMANDS``.
 
     An empty value is an input error rather than a no-op: silently
-    dropping it would let ``argo-webhooks ""`` reach
-    ``_resolve_orgs(None)`` — the "every org" branch — which is the
-    foot-gun the single-bucket design has to guard against.
+    dropping it would let an empty org list mean "every org".
     Terminates with exit 2, matching the ``task`` numeric check in
     ``_run``.
     """
@@ -70,11 +67,10 @@ def _run(args):
     """Dispatch ``args.command`` to its handler.
 
     Workflow commands (``task`` / ``ci-failure`` / ``pr-update``)
-    share a common init path: gate on the git-cred sidecar's
-    readiness flag, load the Gitea webhook payload (except
-    ``task``, which reads the Redmine task ID from the CLI instead),
-    check out the repo, instantiate an ``Agent``, and dispatch to
-    one of the ``*Command`` classes.
+    share a common init path: gate on credential readiness, load the
+    Gitea webhook payload (except ``task``, which reads the Redmine
+    task ID from the CLI instead), check out the repo, instantiate an
+    ``Agent``, and dispatch to one of the ``*Command`` classes.
 
     Maintenance commands (everything else) don't share init — each
     instantiates whatever clients it needs (Gitea, Github, Redmine,
@@ -82,8 +78,8 @@ def _run(args):
 
     Trailing positionals share one ``args`` bucket (see
     ``_positionals``); ``task``'s task ID is validated up front so a
-    bad input fails before the git-cred wait (which can take up to
-    ``GIT_CRED_READY_TIMEOUT`` seconds) — fail-fast on bad input.
+    bad input fails before the credential wait — fail-fast on bad
+    input.
     """
     positional = (_positionals(args)
                   if args.command in POSITIONAL_COMMANDS else [])
@@ -107,8 +103,8 @@ def _run(args):
         # ``Agent``, and dispatch to one of the
         # ``*Command`` classes.
         #
-        # ``dispatch`` and ``sandbox`` are not ``shoggoth.py``
-        # subcommands and are not in ``WORKFLOW_COMMANDS`` —
+        # ``dispatch`` and ``sandbox`` are not subcommands of this
+        # entrypoint and are not in ``WORKFLOW_COMMANDS`` —
         # see ``state.py`` for the rationale.
         GitCredentials().wait_until_ready()
 
@@ -130,14 +126,11 @@ def _run(args):
         elif args.command == "pr-update":
             cmd = PrUpdateCommand(shoggoth, gitea, redmine, agent)
         else:
-            # Defensive: WORKFLOW_COMMANDS is exactly
-            # {task, ci-failure, pr-update} per ``state.py``,
-            # so the membership check above already filtered
-            # out anything else. A future addition to
-            # WORKFLOW_COMMANDS without a matching branch
-            # here would land in this ``else``; fail closed
-            # with a clear message rather than silently
-            # routing to ``Agent().run()``.
+            # Defensive: the membership check above already
+            # filtered out anything outside WORKFLOW_COMMANDS. A
+            # future addition without a matching branch here would
+            # land in this ``else``; fail closed with a clear
+            # message.
             die(f"shoggoth.py: worker step reached with command "
                 f"{args.command!r}; the worker step only handles "
                 f"'task', 'ci-failure', 'pr-update' (see "
@@ -192,21 +185,16 @@ def _run(args):
         cmd.execute()
     elif args.command == "pushsecret-check":
         # Verifies that the external-secrets PushSecret controller
-        # successfully propagated the K8s Secret value (written by
-        # the upstream ``slave-token`` / ``runner-token`` steps) to
-        # OpenBao via the ``shoggoth-openbao-write`` SecretStore.
-        # Surfaces "cannot read secret data from Vault" and similar
-        # write-token failures as a ``die()`` so the step is marked
-        # failed instead of silently leaving a stale kv value that
-        # downstream consumers (git-cred sidecar, web-internal proxy)
-        # only discover via 401s.
+        # propagated the K8s Secret value to OpenBao. Surfaces
+        # "cannot read secret data from Vault" and similar
+        # write-token failures as a ``die()`` instead of silently
+        # leaving a stale kv value.
         PushSecretCheck().execute()
     elif args.command == "container-pull":
-        # Runs twice per submit: once with
-        # SHOGGOTH_REGISTRY_ACTION=evict (DELETE the tag
-        # from the local zot) and once with repull (GET the manifest,
-        # which drives zot's on-demand sync to re-fetch the image
-        # from upstream).
+        # Evict (DELETE the tag from the local zot) or repull (GET
+        # the manifest, which drives zot's on-demand sync to
+        # re-fetch the image from upstream), per
+        # SHOGGOTH_REGISTRY_ACTION.
         ContainerPull().execute()
     elif args.command == "slave-test":
         cmd = SlaveTest()
@@ -222,8 +210,7 @@ def _run(args):
     elif args.command == "redmine-ldap-sync":
         k8s = K8s()
         redmine = Redmine(k8s)
-        # Read the ``ldapauth`` user's bind password from K8s — same
-        # RBAC story as the slave/admin passwords.
+        # Read the ``ldapauth`` user's bind password from K8s.
         ldap_bind_password = secrets_store.read("openldap/ldapauth-password",
                                                 key="password", k8s=k8s)
         if not ldap_bind_password:

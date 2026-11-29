@@ -17,9 +17,6 @@ metadata:
     app.kubernetes.io/component: apt-cache
     shoggoth.io/exposure: external
   annotations:
-    # Kept across `helm uninstall` so uninstalling stops the workloads but
-    # preserves data. Reinstall adopts it: shoggoth.labels survives
-    # uninstall, so Helm's ownership check still passes.
     helm.sh/resource-policy: keep
 spec:
   accessModes:

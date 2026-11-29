@@ -13,8 +13,7 @@
   the PushSecret at ``gitea-slave-token-push.yaml`` reads this K8s
   Secret and pushes it back to OpenBao, and the script that writes the
   fresh token (``slave-token``) must remain the authority on the Secret
-  value — see the credential shape in README.md, "Chart template
-  conventions".
+  value — see the credential shape in CONVENTIONS.md.
 
   Gated on ``gitea``: gitea is the upstream identity provider and a
   default-on service; every consumer (slave-dind, slave-term,

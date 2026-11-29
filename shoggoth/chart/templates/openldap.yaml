@@ -1,7 +1,7 @@
 {{- /*
   templates/openldap.yaml — OpenLDAP server + LDIF rendering pipeline.
 
-  Three ConfigMaps carry a two-stage substitution chain, and it matters which
+  ConfigMaps carry a two-stage substitution chain, and it matters which
   stage each placeholder belongs to:
 
     render time (Helm) — the base DN and the domain are baked straight into
@@ -10,7 +10,7 @@
       rendered manifests; Helm is the whole of the pre-pod stage.
 
     pod start — `openldap-render-ldif`'s render.sh runs
-      `envsubst "$VARS"` over the LDIF templates with MDB_DN and the three
+      `envsubst "$VARS"` over the LDIF templates with MDB_DN and the
       password hashes in scope. The base DN and the domain are literal text
       inside VARS by the time it gets there. The VARS list below is written
       exactly as render.sh consumes it, including the already-substituted
@@ -41,9 +41,6 @@ metadata:
     shoggoth.io/group: auth
     shoggoth.io/exposure: internal
   annotations:
-    # Kept across `helm uninstall` so uninstalling stops the workloads but
-    # preserves data. Reinstall adopts it: shoggoth.labels survives
-    # uninstall, so Helm's ownership check still passes.
     helm.sh/resource-policy: keep
 spec:
   accessModes:
@@ -65,9 +62,6 @@ metadata:
     shoggoth.io/group: auth
     shoggoth.io/exposure: internal
   annotations:
-    # Kept across `helm uninstall` so uninstalling stops the workloads but
-    # preserves data. Reinstall adopts it: shoggoth.labels survives
-    # uninstall, so Helm's ownership check still passes.
     helm.sh/resource-policy: keep
 spec:
   accessModes:
@@ -252,7 +246,7 @@ data:
     olcAccess: {2}to * by users read by * none
 
   data.ldif: |
-    # The three accounts the README's Accounts table documents. `admin` is the
+    # The accounts the directory seeds. `admin` is the
     # directory's cn=admin equivalent AND the value every service binds Grafana's
     # local login with (openldap/admin-password is the same OpenBao path
     # grafana-admin-password.yaml projects); `ldapauth` is the bind account
@@ -310,8 +304,8 @@ data:
     homeDirectory: /home/slave
     mail: slave@{{ .Values.identity.domain }}
 
-    # The two access-control groups the README's Group memberships section
-    # documents. `admins` is the operator group: gitea maps it onto site-admin
+    # The access-control groups. `admins` is the operator group: gitea maps it
+    # onto site-admin
     # (-admin-group admins in gitea.yaml), grafana's role_attribute_path
     # promotes it to GrafanaAdmin, and the openbao-bootstrap Job's auth/oidc
     # role admits it through bound_claims. `shoggoth-auth` is the service bind

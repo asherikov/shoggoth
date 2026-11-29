@@ -1,14 +1,6 @@
 {{- /*
-  templates/shared-cache.yaml — single PVC shared across CI consumers.
-
-  Consumers: everything that runs the ccws tooling mounts /cache from
-  this PVC -- the slave:noble image's CCWS_CACHE=/cache/ccws/ +
-  PIP_CACHE_DIR=/cache/ccws/pip expect it. That is the gitea-runner
-  job pods, the slave-term interactive web terminal, slave-dind, the
-  Argo workflow pods (command-handler's worker step, slave-test) and
-  the dispatch sandbox pods. github-mirror-sync is deliberately not
-  one: it runs the shoggoth_tools host image and has no ccws cache
-  to share.
+  templates/shared-cache.yaml — single PVC shared across CI consumers;
+  capacity is a literal in this file.
 
   Capacity: 30Gi (covers pip wheels + ccws cache state with headroom);
   the request is a literal in this file, so a project that outgrows it
@@ -27,9 +19,6 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app.kubernetes.io/component: shared-cache
   annotations:
-    # Kept across `helm uninstall` so uninstalling stops the workloads but
-    # preserves data. Reinstall adopts it: shoggoth.labels survives
-    # uninstall, so Helm's ownership check still passes.
     helm.sh/resource-policy: keep
 spec:
   accessModes:

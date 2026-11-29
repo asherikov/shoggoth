@@ -19,7 +19,7 @@
 #      ``_handle_pr_update`` routes them to ``_handle_sandbox`` /
 #      ``_handle_help`` directly, which execute the work and
 #      emit ``should_run_worker=false`` so the worker pod is
-#      skipped) and emits two argo outputs:
+#      skipped) and emits argo outputs:
 #
 #        * ``command`` — the original command string (``pr-update``,
 #          ``task``). Echoed back so the worker's argv still
@@ -63,15 +63,13 @@
 #
 # Service-account split:
 #   * ``dispatch`` runs under
-#     ``shoggoth-sandbox-spawner`` (SA + Role defined in the
-#     sandbox-spawner chart template) so the
+#     ``shoggoth-sandbox-spawner`` so the
 #     sandbox command can kubectl-apply / wait / delete sandbox
 #     pods. Scope is the shoggoth namespace only; pods/services
 #     CRUD + pods/log read; no pods/exec, no other namespaces.
-#   * ``worker`` uses the default ``argo`` SA (set by
-#     workflowDefaults in the argo-workflows chart template)
-#     because its only special resource access is the
-#     git-cred-bootstrap wait on the four externalsecrets the
+#   * ``worker`` uses the default ``argo`` SA because
+#     its only special resource access is the
+#     git-cred-bootstrap wait on the externalsecrets the
 #     existing wait-bootstrap Role covers.
 #
 # Single-flight applies to the WORKER pod only, not the
@@ -101,7 +99,7 @@ spec:
       value: ""
     - name: payload
       value: ""
-    # The five ConfigMap-bound parameters below are required because
+    # The ConfigMap-bound parameters below are required because
     # the submit-time validator (workflow/validate/validate.go,
     # Workflow()) merges WorkflowTemplate.spec.arguments.parameters
     # into the new Workflow's spec.arguments.parameters and rejects
@@ -116,10 +114,8 @@ spec:
     # instead of a hardcoded default, so the worker can be
     # rescheduled into a non-default namespace without code
     # changes). Values are fetched from the
-    # shoggoth-workflow-config ConfigMap at admission time — the ConfigMap holds
-    # the actual domain/org/instance-dir/namespace because the deploy-time
-    # envsubst pass renders its `${SHOGGOTH_*}` placeholders to
-    # literal values before applying.
+    # shoggoth-workflow-config ConfigMap at admission time — the ConfigMap
+    # holds the resolved values.
     - name: SHOGGOTH_DOMAIN
       valueFrom:
         configMapKeyRef:
@@ -146,10 +142,9 @@ spec:
           name: shoggoth-workflow-config
           key: SHOGGOTH_NAMESPACE
     # Per-prompt wall-clock cap, in seconds, for the qwen agent this
-    # template's worker step drives. Rendered into the
-    # shoggoth-workflow-config ConfigMap from the instance's
-    # shoggoth.yaml (workflow.agentTimeout) and read back here at
-    # admission time, so a per-instance timeout needs no template
+    # template's worker step drives. Read from the
+    # shoggoth-workflow-config ConfigMap at admission time, so a
+    # per-instance timeout needs no template
     # change. activeDeadlineSeconds above is the outer safety net.
     - name: SHOGGOTH_AGENT_TIMEOUT
       valueFrom:
@@ -343,9 +338,9 @@ spec:
       - name: GITEA_SERVER_URL
         value: "http://api.{{workflow.parameters.SHOGGOTH_DOMAIN}}/gitea"
       # No GITEA_INSTANCE_SSH_HOST here — nothing reads it. The SSH host
-      # that is wired is GITEA_SSH_HOST (see slave-term.yaml), and the
+      # that is wired is GITEA_SSH_HOST, and the
       # git-cred-bootstrap sidecar keyscans both git.<domain> and the bare
-      # service (see git-cred-bootstrap.yaml).
+      # service.
       - name: REDMINE_SERVER
         value: "http://api.{{workflow.parameters.SHOGGOTH_DOMAIN}}/redmine"
       # Namespace for the sandbox pod/service the
@@ -353,16 +348,14 @@ spec:
       # kubectl, and the namespace the worker step's
       # commands run in. Wired from the workflow
       # parameter (sourced from the shoggoth-workflow-config
-      # ConfigMap, which the deploy-time envsubst pass renders to
-      # the cluster's namespace) so a staging-instance
+      # ConfigMap) so a staging-instance
       # override that flips the namespace in the
       # ConfigMap flows through to both steps without
       # code changes.
       - name: SHOGGOTH_NAMESPACE
         value: "{{workflow.parameters.SHOGGOTH_NAMESPACE}}"
       # _handle_task compares the Redmine assignee
-      # against this login (the openldap chart template
-      # sets ``uid: slave``); a non-default namespace /
+      # against this login; a non-default namespace /
       # non-default slave user would otherwise see every
       # /task invocation rejected.
       - name: SHOGGOTH_SLAVE_USER
@@ -417,16 +410,14 @@ spec:
       mutexes:
         - name: command-handler-worker-mutex
     # git-cred sidecar, injected per-template rather than through
-    # workflowDefaults: this is one of the two templates whose
-    # container runs git — task / ci-failure / pr-update clone over
+    # workflowDefaults: this template's container runs git —
+    # task / ci-failure / pr-update clone over
     # SSH and push over HTTP+SSH against gitea, and
     # GitCredentials().wait_until_ready gates the command on the
     # sidecar's ready flag. A template-level podSpecPatch composes
-    # with the workflow-level one (DNS config only — see the
-    # workflowDefaults comment in the argo-workflows chart
-    # template): the controller applies the workflow patch first and
-    # this patch second (workflow/controller/workflowpod.go,
-    # processPodSpecPatch).
+    # with the workflow-level DNS-only patch: the controller applies
+    # the workflow patch first and this patch second
+    # (workflow/controller/workflowpod.go, processPodSpecPatch).
     #
     # The init container must run first: kubelet
     # mounts the emptyDir as root:root with default perms, the sidecar
@@ -485,11 +476,11 @@ spec:
     # ssh-keyscan failed on git.<domain>`) land in
     # `containerState.terminated.message` so `kubectl describe pod`
     # surfaces it on failure instead of leaving it in the truncated
-    # log buffer. Mirrors the slave-dind / slave-term templates.
+    # log buffer.
     #
     # The wait-bootstrap init container mirrors the controller's own
     # wait-bootstrap (which protects the argo-workflow-controller
-    # Deployment itself): it blocks the pod until the two
+    # Deployment itself): it blocks the pod until the
     # externalsecrets the sidecar reads via secretKeyRef are Ready, so
     # the kubelet cannot resolve an empty Secret value. RBAC for the
     # `argo` SA is the `argo-workflow-pod-bootstrap-wait` RoleBinding.
@@ -501,10 +492,9 @@ spec:
     # The git-cred + git-cred-bootstrap volumes come from this patch;
     # the main container's own git-cred mount resolves against the
     # template's `volumes:` below — the controller resolves
-    # volumeMounts before it applies the patch (see the
-    # workflowDefaults comment in the argo-workflows chart template).
+    # volumeMounts before it applies the patch.
     # An identical patch lives on slave-test's `check` template; the
-    # two copies must stay identical.
+    # copies must stay identical.
     podSpecPatch: |
       {
         "initContainers": [
@@ -624,8 +614,7 @@ spec:
       # Per-prompt wall-clock cap, in seconds, for the qwen agent this
       # step drives (Agent.AGENT_TIMEOUT in agent.py). Sourced from the
       # shoggoth-workflow-config ConfigMap via the argument parameter
-      # above, which in turn is rendered from the instance's
-      # shoggoth.yaml (workflow.agentTimeout) — so the timeout is
+      # above — so the timeout is
       # per-instance configuration, not a constant in the workflow
       # scripts. Not set on the dispatch step above: it runs the
       # shoggoth_tools dispatcher, which never invokes the agent.

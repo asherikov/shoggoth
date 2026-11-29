@@ -61,7 +61,7 @@ lists the minimum; newer is fine unless called out.
 
 | Tool        | Version   | Notes                                                                                                                                                                              |
 |-------------|-----------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| k3s         | ≥ 1.34    | Required for the GA features the chart relies on: pod-level `ttlSecondsAfterFinished` (GA 1.29), container-level `restartPolicy` for native sidecar ordering (GA 1.33). The chart enforces this itself — `Chart.yaml` sets `kubeVersion: ">=1.34.0-0"`, so `helm install`/`upgrade` refuses an older cluster instead of letting the API server silently prune the field. Pinned in `shoggoth/shoggoth.nix`. |
+| k3s         | ≥ 1.34    | Required for the GA features the chart relies on: pod-level `ttlSecondsAfterFinished`, container-level `restartPolicy` for native sidecar ordering. The chart enforces this itself — `Chart.yaml` sets `kubeVersion: ">=1.34.0-0"`, so `helm install`/`upgrade` refuses an older cluster instead of letting the API server silently prune the field. Pinned in `shoggoth/shoggoth.nix`. |
 | envsubst    | gettext   | Used by `make host_install_nixos` to render `shoggoth.nix` and `ports.nix`. It runs inside the client image, so the operator host needs nothing for it. |
 | docker       | any recent | Runs the host-side toolchain from `asherikov/shoggoth_tools:client` (`--target client` in `shoggoth/dockerfiles/tools`): helm, yq, jq, yamlfmt, kubectl, yamllint, kube-linter, updatecli, KubeDiagrams, and the ansible family all run in that image, so docker is the only tool to install. The containers share the operator host's network namespace, and `make tunnel_up` binds the apiserver forward on the host's own loopback (see `make/k3s.mk`). The image's helm is ≥3.17, which `--take-ownership` needs, and its kubectl follows alpine rather than the cluster's k3s version. Needs outbound network for the first pull. |
 | host kernel  | ≥ 5.10   | Required for Inspektor Gadget |
@@ -178,7 +178,7 @@ configurable domain, set to `s.local` by default.
 Architecture
 ============
 
-The system consists of three parts:
+The system consists of:
 
 - A set of services deployed on K3s, with manifests located in `shoggoth/k3s`
   subfolder.
@@ -206,7 +206,7 @@ viewed on the Grafana dashboards — provisioned into a "Shoggoth" folder
 Shoggoth slave container
 ------------------------
 
-Shoggoth slave container includes three main layers:
+Shoggoth slave container includes main layers:
 
 - <https://github.com/asherikov/ccws> build environemnt with compilers, static
   analysis tools, documentation and other utilitites, refer to
@@ -216,7 +216,7 @@ Shoggoth slave container includes three main layers:
 - `shoggoth`-sepecific set of utilities, docker file is located in
   `shoggoth/dockerfiles/slave`.
 
-The slave container is intended to be used in three different ways:
+The slave container is intended to be used in different ways:
 
 - plain CI/CD;
 - non-interactive agentic flows, e.g., coding or reviews;
@@ -231,7 +231,7 @@ LDAP directory for user authentication across services that support it.
 
 ### Accounts
 
-Three LDAP accounts exist, each serving a distinct role:
+LDAP accounts, each serving a distinct role:
 
 | Account    | Purpose                                                                                          |     |
 |------------|--------------------------------------------------------------------------------------------------|-----|
@@ -239,7 +239,7 @@ Three LDAP accounts exist, each serving a distinct role:
 | `ldapauth` | Service bind account — services that authenticate users via LDAP bind as this account            |     |
 | `slave`    | CI/automation account — reserved for slave containers and workflows                              |     |
 
-The entries themselves, and the two groups below, are seeded by the `data.ldif`
+The entries themselves, and the groups below, are seeded by the `data.ldif`
 key of `shoggoth/chart/templates/openldap.yaml`.
 
 ### Password management
@@ -258,46 +258,28 @@ admin password is resolved in order of priority:
 
 ### Group memberships
 
-Two groups are used to control access:
+Groups are used to control access:
 
 - **admins** — members become Gitea admins (`-admin-group admins`), Grafana
   server admins (`role_attribute_path`) and OpenBao `shoggoth-admin` holders
   (the `authelia` role's `bound_claims`). The `cn=admin` directory admin is the
   initial member. Add human admin users to this group. The OpenBao mapping
-  reads the `groups` claim through the OIDC engine — OpenBao 2.7 dropped the
+  reads the `groups` claim through the OIDC engine — OpenBao dropped the
   LDAP auth engine (openbao GH-3882) — see *OpenBao integration* below.
 - **shoggoth-auth** — service bind accounts that authenticate users on behalf of
   applications. `ldapauth` is the initial member. This group has no OpenBao
   policy mapping.
 
-Both groups are seeded next to the accounts in
+The groups are seeded next to the accounts in
 `shoggoth/chart/templates/openldap.yaml`, and the memberof overlay that keeps
 `memberOf` current is configured by the same file's `post_start` script.
 
 ### OpenBao integration
 
-OpenBao is the secret store and the credential source for every service in the
-chart. The `shoggoth-admin` policy grants full access to the secret store —
-every kv-v2 sub-path under `secret/`, not just `data/*`, because `metadata/*`
-is the only path a LIST can succeed on and therefore the only thing that makes
-the UI's secret browser show anything — and it is reachable through two
-independent login paths:
-
-- a token, minted once by the `openbao-bootstrap` Job into the
-  `shoggoth-openbao-admin-token` Secret — renewable, with no parent, and
-  re-minted only when the stored token no longer validates in the current
-  OpenBao. This is how operators and scripts sign in; the root token sits in
-  the `openbao-unseal-key` Secret beside the unseal key.
-- the `auth/oidc` mount the same Job writes, pointed at Authelia, with the
-  `authelia` role carrying the same `shoggoth-admin` policy and admitting the
-  directory's `admins` group (`bound_claims: {groups: ["admins"]}`), so an
-  Authelia login and a token login land on the same policy.
-
-The login page's method list, why `auth/token` and `auth/oidc` are tuned into
-the unauthenticated mount listing, and every field of the role are documented
-in Phase B.5 and Phase E of the `openbao-bootstrap` script in
-`shoggoth/chart/templates/openbao.yaml`; the matching client entry and claims
-policy are in `shoggoth/chart/templates/authelia-config.yaml`.
+OpenBao is the secret store; operators sign in with a bootstrap-minted token or
+via the Authelia OIDC mount. Both login paths, the policy and the role fields
+are documented in the `openbao-bootstrap` script in
+`shoggoth/chart/templates/openbao.yaml`.
 
 ### Services
 
@@ -327,7 +309,7 @@ portal vouches for. `totp`, `webauthn` and `duo_api` are therefore each set to
 return early and its router skip the methods entirely — no registration UI, no
 menu item, and no passkey login, because those routes are registered inside
 the same guard as second-factor WebAuthn. Every `authorization_policy` is
-`one_factor` for the same reason. Re-enabling 2FA means undoing the three
+`one_factor` for the same reason. Re-enabling 2FA means undoing the
 `disable` blocks and switching the policies back; a secret already enrolled
 survives a disable as a storage row.
 
@@ -341,21 +323,17 @@ every client keys its account link on is resolved out of that database, so an
 `emptyDir` minted a new `sub` for every user on every boot. See
 `shoggoth/chart/templates/authelia.yaml`.
 
-Five services are wired as OIDC clients: Grafana, Gitea, Redmine, CDash and
-OpenBao. The client registrations, their scopes, consent modes and claims
+OIDC clients: Grafana, Gitea, Redmine, CDash and OpenBao. The client
+registrations, their scopes, consent modes and claims
 policies live in `shoggoth/chart/templates/authelia-config.yaml`; the secrets
 they need are seeded into OpenBao by the `openbao-bootstrap` Job and projected
 by `shoggoth/chart/templates/authelia-secrets.yaml`. Adding a client means
 adding one entry to the `clients` list, one seeded path, and the matching
 settings on the consuming service.
 
-All five clients are registered with `consent_mode: 'implicit'`, and the
-spelling is the whole point: `auto` is a legacy alias that Authelia rewrites to
-`explicit` in two independent places, so a client configured with it gets a
-consent screen on every login. `pre-configured` is the other
-non-prompting-looking mode and is wrong here for the opposite reason — it only
-auto-grants a pre-approved scope list. The mechanism is documented next to the
-`consent_mode` key in `authelia-config.yaml`.
+All clients are registered with `consent_mode: 'implicit'`; the reason is
+documented next to the `consent_mode` key in
+`shoggoth/chart/templates/authelia-config.yaml`.
 
 Argo Workflows is deliberately not one of them. `argo-server` runs
 `--auth-mode server`, the mode with no authentication at all: the UI shows no
@@ -365,7 +343,7 @@ ServiceAccount. That is a deliberate trade for a VPN-only deployment, not an
 oversight. See `shoggoth/chart/templates/argo-workflows.yaml`.
 
 Each client differs in how it reaches the portal, and the differences are the
-part worth knowing before adding a sixth. The mechanism behind each one is
+part worth knowing before adding a client. The mechanism behind each one is
 documented in the template that configures it:
 
 | Client  | How it reaches Authelia                                                                | Where the mechanism is documented |
@@ -376,7 +354,7 @@ documented in the template that configures it:
 | CDash   | Bundled PingIdentity Socialite driver; a CA bundle is built for PHP curl                | `cdash.yaml`                      |
 | OpenBao | `auth/oidc` mount written by the bootstrap Job; `oidc_discovery_ca_pem` carries the CA  | `openbao.yaml`                    |
 
-Three of the five read the ID token rather than the userinfo response and carry
+Some clients read the ID token rather than the userinfo response and carry
 a claims policy in `authelia-config.yaml`; Gitea and CDash read userinfo only
 and have none. The per-client mechanism is documented in the template that
 configures it — see the table above.
@@ -385,7 +363,7 @@ Grafana is the one client whose role mapping depends on that ordering, and the
 one whose local `admin` login is a separate mechanism — see *Password
 management* above and `shoggoth/chart/templates/grafana.yaml`.
 
-CDash is the one client of the five that cannot skip the consent screen; the
+CDash is the client that cannot skip the consent screen; the
 analysis is in `shoggoth/chart/templates/cdash.yaml`.
 
 LiteLLM is *not* an OIDC client, and it has no authentication at all: no master
@@ -560,7 +538,7 @@ Makefile targets are thin wrappers around `helm` running in the client image,
 everything applied by these targets is owned by the chart release
 `shoggoth-${INSTANCE}` in namespace `${INSTANCE}`.
 
-Key consequences of the Helm takeover:
+Key consequences of the Helm-managed lifecycle:
 
 - `make down` is `helm uninstall`, and the uninstall removes the namespace's
   credential Secrets. The PVCs carry `helm.sh/resource-policy: keep`, so Helm
@@ -587,7 +565,7 @@ Key consequences of the Helm takeover:
   The hook does NOT touch Helm's release record: `helm uninstall` purges
   that record right after the hook runs, and a record deleted twice turns
   the uninstall into "Failed to purge the release: release: not found".
-- `make purge` still deletes the namespace and host data; it deliberately does
+- `make purge` deletes the namespace and host data; it deliberately does
   **not** run `helm uninstall` first, because the release’s record lives in the
   namespace being deleted. The cluster-scoped ClusterRoles and
   ClusterRoleBindings are per-instance (each name carries the release name),
@@ -596,7 +574,7 @@ Key consequences of the Helm takeover:
 - Cluster-scoped RBAC (the `ClusterRole`/`ClusterRoleBinding` pairs in
   `otelcol.yaml`, `argo-workflows.yaml` and `external-secrets.yaml`) is named
   `{{ include "shoggoth.fullname" . }}-<base>`, not the bare upstream `<base>`.
-  since cluster-scoped object has no namespace to separate two instances.
+  since cluster-scoped objects have no namespace to separate instances.
 - Per-service on/off goes through `helm upgrade --reuse-values --set
   services.<label>.enabled=<bool>` (Helm 3.13+). The release Secret
   (`sh.helm.release.v1.shoggoth-${INSTANCE}.v<n>`) is the only place the
@@ -682,40 +660,30 @@ docker run --rm --network host --user "$(id -u):$(id -g)" \
 ```
 
 It does remove the credential Secrets: the chart's post-delete hook
-(`zz-secret-purge.yaml`) deletes the Secrets the External Secrets Operator
-projected and the ones the `openbao-bootstrap` Job wrote at runtime. They
-are in no manifest and carry no ownerReference, so nothing else reclaims
-them, and a credential left behind is a credential the next install would
-trust. Helm's release record is not one of them — the uninstall purges
-that itself, right after the hook runs.
+(`zz-secret-purge.yaml`) deletes them — a credential left behind is a
+credential the next install would trust. Helm's release record is not one of
+them — the uninstall purges that itself, right after the hook runs.
 
 `make down` does that, then removes the External Secrets objects in the
-namespace that the chart no longer renders — the leftovers no Helm release
+namespace that the chart does not render — the leftovers no Helm release
 owns and no uninstall will ever remove. They are CRs, not data: the
 release's own objects are rendered by the chart and are skipped whatever
 their age, the Secrets the deleted objects projected are garbage-collected
 through the ownerReference ESO puts on them, and the KV paths they project
 from are still in OpenBao, so a recreated object re-projects them.
 
-The uninstall purges the namespace's credential Secrets as well (via the
-chart's post-delete hook), and that is what makes `down` → `up` a clean
-cycle. The ESO store token is
-minted by the `openbao-bootstrap` Job only when
-`shoggoth-openbao-eso-read-token` is ABSENT — the Job skips the mint when
-the Secret is already there. A token Secret that outlives the OpenBao it
-was minted for is therefore a store that can never validate again:
-`unable to validate store`, every ExternalSecret stuck, every workload that
-mounts one stuck in ContainerCreating, with OpenBao itself healthy and the
-credential still in it. Purging the Secret lets the next `make up` re-mint
-it. The credential *values* are not affected — they live in the OpenBao
-raft on the PVC, which `down` keeps.
+`make down` purges the credential Secrets through the chart's post-delete
+hook (`zz-secret-purge.yaml`); the ESO store token is re-minted by the
+`openbao-bootstrap` Job on the next `make up` - see that template for the
+mint condition. The credential *values* are not affected — they live in the
+OpenBao raft on the PVC, which `down` keeps.
 
 Destructive operations live next door:
 
 ``` bash
 make purge INSTANCE=<name>   # delete namespace, cluster RBAC, host data
 make wipe_openbao           # wipe OpenBao raft + unseal-key secret
-make k3s_purge_orphans      # report and delete CRs the chart no longer renders
+make k3s_purge_orphans      # report and delete CRs the chart does not render
 make drop_image_tag IMAGE=<repo> TAG=<tag>   # evict a registry tag
 ```
 
@@ -745,13 +713,13 @@ Known issues
 
 - The External Secrets webhook's `ValidatingWebhookConfiguration`s
   (`secretstore-validate`, `externalsecret-validate`) are shared across
-  instances. They are the only cluster-scoped object that two
+  instances. They are the only cluster-scoped object that multiple
   shoggoth instances on one cluster would fight over, and unlike the RBAC
   they are **not** Helm-managed: the ESO webhook's `register-vwc` init
   container applies them with `kubectl apply` from a ConfigMap payload
   (`shoggoth/chart/templates/external-secrets-webhooks.yaml`), so Helm
   neither renames nor deletes them. The second instance's init container
-  re-applies the same two names with its own `clientConfig.service.namespace`,
+  re-applies the same names with its own `clientConfig.service.namespace`,
   so the first instance's SecretStore validation is routed to the second
   instance's webhook service.
 
@@ -764,7 +732,7 @@ Known issues
   needs an upstream change (scope the cert-controller's watch, or let the
   webhook own its VWC name), so it is tracked separately.
 
-- Argo Workflows v4.1.4 webhook dispatch produces duplicate `Workflow` CRDs from
+- Argo Workflows webhook dispatch produces duplicate `Workflow` CRDs from
   a single webhook delivery. `argo-server` wraps the per-binding
   `client.Workflows(...).Create(...)` call in a `waitutil.Backoff` retry loop
   using `retry.DefaultRetry` (5 steps × 10 ms, `k8s.io/client-go/util/retry`).
@@ -775,12 +743,6 @@ Known issues
   (`wf.SetName(wf.GetGenerateName() + util.RandSuffix())`), every successful
   retry produces a fresh `Workflow` CRD. Result: one webhook delivery → two (or
   occasionally more) workflows, each spawning its own pod.
-
-  v3.7.0 did not have this issue: it did not wrap the workflow Create in a
-  retry loop, so a transient response-loss could not produce duplicates.
-  v4’s retry was introduced as part of broader “make event dispatch more
-  resilient” changes; the resilience comes at the cost of double-creation
-  on flaky networks.
 
   Patchable upstream by either (a) hashing
   `{binding-name, payload-sha256, discriminator}` for an idempotent workflow
@@ -800,9 +762,9 @@ Known issues
   against gitea’s *Recent Deliveries* count for the argo webhook URL — if the
   workflow count exceeds the delivery count, the doubling is on the argo side.
 
-- `kubectl` jsonpath extraction broken for several common forms in Alpine’s
-  `kubectl` 1.32 (the version packaged in `tools` and used by the
-  `wait-bootstrap` init containers). The forms `{.data.tls.crt}`
+- `kubectl` jsonpath extraction broken for several common forms in the
+  `tools` image's `kubectl` (used by the `wait-bootstrap` init containers).
+  The forms `{.data.tls.crt}`
   (dot notation for keys with dots), `{.data["X"]}` (double-quoted bracket
   form for any key), and bare `jsonpath='{.data[K]}'` inside a YAML literal
   block scalar (bash strips the inner quotes via word-splitting, leaving
@@ -847,15 +809,14 @@ Known issues
   delete the CRs of a release that was installed after the one being torn
   down.
 
-- ansible-core 2.21.x cannot run a module on a host whose `python3` is 3.15 The
-  tree was validated against ansible-core 2.21.6, and that version fails on
-  such a host with a traceback that looks nothing like a version problem:
-  `AttributeError: module 'dataclasses' has no attribute '_is_type'`. The
-  trigger is a three-way combination: ansible-core ≤ 2.21.6 on the control
+- ansible-core on the control node must satisfy the version floor in the
+  Requirements table; older releases fail on hosts whose `python3` is 3.15
+  with `AttributeError: module 'dataclasses' has no attribute '_is_type'`. The
+  trigger is a combination: ansible-core below the floor on the control
   node, `python3` ≥ 3.15 on the target host, and any task that runs on the host
-  rather than being delegated to the control node. **Fix: ansible-core 2.22.0
-  or newer on the control node** — 2.22.0 passes `...` as the `getattr`
-  default, turning the patch into a no-op on 3.15.
+  rather than being delegated to the control node. **Fix: ansible-core at or
+  above the floor on the control node** — the fixed release passes `...` as
+  the `getattr` default, turning the patch into a no-op on 3.15.
 
 - The `kubernetes` service's endpoint is a stale address. Containers cannot
   reach the API server, e.g., ` {"level":"error","logger":"setup","msg":"unable
@@ -872,22 +833,22 @@ Known issues
   `'CallToolResult'` and `'DecisionsResponse'` in place of `'list'`): upstream
   bug <https://github.com/BerriAI/litellm/issues/48719>, still open. The OTel
   callback's `set_attributes` reads `response_obj.get("id")`
-  (`litellm/integrations/opentelemetry.py` in v1.102.0) guarded only by a
+  (`litellm/integrations/opentelemetry.py`) guarded only by a
   truthiness check, and the whole method body sits in one `try/except` that
   logs at ERROR and calls `handle_callback_failure`.
 
-  Three response shapes reach that line without a `.get()`. Two of them are
-  ours, both on the MCP gateway: `tools/list` passes a *list* of tool dicts
+  Several response shapes reach that line without a `.get()`. Some are
+  ours, on the MCP gateway: `tools/list` passes a *list* of tool dicts
   (`litellm/proxy/_experimental/mcp_server/server.py` — `result=[tool.
   model_dump(...) for tool in all_tools]` into `async_success_handler`), and
   `tools/call` passes an MCP `CallToolResult`. So every slave-test `mcp` check
   and every agent MCP session against the gateway emits one of these errors.
-  The third, `/v1/decisions` (`DecisionsResponse`), is not deployed here.
-  `v1.102.0` has no guard at all — no dict check and no `CallToolResult`
-  handling — and the same line is unfixed on `main` and through `v1.109.0rc1`,
-  so bumping the image does not help. The fix proposed in the issue, PR
+  Another, `/v1/decisions` (`DecisionsResponse`), is not deployed here.
+  The image in use has no guard at all - no dict check and no
+  `CallToolResult` handling - and the line is unfixed upstream, so upgrading
+  the image does not help. The fix proposed in the issue, PR
   [\#26713](https://github.com/BerriAI/litellm/pull/26713), was closed
-  unmerged on 2026-08-30 and never reached a release.
+  unmerged.
 
   Impact is bounded: the exception is caught, the request succeeds and the
   span still exports. What it costs is (a) the ERROR + traceback in the pod
@@ -920,181 +881,11 @@ Operator notes:
 Chart template conventions
 ---------------------------
 
-`shoggoth/chart/templates/*.yaml` follows a small set of house rules. They
-are stated once, here; a template header keeps only what is specific to its
-own file and does not restate them.
-
-**Headers.** Every template opens with a Helm comment block (`{{- /* … */}}`)
-naming what the file renders. The block says only what is specific to that
-file — what it renders, who consumes it, what gate it follows — and never
-narrates where the file came from. The rules below live here instead.
-
-**Service gates.** A template renders only when its service is enabled:
-
-    {{- if (include "shoggoth.isServiceEnabled" (list . "<key>")) }} … {{- end }}
-
-`<key>` is an entry in the `services` map of `shoggoth/chart/values.yaml`;
-`make start|stop SERVICE=<label>` flips it with
-`helm upgrade --reuse-values --set services.<label>.enabled=<bool>`, so the
-gate decides what a toggle deletes. `shoggoth.isServiceEnabled` looks the key
-up in that map, so an unknown key renders nothing and the gate is always
-false. Two rules follow:
-
-- Gate on the identity that *consumes* the object, not on the service that
-  produced it. A gate naming a key nobody consumes — or naming a different
-  identity's key — makes `make stop SERVICE=<x>` delete the object for no
-  consumer's benefit.
-- A gate spanning several consumers' workloads must not be a union of them:
-  `make stop SERVICE=<x>` then reports success and deletes nothing, which is
-  what `make helm_lint_gates` sweeps for.
-
-Hook templates are the one exception. A hook that renders nothing cannot do
-its job, so the `zz-*` hook templates (`zz-crd-ready-wait.yaml`,
-`zz-eso-pre-delete.yaml`) are not gated: the first has to wait for the CRDs
-on every install, and the second has to clean up after a release whose ESO
-controller was toggled off. The namespace's PodSecurity profile is stripped on
-the control node: a hook pod carries no kubeconfig and cannot reach the API
-server — see `ansible/deploy.yml`, "Strip any PodSecurity profile from the
-instance namespace".
-
-**Credentials.** `templates/<name>.yaml` projects one credential out of
-OpenBao into a K8s Secret; `templates/<name>-push.yaml` mirrors it back. The
-shape is fixed:
-
-- read side — `secretStoreRef: shoggoth-openbao` (the read-scoped
-  SecretStore); write side — `secretStoreRefs: shoggoth-openbao-write`
-  (`secret-store-write.yaml`). A read token cannot push.
-- `target.name` is the K8s Secret's name; `data[].remoteRef.key` is the
-  OpenBao path. The remoteRef path is stable, so a reinstall reuses the
-  credential already in OpenBao instead of rotating it.
-- `target.creationPolicy` is `Owner` unless another writer owns the value.
-  `Orphan` + `refreshInterval: 0s` is the pairing for a credential that a
-  script writes straight into the K8s Secret (`slave-token`, the runner
-  registration, `cdash-api-token`): ESO must not adopt or overwrite it, and
-  the paired PushSecret is the only writer that goes *out* to OpenBao.
-  Without those flags the controller overwrites the script's write with
-  stale OpenBao data on the next reconcile, and the PushSecret sees no
-  change in K8s and skips pushing — leaving the OpenBao value stale.
-- openbao-bootstrap Phase B seeds the OpenBao path with a random value on a
-  fresh install, so the ExternalSecret only has to project it. A credential
-  whose value comes from a file (`.shoggoth.private/…`) is mirrored into
-  OpenBao by the same phase instead, and the file stays authoritative.
-
-**Secret dependencies are native.** A pod that needs a Kubernetes Secret
-declares it the way Kubernetes is meant to: a non-optional
-`env.valueFrom.secretKeyRef`, or a `secret` volume whose `items:` /
-`subPath:` pins the key it consumes. The kubelet then refuses to start that
-container until the Secret *and* the key exist, and retries with backoff —
-no init container, no API poll, no RBAC.
-
-Two caveats when declaring one:
-
-- `optional: true` opts out of the guarantee: the container starts with an
-  empty value, and a consumer that treats an empty credential as fatal
-  (`git-cred-bootstrap.sh` does) CrashLoopBackOffs instead of waiting. Use it
-  only where the consumer genuinely tolerates absence.
-- The kubelet enforces *existence*, not *non-emptiness*. ESO writes a Secret
-  in a single API call with the data already applied, so a key that exists
-  has its value; a producer that writes a Secret in two steps would need
-  something more.
-
-**What still waits.** Two dependencies have no native equivalent and keep a
-`wait-bootstrap` init container plus their `*-bootstrap-wait` Role:
-
-- litellm waits for the `headroom` Service to have a ready endpoint. No
-  Kubernetes object expresses “the endpoints of this Service are ready”, so
-  the poll stays; the Role grants `services` / `endpoints` `get` and `pods`
-  `list` (the latter only for the failure-path diagnostics). The init
-  containers are ordered so that `render-config` — which carries the native
-  `secretKeyRef` dependency on `ai-default-token` and `gitea-slave-token` —
-  runs first, so the poll’s 300 s budget only starts once those Secrets
-  exist.
-- the per-template Argo `podSpecPatch` — on command-handler's worker-step
-  and slave-test's check, the two templates whose containers run git —
-  waits for two ExternalSecrets to reach
-  Ready before the workflow pod starts. `kubectl wait` is the only mechanism
-  that blocks on a CR condition, and it is an internal LIST + WATCH: the LIST
-  establishes the resourceVersion and the WATCH streams the condition change,
-  so a wait that grants only `get` sits at 403 until its timeout. A wait that
-  uses `kubectl wait` therefore needs `list` and `watch` on the
-  externalsecrets it waits for, on top of `get`.
-
-Each chart-rendered wait carries the same `services.<x>.enabled` guard as the
-object it waits for, so `make stop SERVICE=<x>` — which flips the toggle and
-deletes the workloads the chart owns for that service — cannot leave a pod
-waiting on a resource that is no longer supposed to exist. The workflow-pod
-wait lives in a verbatim file with no Helm pass, so it guards each wait with
-a `kubectl get` instead: a disabled service's ExternalSecret is gone, and the
-wait skips it rather than sitting at NotFound until its timeout.
-
-**Labels.** `shoggoth.labels` and `shoggoth.selectorLabels` set the standard
-label set. `shoggoth.labelsWithMap` overrides individual keys — the
-`part-of=external-secrets` on the ESO-owned objects — so the rendered YAML
-cannot contain duplicate keys; emitting the key literally after the helper
-duplicates it, and `make helm_lint_kube_linter`'s schema check loads every
-document strictly and reports the duplicate. The helper's own doc block
-in `templates/_helpers.tpl` lists the accepted override keys.
-
-**Pod DNS.** A pod that must resolve `<service>.<shoggoth-domain>` needs
-the namespace's CoreDNS as its resolver and the namespace search domains,
-so a short name like `gitea` resolves inside the namespace and the
-split-horizon rewrite in `templates/dns.yaml` applies. `dnsPolicy: None`
-is required, not incidental: under the default `ClusterFirst` the kubelet
-hands the pod the cluster DNS (10.43.0.10), which knows nothing about the
-`<domain>` rewrite.
-
-Both forms come from one helper, so the resolver and the search list are
-written down exactly once:
-
-    {{- include "shoggoth.podDnsConfig" . | nindent 6 }}       # pod spec
-    {{- include "shoggoth.podDnsConfigJson" . | nindent 10 }}  # podSpecPatch
-
-The JSON form is for the Argo `podSpecPatch`s — the workflowDefaults default
-in `argo-workflows.yaml` and the per-template sidecar patches in
-`command-handler.yaml` / `slave-test.yaml` — each a JSON
-document embedded in a YAML block scalar. Do not hand-write a
-`dnsPolicy` / `dnsConfig` block instead: the search list is what keeps a
-pod's resolution in step with the namespace's, and two copies of it drift.
-Two pods deliberately opt out and keep `dnsPolicy: ClusterFirstWithHostNet`
-— `registry` and `web-external`, both `hostNetwork: true`, which resolve
-through the host's resolver rather than the namespace's.
-
-**Large embedded files live in `files/`.** Content that a ConfigMap mounts
-as a file — Grafana dashboards, agent-plugin sources, Argo workflow
-templates and event bindings, init scripts, service configs — is not pasted
-into a template as a block scalar. It lives under
-`shoggoth/chart/files/<service>/…` and reaches the ConfigMap through one
-helper:
-
-    data:
-      {{- include "shoggoth.filesData" (list . "files/grafana/dashboards/*.json" false) | nindent 2 }}
-
-Each key is the file's basename and each value is the file's content, so a
-ConfigMap built this way is byte-compatible with a hand-written block scalar —
-every volumeMount, projected source and subPath keeps working, and
-`make helm_lint_gates` still sees the same resource. The third argument
-picks how the content is treated:
-
-- `false` — mounted verbatim. The right choice for content that carries
-  another engine's templating (Grafana's `{{host_name}}`, Argo's
-  `{{workflow.parameters.X}}`) or none at all: Helm never evaluates those
-  braces, so nothing can silently eat them. Such a file must *not* carry
-  Helm's literal-brace escape (`` {{`…`}} ``) — `.Files.Get` does not
-  render, so the escape text itself would land in the ConfigMap.
-- `true` — the content is rendered with the chart context through `tpl`,
-  for files that substitute `.Values…` or `include …` at deploy time. A
-  file in this mode must keep the literal-brace escape around any foreign
-  templating, exactly as an inline block scalar does.
-
-Two invariants the glob form depends on, both of which fail silently:
-basenames must be unique across the whole glob (`base` is applied to every
-match, so two files sharing a name emit one key twice and the second wins —
-`make helm_lint_kube_linter` turns that into a failure, because its schema
-check loads every document with `yaml.UnmarshalStrict`), and a glob that
-matches nothing renders an empty `data:` rather than an error, so a path
-typo shows up as an empty ConfigMap and only a render diff catches it.
-`make/lint.mk` therefore lists `files/` in `CHART_SOURCES`: an edit to a
-file there must invalidate the offline render exactly like a template edit.
+`shoggoth/chart/CONVENTIONS.md` states the house rules for
+`shoggoth/chart/templates/*.yaml` — headers, service gates, credential
+projection, native secret dependencies, what still waits, labels, pod DNS
+and the `files/` mount form. A template header keeps only what is specific
+to its own file and does not restate them.
 
 
 References

@@ -2,8 +2,8 @@
   templates/gadget.yaml — Inspektor Gadget: the daemon and this instance's
   collector.
 
-  Nine objects, all in the release namespace except the two cluster-scoped
-  RBAC ones: ServiceAccount, the daemon's config ConfigMap, the otel-metrics
+  All objects are in the release namespace except the cluster-scoped RBAC
+  ones: ServiceAccount, the daemon's config ConfigMap, the otel-metrics
   Service, the DaemonSet, ClusterRole + ClusterRoleBinding, Role +
   RoleBinding, and the gadget-instance ConfigMap the daemon reconciles into a
   running `top_tcp`.
@@ -15,29 +15,28 @@
   hardcodes `gadget.fullname` to the literal string "gadget", so its
   ClusterRole and ClusterRoleBinding are always `gadget-cluster-role` and
   `gadget-cluster-role-binding` regardless of release name or namespace. A
-  cluster-scoped object has no namespace to separate two instances, so two
-  releases would render the SAME two names — the second install fails with
+  cluster-scoped object has no namespace to separate instances, so separate
+  releases would render the same names — a conflicting install fails with
   `invalid ownership metadata`, and `--take-ownership` only moves the
   annotation between releases. otelcol.yaml carries the same rename for the
   same reason, with the failure mode spelled out in its header.
 
-  So exactly two names are derived from the release here, and everything else
-  is namespaced and can keep upstream's:
+  So the cluster-scoped names are derived from the release here, and
+  everything else is namespaced and can keep upstream's:
 
     ClusterRole         {{ include "shoggoth.fullname" . }}-gadget-cluster-role
     ClusterRoleBinding  {{ include "shoggoth.fullname" . }}-gadget-cluster-role-binding
 
-  Both carry `shoggoth.labels`, so `app.kubernetes.io/instance` is the release
-  name and ansible/purge.yml's cluster-scoped RBAC sweep
-  (`app.kubernetes.io/instance=shoggoth-<instance>`) reclaims them with the
-  rest — a cluster-scoped object is not garbage-collected with its namespace.
+  Both carry `shoggoth.labels`, so they are reclaimed with the rest of the
+  release — a cluster-scoped object is not garbage-collected with its
+  namespace.
 
   The cost is real and is the reason this is a decision rather than a
-  default: two privileged daemons on one node, each attaching its own kprobes
+  default: privileged daemons on one node, each attaching its own kprobes
   to the same `tcp_sendmsg`/`tcp_cleanup_rbuf`, so every matching call is
   charged twice and each daemon discards the other instance's namespaces
-  inside the eBPF program. Three things that would make it IMPOSSIBLE rather
-  than merely wasteful were checked, and all three are clear:
+  inside the eBPF program. Several things that would make it IMPOSSIBLE
+  rather than merely wasteful were checked, and all are clear:
 
     * bpffs pins. pkg/operators/ebpf/ebpf.go sets
       `Maps.PinPath: "/sys/fs/bpf"`, but cilium/ebpf only pins a map whose
@@ -47,11 +46,11 @@
       `top_tcp` does not, so each daemon gets its own anonymous map.
     * NRI hooks. pkg/operators/kubemanager/hooks-utils.go appends to the
       SHARED host /etc/nri/conf.json and overwrites /opt/nri/bin/nrigadget,
-      which two daemons would fight over — but `hook-mode: auto` on containerd
+      which daemons would fight over — but `hook-mode: auto` on containerd
       resolves to `fanotify+ebpf` (containerhook.Supported()), so NRI is
       never installed here.
-    * Port 2224. `hostNetwork` defaults to false, so each pod binds its own
-      IP and neither Service contends for the port.
+    * Port 2224. `hostNetwork` defaults to false, so pods bind their own
+      IP and no Service contends for the port.
 
   ---------------------------------------------------------------------------
   Why the instance ConfigMap is release-owned
@@ -59,7 +58,7 @@
   The instance ConfigMap is an ordinary template of this release, so
   `helm uninstall` removes the daemon AND this instance's collector in one
   step: no label-selector delete, no instance counting and no "uninstall when
-  the last one goes" logic anywhere. A shared release would need all three,
+  the last one goes" logic anywhere. A shared release would need them,
   because nothing in it says which instance is asking — the per-instance
   daemon above is what makes the release the right owner.
 
@@ -73,10 +72,10 @@
   The object's own name is free: the daemon keys on `metadata.name`, and the
   sha256 truncation upstream derives from the entry name is that chart's
   naming convention. `top-tcp-<namespace>` is the same string the otelcol
-  keep-regex matches, so the two spellings meet in one place.
+  keep-regex matches, so the spellings meet in one place.
 
   ---------------------------------------------------------------------------
-  Two details that are easy to get wrong
+  Details that are easy to get wrong
   ---------------------------------------------------------------------------
   * No `shoggoth.podDnsConfig`. The daemon pulls gadget images from ghcr.io
     and reaches the API server by the in-cluster IP in its service account
@@ -84,8 +83,8 @@
     `dnsPolicy: None` split-horizon resolver is for. Default ClusterFirst
     resolves both.
   * The metrics port is ONE value (.Values.gadget.metricsPort), consumed by
-    the listen address, the Service and the otelcol scrape job, so the three
-    cannot drift apart.
+    the listen address, the Service and the otelcol scrape job, so the
+    consumers cannot drift apart.
 */}}
 {{- if (include "shoggoth.isServiceEnabled" (list . "gadget")) }}
 apiVersion: v1
@@ -168,7 +167,7 @@ metadata:
     shoggoth.io/exposure: internal
 spec:
   # `app: gadget`, the same label the DaemonSet's pods carry. Namespace-scoped,
-  # so the two instances' Services do not collide the way upstream's
+  # so the instances' Services do not collide the way upstream's
   # cluster-scoped RBAC would.
   selector:
     app: gadget
@@ -212,9 +211,9 @@ spec:
         prometheus.io/path: "/metrics"
     spec:
       serviceAccountName: gadget
-      # Both spelled out rather than left to the default: they are the two
-      # host namespaces that would make two daemons on one node contend (the
-      # port above, and the host PID namespace the GPU bridge would need).
+      # Spelled out rather than left to the default: they are the host
+      # namespaces that would make daemons on one node contend (the port
+      # above, and the host PID namespace the GPU bridge would need).
       # Neither is used — see the header.
       hostPID: false
       hostNetwork: false
@@ -404,7 +403,7 @@ spec:
             name: gadget
             defaultMode: 0o400
 ---
-# The two cluster-scoped objects, and the only two names this template derives
+# The cluster-scoped objects, and the only names this template derives
 # from the release. See the header for why they cannot keep upstream's.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -458,8 +457,7 @@ metadata:
     shoggoth.io/group: telemetry
     shoggoth.io/exposure: internal
 # roleRef is immutable server-side, so this must name the ClusterRole above
-# exactly — the dangling-clusterrole-ref check in make/kube-linter.yaml
-# resolves it against the same render for that reason.
+# exactly.
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
@@ -529,7 +527,7 @@ metadata:
     # keep-regex in templates/otelcol.yaml matches.
     type: gadget-instance
     name: top-tcp-{{ .Release.Namespace }}
-  # The five annotations the daemon reads off the object. gadgetImage is the
+  # The annotations the daemon reads off the object. gadgetImage is the
   # only one that is not optional; the rest carry upstream's defaults.
   annotations:
     gadgetImage: {{ .Values.gadget.gadgetImage | quote }}
@@ -539,11 +537,11 @@ metadata:
     gadgetNodes: ""
 data:
   # Namespace filter, evaluated inside the eBPF program: the counterpart of
-  # the keep-regex in templates/otelcol.yaml, and the reason the two
-  # instances are separate collectors rather than one collector with a label
+  # the keep-regex in templates/otelcol.yaml, and the reason the instances
+  # are separate collectors rather than one collector with a label
   # filter on top.
   operator.KubeManager.namespace: {{ .Release.Namespace | quote }}
-  # Becomes the otel_scope_name label; what makes the two instances' series
+  # Becomes the otel_scope_name label; what makes the instances' series
   # separable after they shared one scrape endpoint.
   operator.otel-metrics.otel-metrics-name: tcp:top-tcp-{{ .Release.Namespace }}
   operator.oci.annotate: {{ .Values.gadget.annotate | quote }}

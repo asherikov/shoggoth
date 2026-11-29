@@ -75,13 +75,6 @@ class OtlpLogger:
         # qwen conversation identity and must persist across prompt()
         # calls within the same session so subsequent prompts that pass
         # ``resume=True`` can still find the id to pass as ``--resume``.
-        # ``prompt()`` calls ``reset()`` right before launching qwen; if
-        # reset() nuked session_id, the next prompt() in the workflow
-        # (``pr-comment`` chains several ``resume=True`` prompts after
-        # ``start_session``) would build a cmd with ``--resume None`` and
-        # crash the logging join. Callers that want a fresh session
-        # (``start_session``, ``prompt_with_retry`` on leaked-tag retry)
-        # assign ``session_id`` themselves.
 
     def stop_session(self):
         log(f"otlp: stop_session pushed={self._pushed_count} "

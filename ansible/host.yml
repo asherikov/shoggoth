@@ -52,7 +52,7 @@
     - name: Load the instance configuration
       ansible.builtin.include_vars:
         file: "{{ shoggoth_instance_config }}"
-      # The six values the module renders, from the same file the deployment
+      # The values the module renders, from the same file the deployment
       # passes to helm. Runs locally.
 
     - name: Create the render directory
@@ -98,8 +98,8 @@
         SHOGGOTH_REGISTRY_PORT: "{{ network.registry.hostPort }}"
       delegate_to: localhost
       check_mode: false
-      # Named after the instance: two instances on one host render two ports
-      # modules, and /etc/nixos keeps both.
+      # Named after the instance: instances on one host render separate ports
+      # modules, and /etc/nixos keeps each.
 
     # -----------------------------------------------------------------------
     # Deploy — on the host

@@ -391,8 +391,7 @@ data:
     # whole string is the key, which is not 32 bytes and every
     # encrypt/decrypt fails at runtime. Seeded outside the loop below so
     # the prefix is applied on the create path AND on the migrate path:
-    # the loop skips any path that already exists, so a value written
-    # before the prefix was required would stay unprefixed forever.
+    # the loop skips any path that already exists.
     if app_key=$(bao_get_value "cdash/app-key" 2>/dev/null) && [ -n "${app_key}" ]; then
         SKIPPED=$((SKIPPED + 1))
         case "${app_key}" in
@@ -539,7 +538,7 @@ data:
     done
 
     # === Phase B.5: drop the stale auth/ldap mount (idempotent) ===
-    # OpenBao >= 2.7 does not bundle the LDAP auth engine (it ships as the
+    # OpenBao does not bundle the LDAP auth engine (it ships as the
     # external openbao-plugin-auth-ldap, openbao GH-3882), so an auth/ldap
     # mount persisted on the PVC can never be set up again: every unseal logs
     # "plugin not found in the catalog: ldap" and skips the entry. Remove it
@@ -623,15 +622,10 @@ data:
     # openbao-unseal-key Secret.
     #
     # WHY THE POLICY NAMES EVERY KV-v2 SUB-PATH AND NOT JUST data/*
-    # secret/ is a kv-v2 mount (Phase A), and a kv-v2 mount is not one path
-    # but seven, each registered separately in the backend:
-    #   path_data.go      data/     Update/Create/Read/Delete/Patch
-    #   path_metadata.go  metadata/ Update/Create/Read/Delete/List/Scan/Patch
-    #   path_delete.go    delete/ and undelete/
-    #   path_destroy.go   destroy/
-    #   path_subkeys.go   subkeys/
-    #   path_config.go    config    mount tuning, deliberately NOT granted
-    # metadata/ is the ONLY one of them with a logical.ListOperation handler,
+    # secret/ is a kv-v2 mount (Phase A), and a kv-v2 mount exposes
+    # data/, metadata/, delete/, undelete/, destroy/ and subkeys/ sub-paths
+    # per secret, each registered separately in the backend.
+    # metadata/ is the only sub-path with a logical.ListOperation handler,
     # so it is the only path a LIST can succeed on. `list` on data/* is
     # therefore a no-op capability: there is no list handler to authorize.
     # Scan rides the same paths (ScanCapability, policy.go) and upstream's
@@ -645,14 +639,6 @@ data:
     # metadata/* when it opens a secret (version history, custom_metadata,
     # the cas_required check before a write), so granting only the list
     # capability there is not enough either.
-    #
-    # This Job is a plain chart resource, not a Helm hook, so `helm upgrade`
-    # does not re-run one that has already completed: the object exists and
-    # Helm leaves it in place. An install that already carries the
-    # data/*-only policy therefore needs the Job deleted for the next
-    # deploy to recreate it — the whole script is idempotent, which is why
-    # that is the supported path rather than a hand-applied policy:
-    #   kubectl delete job openbao-bootstrap -n <namespace>
     SHOGGOTH_ADMIN_POLICY="$(printf '%s\n' \
         'path "secret/data/*" { capabilities = ["create","read","update","delete","list","patch"] }' \
         'path "secret/metadata/*" { capabilities = ["create","read","update","delete","list","scan","patch"] }' \
@@ -780,11 +766,10 @@ data:
     # The path list below is a hard-coded enumeration, not a wildcard. It has
     # to name every ``remoteRef.remoteKey`` any PushSecret in this release
     # pushes to, on BOTH surfaces — ``secret/data/<path>`` and
-    # ``secret/metadata/<path>``. ``cdash/api-token`` was in neither when
-    # cdash-api-token-push.yaml was added, and the symptom was a 403 on that
-    # one path while the other three PushSecrets — sharing this same token and
-    # this same SecretStore — stayed Ready. Adding a PushSecret means adding
-    # two lines here; nothing checks that they were added.
+    # ``secret/metadata/<path>``. A path missing from both surfaces gives a
+    # 403 on that path alone, while the other PushSecrets — sharing this same
+    # token and this same SecretStore — stay Ready. Adding a PushSecret means
+    # adding two lines here; nothing checks that they were added.
     #
     # What the external-secrets Vault client
     # (``providers/v1/vault/client_push.go``) actually does, in order:
@@ -1217,7 +1202,7 @@ data:
 
     log "all phases complete"
 ---
-# The two ConfigMaps stay under the union: openbao-config is mounted by the
+# The ConfigMaps stay under the union: openbao-config is mounted by the
 # StatefulSet and openbao-bootstrap by the Job, so either service needs the
 # union to hold. The workload objects below are gated on `openbao` alone —
 # putting them under the union made the `openbao` toggle a no-op while
@@ -1256,9 +1241,6 @@ metadata:
     shoggoth.io/group: auth
     shoggoth.io/exposure: internal
   annotations:
-    # Kept across `helm uninstall` so uninstalling stops the workloads but
-    # preserves data. Reinstall adopts it: shoggoth.labels survives
-    # uninstall, so Helm's ownership check still passes.
     helm.sh/resource-policy: keep
 spec:
   accessModes:

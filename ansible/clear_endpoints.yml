@@ -41,7 +41,7 @@
 #     nothing; it is dropped rather than requested.
 #
 # The read, the write and the verify are shell commands: no sqlite module
-# exists in ansible-core or in the two pinned collections. ansible-core cannot
+# exists in ansible-core or in the pinned collections. ansible-core cannot
 # run a module on a host without a python3, so the python3 half of the reader
 # fallback is guaranteed by the time the play reaches the datastore; the
 # sqlite3 CLI is still preferred, being the reader whose output format the
@@ -55,9 +55,9 @@
 # a play whose work is elsewhere). The unit,
 # the datastore and the sidecar files exist only there, and the cluster itself
 # is not contacted: the tunnel is not a prerequisite and the release is not
-# read. Both instances in the inventory point at one machine, so
+# read. The instances in the inventory point at one machine, so
 # `--limit shoggoth` only selects which entry's connection vars are used;
-# the datastore is host state, shared by both.
+# the datastore is host state, shared by every instance.
 - name: Clear the kubernetes service's stale endpoint records
   hosts: instances
   gather_facts: false

@@ -2,9 +2,8 @@
   templates/grafana.yaml — Grafana + the shoggoth_ai dashboard suite.
 
   The dashboards themselves live in files/grafana/dashboards/*.json and reach
-  the ConfigMap through `shoggoth.filesData` with render=false — the choice
-  the README's "Large embedded files live in `files/`" section explains, and
-  the one property of this file to protect. Every `{{ ... }}` in those files
+  the ConfigMap through `shoggoth.filesData` with render=false — the one
+  property of this file to protect. Every `{{ ... }}` in those files
   is GRAFANA's own templating (`{{host_name}}`, `{{service}}`,
   `{{requested_model}}`, `{{span_name}}`, `{{.service}}`, `{{__line__}}`,
   ...), consumed by Grafana when it renders a panel. Helm evaluating
@@ -18,7 +17,7 @@
   dashboards.secureJsonData holds the DB password sourced from the
   openbao-managed Secret at pod start; nothing secret is in this file.
 
-  The provider's `folder` is "Shoggoth", so the four dashboards land in a
+  The provider's `folder` is "Shoggoth", so the dashboards land in a
   Grafana-managed folder of that name instead of the General folder, which is
   what lets their titles drop the "Shoggoth" prefix — the folder supplies the
   context. `folderUid` pins the folder's uid ("shoggoth-dashboards") so links
@@ -29,10 +28,10 @@
   dies with "RangeError: Maximum call stack size exceeded" (grafana#131927,
   not fixed in the pinned version). Renaming a dashboard
   uid instead does not help: provisioning matches stored dashboards by uid,
-  so the old one survives the rename and keeps the collision. foldersFromFilesStructure stays false: the dashboards volume is a flat
+  so the stored dashboard survives the rename and keeps the collision. foldersFromFilesStructure stays false: the dashboards volume is a flat
   projected volume (one source per ConfigMap, no subdirectories), and the
   structure mode would need a path prefix per source for the same result.
-  Grafana creates the folder on first provision and MOVES already-provisioned
+  Grafana creates the folder on provisioning and MOVES already-provisioned
   dashboards into it on the next run — matching is by dashboard uid, and the
   folder always comes from the provider (createDashboardJSON stamps it onto
   the import; ValidateDashboardBeforeSave copies only id/uid from the stored
@@ -195,9 +194,6 @@ metadata:
     shoggoth.io/group: telemetry
     shoggoth.io/exposure: internal
   annotations:
-    # Kept across `helm uninstall` so uninstalling stops the workloads but
-    # preserves data. Reinstall adopts it: shoggoth.labels survives
-    # uninstall, so Helm's ownership check still passes.
     helm.sh/resource-policy: keep
 spec:
   accessModes:
@@ -244,26 +240,12 @@ spec:
         - name: GF_SECURITY_ADMIN_USER
           value: admin
         # WHY THIS IS $__file{} AND NOT A __FILE ENV SUFFIX
-        # Grafana has no generic "read the value from this file" env
-        # convention. pkg/setting/expanders.go registers exactly one
-        # fileExpander, and it fires only on the `$__file{...}` syntax inside
-        # an ini VALUE: applyEnvVariableOverrides (pkg/setting) first
-        # writes the env var's literal text into [security] admin_password —
-        # that key exists in conf/defaults.ini, so the first pass applies it —
-        # and only then does expandConfig run the
-        # expanders. So GF_SECURITY_ADMIN_PASSWORD set to
-        # `$__file{/run/secrets/admin_password}` is expanded to the file's
-        # contents, TrimSpace'd, before readSecuritySettings reads
-        # AdminPassword.
-        #
-        # The obvious `GF_SECURITY_ADMIN_PASSWORD__FILE` spelling does NOT
-        # work: the second pass of applyEnvVariableOverrides creates a new
-        # `admin_password__file` key in [security], nothing ever reads that
-        # key, and `admin_password` keeps its defaults.ini value of `admin`.
-        # The mount is therefore not wired to the password at all, and the
-        # only thing that sets it is the postStart hook below — which cannot
-        # fail loudly (see the hook), so a silent CLI failure leaves the
-        # default `admin` password in place with nothing to trace it to.
+        # Grafana expands `$__file{...}` inside an ini value at startup; the
+        # `GF_SECURITY_ADMIN_PASSWORD__FILE` spelling is not supported. The
+        # mount is therefore not wired to the password at all, and the only
+        # thing that sets it is the postStart hook below — which cannot fail
+        # loudly (see the hook), so a silent CLI failure leaves the default
+        # `admin` password in place with nothing to trace it to.
         #
         # The consequence of the file expander is that a missing or unreadable
         # file is fatal at startup rather than silently defaulting, which is
@@ -297,10 +279,10 @@ spec:
         # not match any of the OAuth 2.0 Client's pre-registered
         # 'redirect_uris'" — because authelia-config.yaml registers
         # http://grafana.<domain>/login/generic_oauth. Authelia compares the
-        # absolute URL string and rewrites nothing, so the two have to agree
+        # absolute URL string and rewrites nothing, so they have to agree
         # exactly, scheme included.
         #
-        # This is the same arrangement as the other three clients: gitea
+        # This is the same arrangement as the other clients: gitea
         # sets GITEA__server__ROOT_URL (gitea.yaml) and CDash sets APP_URL
         # for the identical reason, because each of them appends a fixed
         # upstream callback path to its own base URL. The value has to stay
@@ -359,7 +341,7 @@ spec:
         #
         # With the claim present, Authelia resolves the directory's groups
         # into `groups` when the groups scope is requested, and `admins`
-        # is the operator group the README documents — so the expression
+        # is the operator group — so the expression
         # promotes exactly that group to GrafanaAdmin and leaves everyone
         # else a Viewer. A conditional expression is what makes it a role
         # mapping: this key is the one that resolves to a role, while

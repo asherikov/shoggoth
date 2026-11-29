@@ -30,9 +30,7 @@ class SetupArgoWebhooks(GiteaCommand):
     """Configure Gitea org webhooks to deliver events to Argo Workflows.
 
     Argo's events endpoint is /api/v1/events/{namespace}/{discriminator}
-    and accepts an arbitrary JSON body (no path-suffix key). The
-    discriminator must match the WorkflowEventBinding selector
-    (gitea-pr-update).
+    and accepts an arbitrary JSON body (no path-suffix key).
     """
 
     def __init__(self, gitea):
@@ -40,10 +38,9 @@ class SetupArgoWebhooks(GiteaCommand):
         # Webhook URLs always go through the web-internal gateway at
         # api.{domain}/argo/ — the gateway injects the
         # argo-webhook-receiver SA token before proxying to argo:80,
-        # so the v4 webhook interceptor (which has no gitea parser)
+        # so the webhook interceptor (which has no gitea parser)
         # is short-circuited by the Authorization header and
         # argo-server's gatekeeper does bearer validation against k8s.
-        # The gateway contract is defined by the web-internal chart template.
         self.namespace = params.shoggoth_namespace
 
     def execute(self, projects=None):
@@ -56,21 +53,13 @@ class SetupArgoWebhooks(GiteaCommand):
             # gitea-ci-failure is intentionally NOT registered: the
             # WorkflowEventBinding kind has no equivalent kill switch
             # (active by default once registered). To re-enable
-            # CI-failure dispatch in the future, add the
-            # WorkflowEventBinding under
-            # shoggoth/chart/files/argo/bindings/ and re-introduce the
-            # entry below — with the maintainer understanding that
-            # every workflow_run: failure event will spawn a
-            # command-handler pod.
+            # CI-failure dispatch in the future, re-register the
+            # binding and re-introduce the entry below — with the
+            # maintainer understanding that every workflow_run:
+            # failure event will spawn a command-handler pod.
             #
             # Webhook URL points at api.<DOMAIN>/argo/, not argo.<DOMAIN>:
-            # web-internal injects the
-            # argo-webhook-receiver SA token before proxying to argo:80,
-            # so the v4 webhook interceptor (which has no gitea parser and
-            # would 403 raw gitea payloads — webhookParsers in
-            # server/auth/webhook/interceptor.go) is short-circuited
-            # by the Authorization header and argo-server's gatekeeper does
-            # bearer validation against k8s instead.
+            # see SetupArgoWebhooks for the gateway and token contract.
             #
             # Single Gitea webhook (gitea-pr-update) for ALL Gitea
             # events. Slash-command body-shape routing (``/sandbox``,
@@ -163,13 +152,8 @@ class SetupRedmineArgoWebhooks:
         domain = params.shoggoth_domain
         if not domain:
             die("SHOGGOTH_DOMAIN is required for argo-webhook URL")
-        # Same pattern as SetupArgoWebhooks above: deliver through
-        # api.<DOMAIN>/argo/ so web-internal injects the argo-webhook-receiver
-        # bearer token (web-internal.yaml + argo-webhook-receiver.yaml)
-        # before forwarding to argo:80. Going directly (http://argo:80/...)
-        # would trip the v4 interceptor's gitea/redmine signature matcher
-        # absence (webhookParsers in server/auth/webhook/interceptor.go has
-        # no entry for either) and 403 the request.
+        # Deliver through api.<DOMAIN>/argo/ (the gateway injects the
+        # argo-webhook-receiver token); see SetupArgoWebhooks.
         self.WEBHOOK_URL = (
             f"http://api.{domain}/argo/api/v1/events/{self.namespace}/redmine-task-processor"
         )

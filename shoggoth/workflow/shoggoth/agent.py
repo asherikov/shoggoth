@@ -70,8 +70,7 @@ class Agent:
 
     # Allowed tool sets per session kind. ``full`` is unrestricted;
     # ``pr-review`` / ``pr-comment`` exclude mutating tools because
-    # those sessions are read-only reviews of work the dispatcher is
-    # evaluating.
+    # those sessions are read-only reviews.
     TOOL_PROFILES = {
         "full": [],
         "pr-review": [
@@ -91,15 +90,13 @@ class Agent:
         "pr-comment": "pr-comment",
     }
 
-    # Env-var names whose values must NEVER leak to the qwen subprocess.
-    # Mirrors ``qwen_security``: stripping these from the inherited env
-    # before Popen() keeps workflow-injected secrets (default AI token)
-    # out of the model context. The Gitea / Redmine / LDAP / SSH tokens
-    # are read from K8s directly rather than injected by workflow
-    # templates, so they need no filtering here.
+    # Env-var names whose values must NEVER leak to the qwen subprocess:
+    # stripping these from the inherited env before Popen() keeps
+    # injected secrets (default AI token) out of the model context. The
+    # Gitea / Redmine / LDAP / SSH tokens are read from K8s directly, so
+    # they need no filtering here.
     # SHOGGOTH_VAULT_TOKEN is filtered as a defensive measure: this
-    # script does not read it, but a workflow template that injects it
-    # must not leak it to the agent either.
+    # module does not read it, but it must not leak to the agent either.
     SECRET_ENV_KEYS = frozenset([
         "SHOGGOTH_VAULT_TOKEN",
         "SHOGGOTH_AI_DEFAULT_TOKEN",
@@ -166,12 +163,8 @@ class Agent:
         review JSON itself.
 
         If no fenced block is found and no ``{`` decodes to a
-        usable dict, this returns ``None`` and the caller
-        falls back to posting the raw assistant text as
-        Markdown (see ``pr_update.py`` ``_pr_review`` — the
-        "no JSON block found in agent output; posting raw
-        assistant text as Markdown" log line is the user-
-        visible signal that the fallback fired).
+        usable dict, this returns ``None`` and the caller falls
+        back to posting the raw assistant text as Markdown.
         """
         if not text:
             return None
@@ -247,16 +240,11 @@ class Agent:
         ``diff_text`` is ``None``.
 
         ``new_position`` is a FILE LINE NUMBER, not a
-        unified-diff position. The Gitea API field is
-        named ``new_position`` (see
-        ``modules/structs/pull_review.go``) but the struct
-        comment is explicit — "if comment to new file line
-        or 0" — and the swagger maps it to ``NewLineNum``.
-        Gitea uses the value to cut the diff context around
-        that line (``git.GetFileDiffCutAroundLine``) and
-        stores it as ``LineNum`` in the comment. The field
-        name is misleading; treating it as a diff position
-        is a common source of off-by-N bugs in review bots
+        unified-diff position. Gitea uses the value to cut the
+        diff context around that line and stores it as the
+        comment's line number. The field name is misleading;
+        treating it as a diff position is a common source of
+        off-by-N bugs in review bots
         (the symptom: a comment at "file:493" lands at
         line 12 because the diff position 12 was sent
         instead of the line number 493).
@@ -265,13 +253,11 @@ class Agent:
           - ``path`` and ``line`` are present
           - ``line`` is a positive integer
 
-        Gitea generates the diff context for unchanged
-        lines too (``GeneratePatchForUnchangedLine``), so
-        there's no need to validate that the line falls in
-        a changed hunk — Gitea handles that itself. If the
-        line is invalid (e.g. past EOF), Gitea rejects
-        the whole review and the caller falls back to
-        body-only via ``post_pr_review_chunked``.
+        Gitea generates the diff context for unchanged lines
+        too, so there's no need to validate that the line falls
+        in a changed hunk. If the line is invalid (e.g. past
+        EOF), Gitea rejects the whole review and the review
+        falls back to body-only via ``post_pr_review_chunked``.
 
         Inline comment body always carries the full finding
         text plus the ``path:line`` location, so reviewers

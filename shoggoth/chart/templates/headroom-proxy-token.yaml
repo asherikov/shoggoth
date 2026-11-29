@@ -3,26 +3,11 @@
   /metrics endpoint from otelcol.
 
   Token rotation: regenerate via `openssl rand -hex 32`, base64-encode (no wrap),
-  and replace the data.token value below. Both consumers pick the new value up
+  and replace the data.token value below. Consumers pick the new value up
   on the next pod restart.
 
-  No `helm.sh/resource-policy: keep`, and nothing is lost by not having it:
-  the value is a literal in this file, so the next install renders it again
-  byte for byte — keeping the Secret across an uninstall preserved nothing
-  that a re-render would not. (The "reinstall adopts it" argument does not
-  apply either: a Secret that no longer exists is created, not adopted, so
-  there is no ownership metadata to survive.)
-
-  What the annotation changes is the service toggle, not the uninstall.
-  Helm honours `keep` on the upgrade path too (pkg/kube/client.go skips
-  the deletion of a resource that left the manifest when it carries the
-  annotation), so with the annotation present, disabling
-  `headroom-proxy-token` leaves the Secret in place — a toggle that
-  reports success and stops nothing. Without the annotation the toggle
-  deletes it, and the consumers that mount it (otelcol, litellm,
-  headroom) then lose their Secret and cannot start. Which of the two is
-  right depends on what the toggle is for: stopping the token alone
-  cannot stop the services that need it.
+  No `helm.sh/resource-policy: keep`: the value is a literal in this file,
+  re-rendered on install.
 */}}
 {{- if (include "shoggoth.isServiceEnabled" (list . "headroom-proxy-token")) }}
 apiVersion: v1

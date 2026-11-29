@@ -26,8 +26,7 @@ class K8s:
         data key live in ``SecretStore.K8S_PATHS`` so writers and readers
         agree without restating the convention at each call site.
         Returns ``None`` when the Secret is absent, the data key is
-        missing, or ``kubectl`` is unavailable (e.g. the ``slave:noble``
-        image used by ``slave-test``).
+        missing, or ``kubectl`` is unavailable.
         """
         if kv_path not in secrets_store.K8S_PATHS:
             die(f"K8s.read_secret: unknown kv path {kv_path!r} "
@@ -58,11 +57,6 @@ class K8s:
         ``labels`` is an optional dict of metadata labels to set on
         the Secret. ``kubectl apply`` is a strategic merge, so
         pre-existing labels are preserved.
-
-        The caller is responsible for RBAC (the
-        shoggoth-maintenance-secret-writer ServiceAccount grants
-        namespaced create/update/patch on the specific Secret
-        names it writes).
         """
         if not name or not self.namespace:
             print("ERROR: K8s.upsert_secret requires name and namespace",
@@ -93,8 +87,7 @@ class Ldap:
 
     Constructed with the bind credentials; ``search_users`` runs a
     single ``inetOrgPerson`` lookup and returns the list of dicts the
-    caller wants. ``rediscover-ldap`` style operations that need a
-    second bind are not currently required and live elsewhere.
+    caller wants.
     """
 
     EXCLUDED_LOGINS = ("admin", "ldapauth", "config-admin")
@@ -125,9 +118,9 @@ class Ldap:
         ``firstname``, ``lastname``, ``mail``); entries without a
         ``uid`` are skipped.
 
-        Set ``mail`` to ``"<uid>@<shoggoth_domain>"`` when LDAP has no
-        mail attribute so downstream Redmine user creation always has
-        an RFC-5322 address to write.
+        Entries without a ``mail`` attribute get
+        ``"<uid>@<shoggoth_domain>"`` so the result always carries an
+        RFC-5322 address.
         """
         exclusions = "".join(f"(!(uid={login}))" for login in self.EXCLUDED_LOGINS)
         base_filter = f"(&(objectClass=inetOrgPerson){exclusions}{extra_filter})"
@@ -174,9 +167,8 @@ class Ldap:
     def search_filter_for(self, template):
         """Return a base LDAP filter excluding well-known internal UIDs.
 
-        ``template`` is the caller-specific filter expression (e.g.
-        ``GiteaLdapSync``'s ``(&(uid=%[1]s)(mail=%[1]s))``) that should
-        be AND-composed with the exclusion list. Kept here so the
+        ``template`` is the filter expression to AND-compose with the
+        exclusion list. Kept here so the
         exclusion set lives in one place — ``admin`` / ``ldapauth`` /
         ``config-admin`` are not real workflow accounts.
         """

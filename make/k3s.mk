@@ -12,7 +12,7 @@ K3S_TUNNEL_PID?=${K3S_TMP_DIR}/k3s-tunnel.pid
 K3S_SSH=ssh ${SSH_COMMON_ARGS} -t ${USER}@${HOST_IP}
 
 # The apiserver port on the HOST, and the port the forward binds on the
-# host's own loopback. Two variables because the kubeconfig names the
+# host's own loopback. Separate variables, because the kubeconfig names the
 # second: its `server:` is `https://127.0.0.1:<tunnel port>`, so the
 # forward has to bind the port the kubeconfig points at, and a kubeconfig
 # served on another port needs this one changed with it. The client
@@ -24,11 +24,8 @@ K3S_API_PORT?=6443
 K3S_TUNNEL_PORT?=6443
 
 
-# The host OS installation. The NixOS module stays the host-OS source of
-# truth; ansible/host.yml renders it with the instance's values, copies it
-# into /etc/nixos, refuses to rebuild until configuration.nix imports it,
-# rebuilds, and warms the registry image the module's own mirror cannot
-# pull through itself.
+# The host OS installation. The host-OS contract — what the NixOS module owns
+# and what the play does to it — is specified in ansible/host.yml's header.
 #
 # No `tunnel_up`: the play contacts no cluster — it renders on the control
 # node, copies and rebuilds on the host, and needs no kubeconfig. What it
@@ -49,8 +46,7 @@ host_install_nixos: ssh_agent_setup
 # while ssh still exits 0 and the rename installs the polluted credential. The
 # password is read here instead — echo off for the read, as a prompt needs —
 # and handed to `sudo -S`, whose own prompt is suppressed with `-p ""`, so the
-# kubeconfig is the only thing on stdout. The same no-tty shape
-# --ask-become-pass used when this was a play. A run with no terminal to read
+# kubeconfig is the only thing on stdout. A run with no terminal to read
 # from hands sudo an empty password and fails at the sudo, leaving a
 # kubeconfig already there untouched.
 #
@@ -168,7 +164,7 @@ start: tunnel_up
 stop: tunnel_up
 	$(ANSIBLE)/service.yml -e shoggoth_service=$(SERVICE) -e shoggoth_service_action=disable
 
-# Restart a single service: the two toggles above, in that order. The tunnel
+# Restart a single service: the toggles above, in that order. The tunnel
 # is a prerequisite of both, so it is up before either half runs.
 .PHONY: restart_service
 restart_service: tunnel_up

@@ -16,9 +16,7 @@ class SshKey(GiteaCommand):
         self.slave_user = params.shoggoth_slave_user
 
     def execute(self):
-        # Read the slave's public SSH key from K8s. The maintenance
-        # SA's ``shoggoth-maintenance-secret-writer-ldap-ssh-read``
-        # Role grants ``get`` on this Secret.
+        # Read the slave's public SSH key from K8s.
         public_key = secrets_store.read(self.K8S_KV_PATH, key="value", k8s=self.k8s)
         if not public_key:
             print(f"ERROR: SSH public key not found in K8s Secret '{self.K8S_KV_PATH}' "

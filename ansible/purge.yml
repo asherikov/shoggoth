@@ -5,16 +5,16 @@
 # of the instance's secrets and kubeconfig. `ansible.builtin.file` with
 # `state: absent` recurses and takes the path as a variable Ansible assembles,
 # so the delete runs as a named task on the host instead of an `rm -rf`
-# interpolated into an ssh command line through three levels of quoting.
+# interpolated into an ssh command line through nested quoting.
 #
-# The other two steps use `kubernetes.core.k8s`, which carries the primitives
+# The other steps use `kubernetes.core.k8s`, which carries the primitives
 # a shell loop would have to hand-roll:
 #
 #   * the namespace is a named object, so `state: absent` + `wait` deletes it
 #     and waits, with `wait_timeout` bounding the wait — the bound
 #     `kubectl delete --timeout=120s` applies;
 #   * the cluster-scoped RBAC sweep is `delete_all` with `label_selectors`
-#     (both since 3.0.0), exactly what
+#     (both in the pinned collection), exactly what
 #     `kubectl delete clusterrole,clusterrolebinding -l <selector>` does.
 #     No step in this play runs a `command` line.
 #
@@ -22,7 +22,7 @@
 # the namespace, so deleting the namespace removes it anyway — and
 # `helm uninstall` would additionally delete the cluster-scoped
 # ClusterRoles/ClusterRoleBindings in argo-workflows.yaml, external-secrets.yaml
-# and otelcol.yaml. This play deletes them explicitly instead (see the two RBAC
+# and otelcol.yaml. This play deletes them explicitly instead (see the RBAC
 # tasks below).
 #
 # The cluster-scoped RBAC is PER-INSTANCE — each name is prefixed with the
@@ -61,8 +61,8 @@
       # A namespace that will not finish terminating does not stop the purge,
       # because the steps after it are what actually reclaim the storage.
 
-    # Both RBAC tasks share one label selector, and both are cluster-scoped,
-    # so neither takes a `namespace`. Two tasks rather than one because `k8s`
+    # The RBAC tasks share a label selector and are cluster-scoped, so neither
+    # takes a `namespace`. Separate tasks rather than one because `k8s`
     # addresses a single `kind` per call.
     - name: Delete the instance's ClusterRoles
       kubernetes.core.k8s:

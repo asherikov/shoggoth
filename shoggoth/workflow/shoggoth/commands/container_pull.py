@@ -41,8 +41,8 @@ DELETE_TIMEOUT = 60
 PULL_WAIT = PULL_TIMEOUT + 3 * 3600
 POLL_INTERVAL = 15
 
-# 404 is the "tag not cached" case and is idempotent, matching
-# ansible/drop_image_tag.yml; any other code is a failure.
+# 404 is the "tag not cached" case and is idempotent; any other
+# code is a failure.
 DELETE_ACCEPTED = {200, 202, 204, 404}
 
 

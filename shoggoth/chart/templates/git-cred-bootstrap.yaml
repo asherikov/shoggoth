@@ -1,30 +1,14 @@
 {{- /*
-  templates/git-cred-bootstrap.yaml — ConfigMap carrying the long bash
-  bootstrap script for the git-cred sidecar used by slave-dind,
-  slave-term, and the two Argo workflow templates that run git
-  (worker-step in command-handler.yaml, check in slave-test.yaml).
+  templates/git-cred-bootstrap.yaml — ConfigMap carrying the bootstrap
+  script for the git-cred sidecar.
 
   The script is preserved verbatim except for shell `${SHOGGOTH_DOMAIN}`
   and `${SHOGGOTH_NAMESPACE}` references inside its body, which must be
   replaced with `{{ .Values.identity.domain }}` / `{{ .Release.Namespace }}`
   for render-time substitution (Helm does not process `${VAR}` placeholders).
 
-  Gating: git-cred-bootstrap ships whenever any of its consumers
-  (slave-dind, slave-term, argo-workflows) is enabled. Every consumer
-  mounts this ConfigMap, so its lifetime matches the union of the
-  consumer services.
-
-  There is deliberately no `services.git-cred-bootstrap` toggle of its own: the
-  ConfigMap cannot outlive its consumers, so it has no independent on/off
-  state. Disabling it while a consumer stayed enabled would leave that pod
-  unable to start on a missing ConfigMap volume.
-
-  KNOWN, INTENTIONAL DIVERGENCE: the script keeps the runtime env read of
-  `${SHOGGOTH_DOMAIN:-<unset>}` and `${SHOGGOTH_DOMAIN:-}` instead of
-  baking a value in at render time, which would silently turn the
-  "is SHOGGOTH_DOMAIN set?" guard into dead code. Both forms resolve
-  to the same string, because the sidecar's Deployment sets
-  SHOGGOTH_DOMAIN from .Values.identity.domain.
+  The script reads SHOGGOTH_DOMAIN from the pod environment; the guard below
+  reports an unset value.
 */}}
 {{- if or (include "shoggoth.isServiceEnabled" (list . "slave-dind")) (include "shoggoth.isServiceEnabled" (list . "slave-term")) (include "shoggoth.isServiceEnabled" (list . "argo-workflows")) }}
 apiVersion: v1

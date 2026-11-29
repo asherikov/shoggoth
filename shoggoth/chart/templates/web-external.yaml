@@ -47,20 +47,19 @@ spec:
   template:
     metadata:
       annotations:
-        # Roll the pod when the mounted angie.conf changes. Two of the values
+        # Roll the pod when the mounted angie.conf changes. Some of the values
         # in that file appear nowhere else in this Deployment —
         # network.wireguard.uiPort (the `upstream wireguard` server port in
         # web-external-config.yaml) and identity.dnsIp (the `resolver`
         # directive in web-external-config.yaml) — so changing either left the
-        # pod template byte-identical and Helm started no rollout. The file is
+        # pod template byte-identical and no rollout was triggered. The file is
         # mounted with subPath, so kubelet does not even reproject it onto the
         # running pod: angie keeps serving the port it parsed at startup and
-        # returns 502 while `helm upgrade --wait` reports success.
-        # Reloader cannot cover this: reloader.yaml passes
-        # --resources-to-ignore=configmaps, so ConfigMap edits are invisible
-        # to it by design. The checksum must cover the whole file, not just
-        # the two values above, or the next value added to angie.conf
-        # reintroduces the same silent no-rollout.
+        # returns 502, and no rollout restarts it.
+        # Reloader cannot cover this: see the checksum note in otelcol.yaml.
+        # The checksum must cover the whole file, not just the values above,
+        # or the next value added to angie.conf reintroduces the same silent
+        # no-rollout.
         checksum/config: {{ include (print $.Template.BasePath "/web-external-config.yaml") . | sha256sum }}
       labels:
         {{- include "shoggoth.selectorLabels" . | nindent 8 }}

@@ -15,9 +15,7 @@ class CommandBase:
     def _stage_and_commit_ccws(repo_dir, modified_repos, commit_msg):
         """Stage each sub-repo's working tree and commit via the wshandler wrapper.
 
-        Identical step sequence between `_commit_only_ccws` (review-comment
-        fix) and `commit_push_and_create_mr_ccws` (task implementation):
-        for every modified sub-repo `git add -A`, then one repo-wide
+        For every modified sub-repo `git add -A`, then one repo-wide
         `wshandler commit` that walks all sub-repos and creates a commit per
         repo that has staged changes. Failure at any step is fatal — a
         partial commit set leaves the PR in an unrecoverable state.

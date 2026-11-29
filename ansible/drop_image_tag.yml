@@ -22,7 +22,7 @@
     - name: Load the instance configuration
       ansible.builtin.include_vars:
         file: "{{ shoggoth_instance_config }}"
-      # The two values the URL is built from — `identity.domain` and
+      # The values the URL is built from — `identity.domain` and
       # `network.registry.hostPort` — come straight out of the instance
       # config. Loading the file rather than passing them keeps one source of
       # truth, the same as deploy.yml.
@@ -39,7 +39,7 @@
           Example: ansible-playbook ansible/drop_image_tag.yml
           -e shoggoth_image=library/nginx -e shoggoth_tag=latest
         quiet: true
-      # A missing image or tag prints the same two lines the assert's
+      # A missing image or tag prints the lines the assert's
       # `fail_msg` carries.
       delegate_to: localhost
 

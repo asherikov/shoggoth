@@ -1,28 +1,24 @@
 #!/usr/bin/env python3
-"""sandbox — Python entrypoints for the sandbox pod's containers.
-
-Owns the whole sandbox-pod lifecycle as one module with four
-subcommands, one per container in the pod:
+"""sandbox — Python entrypoints for the sandbox containers: readiness
+gating, workspace materialization, and the terminal servers.
 
 Subcommands
 -----------
-  wait-bootstrap   init container (tools image): wait for the K8s
-                   externalsecrets the git-cred sidecar reads
-                   (gitea-slave-token-pull, ssh-slave-private-key) to
-                   reach the Ready condition.
-  init-perms       init container (tools image): chown+chmod the
-                   git-cred emptyDir before the sidecar starts.
-  sandbox          main container (slave image): the whole
-                   sandbox in one process tree -- wait for the
-                   git-cred sidecar's ready flag, materialize the
-                   project's ccws workspace (a plain repository goes
-                   into a subdirectory of the source space, a ccws
-                   workspace takes the source space over), check out
-                   the PR's head ref, then run the SSH server and the
-                   web terminal side by side and supervise them.
-  cleanup          sidecar (tools image): watch the sandbox
-                   container's state, kubectl delete pod once it is
-                   dead.
+  wait-bootstrap   wait for the K8s externalsecrets the git-cred
+                   sidecar reads (gitea-slave-token-pull,
+                   ssh-slave-private-key) to reach the Ready
+                   condition.
+  init-perms       chown+chmod the git-cred emptyDir before the
+                   sidecar starts.
+  sandbox          wait for the git-cred sidecar's ready flag,
+                   materialize the project's ccws workspace (a plain
+                   repository goes into a subdirectory of the source
+                   space, a ccws workspace takes the source space
+                   over), check out the PR's head ref, then run the
+                   SSH server and the web terminal side by side and
+                   supervise them.
+  cleanup          watch the sandbox container's state, kubectl
+                   delete pod once it is dead.
 
 One container, not two
 ----------------------
@@ -35,21 +31,10 @@ One container, one process tree, one sequence: materialize, then
 serve. There is no handshake and no shared state volume, and nothing
 to go out of Ready but the container itself. Two containers would
 have to agree on when the workspace was ready, which needs a shared
-volume and a pair of flag files; and because pod Ready is a
-conjunction over every container, a dead container takes the pod out
-of Ready, which makes the *surviving* one unreachable too -- a
-healthy sshd serving sessions that nobody could reach, and a web
-terminal that looked fine in ``kubectl get pod`` while the sandbox
-was dead.
-
-Mounting
---------
-The sandbox pod mounts /shoggoth/workflow-scripts from the host, so
-the same absolute path is visible to every container in the pod.
-Neither image bakes the workflow scripts in (dockerfiles/slave and
-dockerfiles/tools carry no COPY/ADD for them), so this mount is the
-only way any container -- init, main, or sidecar -- reaches this
-module.
+volume and a pair of flag files; and a dead container takes the
+surviving one out of reach too -- a healthy sshd serving sessions
+that nobody could reach, and a web terminal that looked fine while
+the sandbox was dead.
 """
 import argparse
 import json
@@ -62,8 +47,7 @@ import subprocess
 import sys
 import time
 
-# External-secrets the git-cred sidecar reads; the pod's RBAC
-# grants the sandbox SA `get` on these.
+# External-secrets the git-cred sidecar reads.
 WAIT_BOOTSTRAP_SECRETS = ("gitea-slave-token-pull", "ssh-slave-private-key-pull")
 WAIT_BOOTSTRAP_TIMEOUT_S = 600
 WAIT_BOOTSTRAP_POLL_S = 10
@@ -89,29 +73,27 @@ def _env_int(name, default):
         return default
 
 
-# The dispatcher's budget for the sandbox pod to become Ready,
-# passed into the pod by the dispatcher (see ``_apply_sandbox_pod``
-# in shoggoth/commands/dispatch.py). The sandbox pod's own
+# The budget for the sandbox to become Ready. The sandbox's own
 # lifetimes are derived from it, so the two sides cannot drift
 # apart: the cleanup sidecar's not-ready watchdog has to outlast
-# the dispatcher's wait, or the sandbox is torn down while the
-# dispatcher is still waiting for it -- and the dispatcher's
-# post-mortem then finds no pod left to describe.
+# the wait, or the sandbox is torn down while the caller is still
+# waiting for it -- and the post-mortem then finds no pod left to
+# describe.
 DISPATCHER_READY_TIMEOUT_S = _env_int("SHOGGOTH_READY_TIMEOUT_S", 900)
-# How much longer the sandbox pod may live than the dispatcher's
-# wait: enough for the dispatcher to run its post-wait probes
-# against a pod that is still there.
+# How much longer the sandbox may live than the ready wait: enough
+# for the caller to run its post-wait probes against a pod that is
+# still there.
 SANDBOX_LIFETIME_MARGIN_S = 300
 
-# The account the user's sessions run as. The container itself runs
-# as this user too: the workspace, the web terminal and the SSH
-# server (and every session it opens) all belong to it.
+# The account the user's sessions run as: the workspace, the web
+# terminal and the SSH server (and every session it opens) all
+# belong to it.
 SANDBOX_USER = "ccws"
 SANDBOX_HOME = "/home/ccws"
 
-# The name of the pod's main container, passed to the cleanup sidecar
-# through the environment (``SANDBOX_CONTAINER``), so the sidecar
-# watches the container that actually runs the servers.
+# The name of the container that runs the servers, passed to the
+# cleanup sidecar through the environment (``SANDBOX_CONTAINER``),
+# so the sidecar watches the right one.
 SANDBOX_CONTAINER = os.environ.get("SANDBOX_CONTAINER", "sandbox")
 
 # The web terminal's port inside the container. Deliberately
@@ -120,23 +102,21 @@ SANDBOX_CONTAINER = os.environ.get("SANDBOX_CONTAINER", "sandbox")
 # capability set, so a process that has dropped to ``ccws``
 # cannot bind a port below 1024 at all -- not even with
 # CAP_NET_BIND_SERVICE, which is cleared with the rest of the set.
-# The Service maps the user-facing port 80 onto this one, so the
-# user still reaches the terminal on port 80.
+# The user still reaches the terminal on the user-facing port 80.
 SANDBOX_TTYD_PORT = _env_int("SANDBOX_TTYD_PORT", 8080)
 
 # The SSH server's port inside the container. Unprivileged for the
 # same reason as the web terminal's (see SANDBOX_TTYD_PORT): the
 # daemon runs as the unprivileged ``ccws`` user, so it has no
-# capabilities left and cannot bind a port below 1024. The Service
-# maps the user-facing port 22 onto this one, so the user's
-# ``ssh ccws@<sandbox-host>`` is unchanged.
+# capabilities left and cannot bind a port below 1024. The user's
+# ``ssh ccws@<sandbox-host>`` keeps working against the user-facing
+# port 22.
 SANDBOX_SSHD_PORT = _env_int("SANDBOX_SSHD_PORT", 2222)
 
 # The SSH server's configuration and its host key. The config is
-# the image's (shoggoth/dockerfiles/slave writes it); the host key
-# is generated per sandbox, in the account's own directory, because
-# an unprivileged daemon cannot read a root-owned host key and two
-# sandboxes must not share one.
+# the image's; the host key is generated per sandbox, in the
+# account's own directory, because an unprivileged daemon cannot
+# read a root-owned host key and two sandboxes must not share one.
 #
 # The pid file joins the host key in the account's own directory: an
 # unprivileged daemon cannot write into /run.
@@ -155,17 +135,13 @@ SANDBOX_SSHD_SESSION_CONFIG = os.path.join(
 # The environment an SSH session may see (see
 # ``_ssh_session_setenv_pairs``). sshd does not pass its own
 # environment to a session, so this is the only way the
-# dockerfile- and pod-defined variables reach the user's shell.
+# container-defined variables reach the user's shell.
 #
-# The image (shoggoth/dockerfiles/slave and its base) and the
-# sandbox pod's spec (``_apply_sandbox_pod`` in
-# shoggoth/commands/dispatch.py) own the values; this list decides
-# which of them a session may see, and a variable that is not on
-# it stays with the workflow whatever else the container happens
-# to carry. That is the point: a session is a user-facing
-# surface, so a credential that ever lands in the environment (a
-# token wired into the pod spec, say) must not reach it by
-# default. Gaining a variable in the image or the pod spec
+# This list decides which of those variables a session may see, and
+# a variable that is not on it stays out of it whatever else the
+# container happens to carry. That is the point: a session is a
+# user-facing surface, so a credential that ever lands in the
+# environment must not reach it by default. Gaining a variable
 # therefore means deciding here, deliberately.
 #
 # Three groups are deliberately absent. The login machinery's own
@@ -193,9 +169,9 @@ SANDBOX_SSH_SESSION_ENV_ALLOW = frozenset({
     "OTEL_EXPORTER_OTLP_TIMEOUT", "OTEL_SERVICE_NAME",
     "QWEN_TELEMETRY_OTLP_PROTOCOL",
     # the agent stack the sandbox exists to run. OPENAI_API_KEY is
-    # the image's litellm placeholder (see dockerfiles/slave), not
-    # a credential: a real key must never be wired into the
-    # environment for a session to pick up.
+    # the image's litellm placeholder, not a credential: a real key
+    # must never be wired into the environment for a session to
+    # pick up.
     "OPENAI_BASE_URL", "OPENAI_MODEL", "OPENAI_API_KEY",
     "BM_MCP_URL",
     # git behaviour
@@ -218,41 +194,37 @@ SANDBOX_STOP_GRACE_S = 10
 SANDBOX_BASHRC_MARKER = "# ccws sandbox: start in the materialized workspace"
 
 # Note: the slave image's sshd_config locks the server to the
-# ``ccws`` user (``AllowUsers ccws`` in shoggoth/dockerfiles/slave)
-# and deliberately carries no Port directive: the port belongs to
-# the launcher, which binds it itself in the one-shot accept loop
-# in ``_start_sshd`` -- and the one-shot server (``sshd -i``)
-# ignores any Port directive anyway, so a second one in the
-# generated config could not double-bind even in principle. The
-# dispatcher's per-sandbox Service exposes the user-facing port 22
-# and points it at that port. These literals are kept in sync by
-# hand -- no parametrization.
+# ``ccws`` user and deliberately carries no Port directive: the
+# port belongs to the launcher, which binds it itself in the
+# one-shot accept loop in ``_start_sshd`` -- and the one-shot
+# server (``sshd -i``) ignores any Port directive anyway, so a
+# second one in the generated config could not double-bind even in
+# principle. These literals are kept in sync by hand -- no
+# parametrization.
 
 # Cleanup budgets (see ``cleanup`` below):
 #   MAX_LIFETIME  hard cap so a script bug in the detection logic
-#                 can't leak the pod past the workflow's
-#                 activeDeadlineSeconds (14400 s = 4 h).
-#   GRACE         hold the pod alive after the first termination
-#                 signal long enough for the dispatcher's
-#                 post-Ready diagnostics (`kubectl wait` +
-#                 `kubectl describe` + per-container `kubectl
-#                 logs` chain, typically a few seconds; the
-#                 dispatcher's `_wait_sandbox_ready` refreshes
-#                 its snapshot every 30 s, so the grace only has
-#                 to cover the gap between two snapshots).
+#                 cannot run the job past its deadline.
+#   GRACE         hold the container alive after the first termination
+#                 signal long enough for the post-Ready
+#                 diagnostics (`kubectl wait` + `kubectl describe`
+#                 + per-container `kubectl logs` chain, typically a
+#                 few seconds; the snapshot is refreshed every
+#                 30 s, so the grace only has to cover the gap
+#                 between two snapshots).
 #   NOT_READY     sustained not-ready threshold for a sandbox
 #                 container that accepted the TCP connection but
-#                 never responded to the HTTP probe (kubelet's
+#                 never responded to the HTTP probe (the
 #                 livenessProbe budget is 30 s once the web
 #                 terminal is up, but the container is not ready at
 #                 all while it materializes the workspace --
 #                 minutes, not seconds -- so the threshold has to
-#                 cover that too). It has to outlast the
-#                 dispatcher's own wait (DISPATCHER_READY_TIMEOUT_S
-#                 above), otherwise the cleanup reaps a merely-slow
-#                 sandbox while the dispatcher is still waiting
-#                 for it -- and the dispatcher's post-mortem
-#                 then finds no pod to describe.
+#                 cover that too). It has to outlast the ready
+#                 wait (DISPATCHER_READY_TIMEOUT_S above),
+#                 otherwise the cleanup reaps a merely-slow
+#                 sandbox while something is still waiting for it
+#                 -- and the post-mortem then finds no container to
+#                 describe.
 CLEANUP_MAX_LIFETIME_S = 14400
 CLEANUP_GRACE_S = 180
 CLEANUP_NOT_READY_BUDGET_S = (DISPATCHER_READY_TIMEOUT_S
@@ -261,9 +233,7 @@ CLEANUP_POLL_S = 10
 
 
 def log(msg):
-    """stderr log; the kubelet captures the init/main/cleanup
-    container stderr into the pod log, so this is the user-visible
-    diagnostic channel."""
+    """stderr log; this is the user-visible diagnostic channel."""
     print(f"sandbox: {msg}", file=sys.stderr, flush=True)
 
 
@@ -276,14 +246,13 @@ def run(args, **kwargs):
     """subprocess.run with check=True; the child's output is carried
     along with the failure.
 
-    The failure text is what the sshd container hands to the
-    dispatcher (through the repo-failed flag) and what ends up in
-    the PR comment: a bare "Command '[...]' returned non-zero exit
-    status 1" says nothing about what the command actually
-    printed, and the printed text is the part that says what went
-    wrong. So stdout/stderr are captured and attached to the
-    exception, and stderr is echoed to this container's stderr so
-    the container log keeps it too.
+    The failure text is what ends up in the user-visible failure
+    report: a bare "Command '[...]' returned non-zero exit status 1"
+    says nothing about what the command actually printed, and the
+    printed text is the part that says what went wrong. So
+    stdout/stderr are captured and attached to the exception, and
+    stderr is echoed to this container's stderr so the container log
+    keeps it too.
     """
     kwargs.pop("capture_output", None)
     kwargs.pop("text", None)
@@ -334,17 +303,15 @@ def wait_bootstrap():
 
 
 def init_perms():
-    """Init container: chown+chmod the git-cred emptyDir.
+    """chown+chmod the git-cred emptyDir.
 
     The git-cred
-    sidecar runs as uid 1000 (securityContext.runAsUser) and
-    needs to chmod the mountpoint to 0700 so git-credential-cache
-    accepts the directory (it refuses any mode looser than 0700
-    with "permissions on your socket directory are too loose").
-    uid 1000 cannot chmod a root-owned directory, so this runs
-    as root (the init container's default user is root on the
-    tools image) before the sidecar starts. The sidecar
-    re-applies chmod 0700 defensively, which is then a no-op
+    sidecar runs as uid 1000 and needs to chmod the mountpoint to
+    0700 so git-credential-cache accepts the directory (it refuses
+    any mode looser than 0700 with "permissions on your socket
+    directory are too loose"). uid 1000 cannot chmod a root-owned
+    directory, so this runs as root before the sidecar starts. The
+    sidecar re-applies chmod 0700 defensively, which is then a no-op
     because the directory is now owned by uid 1000.
     """
     git_cred_dir = "/shoggoth/git-cred"
@@ -356,12 +323,10 @@ def init_perms():
 def _wait_for_git_cred():
     """Block until the git-cred sidecar's ready flag is set.
 
-    Matches the slave-term `term.command` pattern and the workflow
-    `_wait_for_git_cred` helper:
-    poll a single sentinel file the sidecar touch()es after
+    Poll a single sentinel file the sidecar touch()es after
     ssh-agent and git-credential-cache--daemon are both bound.
-    90 s budget matches the kubelet readinessProbe failureThreshold
-    (60) plus headroom for a freshly-spawned gitea-ssh pod.
+    90 s budget covers the readiness probe failureThreshold plus
+    headroom.
     """
     for i in range(SANDBOX_CRED_READY_TIMEOUT_S):
         if os.path.exists(SANDBOX_READY_FLAG):
@@ -374,28 +339,16 @@ def _wait_for_git_cred():
 
 
 def _clone_url(repo):
-    """Build the in-pod HTTP clone URL for the PR's repo.
+    """Build the HTTP clone URL for the PR's repo.
 
-    Use the user-facing form http://git.${SHOGGOTH_DOMAIN}/<repo>.git
-    when the pod's DNS is wired (SHOGGOTH_DNS_IP set, meaning the
-    pod's dnsConfig carries the custom CoreDNS at
-    params.shoggoth_dns_ip that rewrites *.${SHOGGOTH_DOMAIN} ->
-    *.${SHOGGOTH_NAMESPACE}.svc.cluster.local) so the URL host
-    matches the credential cache key the sidecar populates
-    (`host=git.${SHOGGOTH_DOMAIN}`). Fall back to the short
-    in-cluster form http://git.${SHOGGOTH_NAMESPACE}/<repo>.git
-    on test/dev runs where the custom DNS is not wired (the
-    kubelet's resolv.conf search path resolves the short form
-    without the CoreDNS rewrite).
+    The host is the user-facing ``git.${SHOGGOTH_DOMAIN}``: the git-cred
+    sidecar's credential cache is keyed on exactly that host, so any other
+    spelling resolves but never authenticates.
     """
     domain = os.environ.get("SHOGGOTH_DOMAIN", "")
-    namespace = os.environ.get("SHOGGOTH_NAMESPACE", "")
-    if domain and os.environ.get("SHOGGOTH_DNS_IP"):
-        return f"http://git.{domain}/{repo}.git"
-    if domain or namespace:
-        return f"http://git.{namespace or domain}/{repo}.git"
-    die("sandbox: neither SHOGGOTH_DOMAIN nor SHOGGOTH_NAMESPACE is set; "
-        "cannot build clone URL")
+    if not domain:
+        die("sandbox: SHOGGOTH_DOMAIN is not set; cannot build clone URL")
+    return f"http://git.{domain}/{repo}.git"
 
 
 def _workspace_url_rewrites(repo):
@@ -403,9 +356,7 @@ def _workspace_url_rewrites(repo):
 
     A ccws workspace's list names GitHub URLs; the sandbox's git-cred
     sidecar provides a credential cache keyed on the in-cluster HTTP
-    host, so the list's URLs are rewritten to that host. (The worker
-    rewrites them to the in-cluster SSH remote instead -- its git-cred
-    sidecar provides an ssh-agent.)
+    host, so the list's URLs are rewritten to that host.
 
     The org comes from the environment, falling back to the owner of
     ``repo`` -- the repository being materialized names it, and it is
@@ -429,11 +380,10 @@ def _workspace_url_rewrites(repo):
 def _drop_privileges():
     """Become the unprivileged ``ccws`` user in this process.
 
-    The container runs as ``ccws`` already (the pod's securityContext
-    says so), so this is normally a no-op -- it is here for the
-    case where the container was started as root, and it also fixes
-    the environment up, so the children see the account's home and
-    name whichever way the container was started.
+    The process already runs as ``ccws``, so this is normally a
+    no-op -- it is here for the case where it was started as root,
+    and it also fixes the environment up, so the children see the
+    account's home and name whichever way it was started.
 
     Everything the *user* touches must not be. The workspace has
     to belong to the user whose session opens it (git refuses to
@@ -444,8 +394,8 @@ def _drop_privileges():
     Dropping the uid clears the capability set: on a root ->
     non-root transition the kernel clears the effective set and
     reduces the permitted set to the intersection of the
-    inheritable set and the bounding set, and the container's
-    inheritable set is empty. The dropped process therefore ends up
+    inheritable set and the bounding set, and the inheritable set is
+    empty. The dropped process therefore ends up
     with no capabilities at all -- which is what the unprivileged
     work wants, and why the web terminal and the SSH server listen
     on unprivileged ports (see ``SANDBOX_TTYD_PORT`` and
@@ -482,8 +432,8 @@ def _failure_reason(exc):
     ``CalledProcessError.__str__`` is just "Command '[...]'
     returned non-zero exit status 1" -- the text the command
     printed is the part that says what actually went wrong, and it
-    is the part the dispatcher shows the user. ``run()`` attaches
-    it to the exception, so it is picked up here.
+    is the part the user gets to read. ``run()`` attaches it to the
+    exception, so it is picked up here.
     """
     reason = f"{type(exc).__name__}: {exc}"
     stderr = getattr(exc, "stderr", None)
@@ -502,9 +452,7 @@ def _install_workspace_shell(target):
     alike -- starts in the materialized workspace instead of the
     account's home directory.
 
-    The home is the image's own (the container's root filesystem
-    is writable, so there is nothing to copy into a volume), and
-    the snippet is written as the user, so the file stays the
+    The snippet is written as the user, so the file stays the
     user's own.
     """
     bashrc = os.path.join(SANDBOX_HOME, ".bashrc")
@@ -575,9 +523,8 @@ def _materialize_workspace_as_user(repo, repo_type, branch, pr_number,
                                    sub_repo):
     """The materialization itself, run as the unprivileged user.
 
-    The workspace is materialized the way the PR-comment and the
-    Redmine-task worker materialize it (through the shared
-    ``shoggoth.workspace`` module): a plain repository goes into a
+    The workspace is materialized through the shared
+    ``shoggoth.workspace`` module: a plain repository goes into a
     subdirectory of the source space, and a ccws workspace takes
     the source space over -- its own clone becomes the source space
     root (that is where the repository list lives) and
@@ -587,14 +534,14 @@ def _materialize_workspace_as_user(repo, repo_type, branch, pr_number,
     code inside a full ccws environment.
 
     The workspace's *dependencies* are not installed here (see the
-    ``install_deps=False`` below): the sandbox pod has no
-    ``/cache`` volume to install them into, and the worker that
-    builds the code owns that step.
+    ``install_deps=False`` below): there is no ``/cache`` volume to
+    install them into, and building the code is not this entrypoint's
+    job.
     """
     # Imported here rather than at module scope: the shoggoth package
     # builds its parameter singleton at import time and dies without
-    # SHOGGOTH_DOMAIN, which the cleanup sidecar and the
-    # wait-bootstrap init container do not set.
+    # SHOGGOTH_DOMAIN, which the cleanup and wait-bootstrap
+    # entrypoints do not set.
     from shoggoth.workspace import (REPO_TYPE_WORKSPACE, apply_pr_ref,
                                     clear_dir, materialize, repo_dir_name,
                                     source_space)
@@ -613,23 +560,18 @@ def _materialize_workspace_as_user(repo, repo_type, branch, pr_number,
         dest = os.path.join(src, repo_dir_name(repo))
     log(f"sandbox: materializing {repo} (type={repo_type}) in {dest}")
     started = time.time()
-    # ``install_deps=False``: the sandbox pod does NOT install the
-    # workspace's dependencies.
+    # ``install_deps=False``: the workspace's dependencies are not
+    # installed here.
     #
     # The installation is the workspace's own dependency install,
     # which resolves the dependency list with rosdep and installs it
-    # with apt/pip. It needs the shared cache at /cache -- the slave
+    # with apt/pip. It needs the shared cache at /cache -- the
     # image's ``CCWS_CACHE=/cache/ccws/`` points there, and /cache
     # itself only exists in the image as a build-time BuildKit cache
-    # mount, so it is not there at runtime without the volume. The
-    # sandbox pod mounts that volume (the same ``ci-cache`` PVC the
-    # worker, slave-term and slave-dind carry), so the caches are
-    # shared; what the sandbox does not spend is the time.
+    # mount, so it is not there at runtime without the volume.
     #
-    # The resolution + install is minutes, and the dispatcher's wait
-    # for the sandbox to come up is 900 s. The worker -- the CI actor
-    # that actually builds the code -- is the pod that installs the
-    # dependencies.
+    # The resolution + install is minutes, and the wait for the
+    # sandbox to come up is 900 s.
     materialize(_clone_url(repo), dest, repo_type=repo_type,
                 url_rewrites=_workspace_url_rewrites(repo),
                 install_deps=False, label="sandbox")
@@ -660,7 +602,7 @@ def _materialize_workspace_as_user(repo, repo_type, branch, pr_number,
 
 
 def sandbox(repo, repo_type, branch="", pr_number="", sub_repo=""):
-    """Main container: materialize the workspace, then serve it.
+    """Materialize the workspace, then serve it.
 
     The whole sandbox in one process tree:
 
@@ -675,16 +617,14 @@ def sandbox(repo, repo_type, branch="", pr_number="", sub_repo=""):
       4. supervise them: the first one to exit ends the sandbox
          and the other is stopped with it.
 
-    Nothing in the sandbox needs root. The container itself runs
-    as ``ccws`` (the pod's securityContext says so), and so do
-    both servers and every session they open: the SSH daemon has
-    no privileges left to switch to another account, which is
-    exactly why it only serves ``ccws``.
+    Nothing in the sandbox needs root. The servers and every session
+    they open run as ``ccws``: the SSH daemon has no privileges left
+    to switch to another account, which is exactly why it only
+    serves ``ccws``.
 
     ``repo`` is the PROJECT repository the PR belongs to, not the
     PR's head repository: the project carries the workspace layout,
-    and the PR's head ref is checked out on top of it. The
-    dispatcher resolves it.
+    and the PR's head ref is checked out on top of it.
 
     Note: ``repo``, ``branch`` and the rest are passed in by
     ``main()`` after the outer subparser has already consumed
@@ -721,13 +661,13 @@ def _ssh_session_setenv_pairs():
     passwd entry, PAM, the client and its own SSH_* variables --
     and never passes its own environment on (verified: the
     daemon's environment is empty by the time it listens), so
-    neither the image's ENV nor the pod's reaches the user's
+    neither the image's ENV nor the container's reaches the user's
     shell. ``SetEnv`` is the server-side way back.
 
     The names come from ``SANDBOX_SSH_SESSION_ENV_ALLOW`` and the
     values from the environment, so a session sees the
-    dockerfile- and pod-defined variables and nothing else that
-    happens to be in the container's environment. A granted
+    container-defined variables and nothing else that happens to be
+    in the environment. A granted
     variable that is not set is skipped, and so is a value with a
     line break in it: sshd_config is line-based, and a line break
     cannot be quoted into one line. An empty value carries
@@ -765,10 +705,9 @@ def _write_sshd_session_config():
     HostKey accumulates and PidFile repeats the image's own paths,
     which is harmless; the pid file is inert under the one-shot
     mode too (``sshd -i`` writes none), and nothing reads it -- the
-    supervisor tracks the child's pid. Both are written out
-    because an older image's config might name a root-owned host
-    key or a pid file under /run, and neither is usable by an
-    unprivileged server.
+    supervisor tracks the child's pid. Both are written out because
+    an unprivileged server can use neither a root-owned host key
+    nor a pid file under /run.
 
     The image's config has to exist: a missing ``Include`` target
     is not an error, and sshd would come up on its compiled-in
@@ -819,8 +758,7 @@ def _ensure_sshd_host_key():
     """
     if os.path.exists(SANDBOX_SSHD_HOST_KEY):
         return
-    # The directory is created here rather than assumed: the image and
-    # the mounted scripts are versioned separately, so the launcher
+    # The directory is created here rather than assumed: the launcher
     # cannot rely on the image having prepared the account's .ssh.
     os.makedirs(os.path.dirname(SANDBOX_SSHD_HOST_KEY), mode=0o700,
                 exist_ok=True)
@@ -845,11 +783,10 @@ def _start_sshd():
 
     Authentication is by password. PAM verifies it through the
     setuid-root ``unix_chkpwd`` helper, so the daemon never reads
-    /etc/shadow itself; the account's password is the image's
-    (see shoggoth/dockerfiles/slave), and the PR comment carries
-    it. Public key authentication is off: the account has no
-    authorized_keys, and a key in the PR comment would be a
-    credential in a place a credential does not belong.
+    /etc/shadow itself; the account's password is the image's, and
+    the PR comment carries it. Public key authentication is off: the
+    account has no authorized_keys, and a key in the PR comment
+    would be a credential in a place a credential does not belong.
 
     One connection, one sandbox. The server serves exactly one
     SSH connection and exits when that session ends -- the
@@ -861,10 +798,9 @@ def _start_sshd():
     laptop asleep through ClientAliveInterval*ClientAliveCountMax,
     or an authentication failure, which consumes the one
     connection because there is no second accept to retry on. The
-    workspace is materialized into the pod and lost with it, so an
-    uncommitted change dies with a dropped connection -- the same
-    exposure the web terminal's ``--once`` already carries on a
-    tab close.
+    workspace is not persisted, so an uncommitted change dies with a
+    dropped connection -- the same exposure the web terminal's
+    ``--once`` already carries on a tab close.
 
     The port is unprivileged (see ``SANDBOX_SSHD_PORT``) and bound
     by the launcher's own accept loop below; the config's PidFile
@@ -877,15 +813,12 @@ def _start_sshd():
 
     The daemon reads one config: the generated per-sandbox file
     (``_write_sshd_session_config``), which includes the image's
-    own last. The image is versioned separately from these
-    scripts (they are mounted from the host into the pod), so the
-    generated file carries what this sandbox knows -- the port,
-    the host key and pid file paths, and the sessions'
-    environment -- and lets the image stay the source of truth
-    for the authentication policy. The host key is among them
-    because an older image's config might name a root-owned path
-    an unprivileged daemon cannot read ("no hostkeys available
-    -- exiting").
+    own last. The generated file carries what this sandbox knows --
+    the port, the host key and pid file paths, and the sessions'
+    environment -- and lets the image stay the source of truth for
+    the authentication policy. The host key is among them because
+    an unprivileged daemon cannot read a root-owned path ("no
+    hostkeys available -- exiting").
     """
     pid = os.fork()
     if pid == 0:
@@ -933,11 +866,11 @@ def _start_sshd():
             os.dup2(conn.fileno(), 0)
             os.dup2(conn.fileno(), 1)
             # ``-i`` inetd mode (the connection is stdin/stdout);
-            # ``-e`` routes the auth log to stderr (the kubelet
-            # captures stderr into the container log + the
-            # FallbackToLogsOnError termination message). ``-D`` is
-            # gone with the daemon: there is no listener loop to
-            # keep in the foreground, the session IS the process.
+            # ``-e`` routes the auth log to stderr (which the
+            # container log and the termination message carry).
+            # ``-D`` is gone with the daemon: there is no listener
+            # loop to keep in the foreground, the session IS the
+            # process.
             os.execv("/usr/sbin/sshd",
                      ["/usr/sbin/sshd", "-i", "-e",
                       "-f", SANDBOX_SSHD_SESSION_CONFIG])
@@ -952,8 +885,7 @@ def _start_ttyd(target):
 
     The terminal runs as the unprivileged ``ccws`` user: it IS the
     user's shell. It listens on an unprivileged port for the same
-    reason (see ``SANDBOX_TTYD_PORT``); the Service maps the
-    user-facing port 80 onto it.
+    reason (see ``SANDBOX_TTYD_PORT``).
 
     The web terminal's own shell is started in ``target``
     explicitly; the shell's startup file covers the SSH session
@@ -991,12 +923,10 @@ def _signal(pid, sig):
 def _supervise(children):
     """Wait for the servers; the first exit ends the sandbox.
 
-    The pod's restartPolicy is Never, so the pod ends when its
-    main container exits. One container, two servers: the first
-    one to exit ends the sandbox and the other is stopped with it.
-    A user closing the browser tab ends the sandbox (ttyd
-    --once exits); an SSH logout ends it the same way (sshd -i
-    exits when its one session does).
+    One container, two servers: the first one to exit ends the
+    sandbox and the other is stopped with it. A user closing the
+    browser tab ends the sandbox (ttyd --once exits); an SSH logout
+    ends it the same way (sshd -i exits when its one session does).
 
     Returns the exit code of the first server to exit: that is
     the container's exit code. The one exception is the one-shot
@@ -1054,10 +984,9 @@ def _supervise(children):
 def _install_termination_handler(children):
     """Forward a termination signal to the servers.
 
-    The kubelet sends SIGTERM when the pod is deleted; the servers
-    have to be stopped with it, or they are killed by the
-    runtime's SIGKILL a few seconds later, with the SSH session's
-    pty left dangling.
+    A termination signal has to reach the servers, or they are
+    killed by the runtime's SIGKILL a few seconds later, with the
+    SSH session's pty left dangling.
     """
     def handler(signum, _frame):
         log(f"sandbox: signal {signum} -- stopping the servers")
@@ -1075,8 +1004,8 @@ def _container_state(pod_json, name):
     Returns a dict with keys: terminated (bool), waiting (bool),
     ready (bool), waiting_reason (str), exit_code (int).
     Returns None if the container is not yet visible in
-    containerStatuses (the sidecar may start polling before the
-    other containers' status is populated).
+    containerStatuses (polling may start before the other
+    containers' status is populated).
     """
     pod = json.loads(pod_json)
     for cs in pod.get("status", {}).get("containerStatuses", []):
@@ -1096,14 +1025,13 @@ def _container_state(pod_json, name):
 
 
 def cleanup():
-    """Sidecar: watch the sandbox container, delete the pod once it
-    is gone.
+    """Watch the sandbox container and delete the pod once it is
+    gone.
 
-    The pod's main container runs both servers (the web terminal
-    and the SSH server), so there is one container to watch: the
-    sidecar deletes the pod when it terminates. The normal path is
-    the user closing the browser, which ends ttyd and with it the
-    sandbox.
+    The main container runs both servers (the web terminal and the
+    SSH server), so there is one container to watch: the pod is
+    deleted when it terminates. The normal path is the user closing
+    the browser, which ends ttyd and with it the sandbox.
 
     One `kubectl get -o json` subprocess per poll, with the state
     extraction done in-process.
@@ -1119,8 +1047,8 @@ def cleanup():
     seen_not_ready_at = 0.0
     # Why the pod is being deleted. Set by the branch that breaks
     # the loop, and logged right before the delete so the
-    # dispatcher's diagnostic (and the container's own log) says
-    # which condition ended the sandbox.
+    # diagnostic (and the container's own log) says which condition
+    # ended the sandbox.
     delete_reason = "cleanup deadline reached"
     while time.time() < deadline:
         try:
@@ -1134,9 +1062,8 @@ def cleanup():
                 f"retrying")
             time.sleep(10)
             continue
-        # Pod was deleted by something else (operator action,
-        # CronJob, etc.) -- exit so the sidecar doesn't loop
-        # forever recreating it.
+        # Already deleted by something else -- exit rather than loop
+        # forever.
         if not pod_json or pod_json.strip() in ("", "{}"):
             log("cleanup: pod gone, exiting")
             return
@@ -1148,8 +1075,8 @@ def cleanup():
         # 1) the container exited cleanly. Common path: the user
         # closed the browser, ttyd --once exited, the supervisor
         # stopped the SSH server with it and the container
-        # terminated. Wait CLEANUP_GRACE_S so the dispatcher's
-        # post-Ready diagnostics can read the pod state.
+        # terminated. Wait CLEANUP_GRACE_S so the post-Ready
+        # diagnostics can read the container state.
         if state["terminated"]:
             if seen_terminated_at == 0:
                 seen_terminated_at = time.time()
@@ -1178,13 +1105,13 @@ def cleanup():
                 break
             time.sleep(5)
             continue
-        # 3) the container is alive but unresponsive. The kubelet's
-        # livenessProbe budget is 30 s (initialDelay 900 +
-        # period 10 + failureThreshold 3); not-ready for longer
-        # than the not-ready budget is well past that budget and
-        # indicates the container is hung in a way the kubelet
-        # hasn't restarted yet (e.g. accepted the TCP connection
-        # but never responded to the HTTP probe).
+        # 3) the container is alive but unresponsive. The
+        # livenessProbe budget is 30 s (initialDelay 900 + period
+        # 10 + failureThreshold 3); not-ready for longer than the
+        # not-ready budget is well past that budget and indicates
+        # the container is hung in a way it has not been restarted
+        # out of yet (e.g. accepted the TCP connection but never
+        # responded to the HTTP probe).
         if not state["ready"]:
             if seen_not_ready_at == 0:
                 seen_not_ready_at = time.time()
@@ -1204,20 +1131,19 @@ def cleanup():
         else:
             seen_not_ready_at = 0
         time.sleep(CLEANUP_POLL_S)
-    # --grace-period=0 makes the kubelet skip the graceful-
-    # shutdown SIGTERM phase, so K8s removes the pod from the
-    # API server promptly even though the kubectl binary is
-    # running inside one of its containers (a graceful delete
-    # would have stalled waiting for the cleanup container
-    # itself to terminate, deadlocking the deletion).
+    # --grace-period=0 skips the graceful-shutdown SIGTERM phase so
+    # the delete completes promptly even though this kubectl runs
+    # inside the pod being deleted (a graceful delete would stall
+    # waiting for the container issuing it to terminate,
+    # deadlocking the deletion).
     log(f"cleanup: deleting pod {pod_name} after "
         f"{int(time.time() - started_at)}s -- {delete_reason}")
     try:
         run(["kubectl", "delete", "pod", pod_name, "-n", namespace,
              "--grace-period=0", "--ignore-not-found"])
     except subprocess.CalledProcessError as e:
-        # The pod was already deleted (operator action, race
-        # with the kubelet's own GC). Treat as success.
+        # Already deleted (race with an external delete). Treat as
+        # success.
         stderr = (e.stderr.decode() if isinstance(e.stderr, bytes)
                   else (e.stderr or ""))
         log(f"cleanup: kubectl delete pod returned non-zero "

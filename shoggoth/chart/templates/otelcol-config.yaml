@@ -5,8 +5,7 @@
   `include (print $.Template.BasePath "/otelcol-config.yaml") . | sha256sum`.
   A workload cannot checksum the file that defines it: `include` on the
   containing template re-enters it and the render recurses until Helm errors
-  out. Both files must therefore carry the same service gate — see README
-  "Chart template conventions".
+  out. Both files carry the same service gate.
 */}}
 {{- if (include "shoggoth.isServiceEnabled" (list . "otelcol")) }}
 apiVersion: v1

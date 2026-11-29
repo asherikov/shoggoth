@@ -690,11 +690,9 @@ class DispatchCommand(CommandBase):
     # sandbox container's workspace materialization (the project
     # clone + the workspace's sub-repository clones).
     #
-    # It also has to stay BELOW the sandbox pod's own lifetimes --
-    # CLEANUP_NOT_READY_BUDGET_S (1200 s) in
-    # shoggoth/workflow/sandbox.py -- so the
-    # pod is still alive when the wait gives up and the post-wait
-    # probes can read its state.
+    # It also has to stay BELOW the sandbox pod's own lifetimes so
+    # the pod is still alive when the wait gives up and the
+    # post-wait probes can read its state.
     SANDBOX_READY_TIMEOUT_S = 900
     # How often the wait re-checks the pod and refreshes the
     # diagnostic snapshot.
@@ -1265,8 +1263,8 @@ class DispatchCommand(CommandBase):
                             "allowPrivilegeEscalation": True,
                             "readOnlyRootFilesystem": False,
                             "capabilities": {
-                                # The seven capabilities the root
-                                # sshd needed (NET_BIND_SERVICE,
+                                # The capabilities the root sshd
+                                # needed (NET_BIND_SERVICE,
                                 # DAC_OVERRIDE, SYS_CHROOT, SETUID,
                                 # SETGID, CHOWN, AUDIT_WRITE) were all
                                 # there for the root daemon: binding
@@ -1323,7 +1321,7 @@ class DispatchCommand(CommandBase):
                                 # (.../partial/x.deb ->
                                 # .../archives/x.deb)", both rc=100.
                                 # Verified against the image's own
-                                # apt: the five below leave an
+                                # apt: the capabilities below leave an
                                 # update, a download and a full
                                 # install (fetch, rename, dpkg
                                 # unpack, triggers) clean.
@@ -1337,7 +1335,7 @@ class DispatchCommand(CommandBase):
                                 # change to be automatic, so the
                                 # capabilities are the cheaper fix.
                                 #
-                                # The price of the three: the
+                                # The price: the
                                 # elevated process is unconstrained
                                 # root *inside the container* --
                                 # CHOWN+FOWNER+DAC_OVERRIDE is the

@@ -6,7 +6,7 @@
   and `services.gitea-runner.enabled`), so either can be toggled independently
   via its own values key.
 
-  Each service's resources are gated on its OWN key. The two Deployments
+  Each service's resources are gated on its OWN key. The Deployments
   share no PVC and no ConfigMap: gitea-runner mounts only
   `gitea-runner-templates`, `shoggoth-render-config` and `shoggoth-shared-cache`
   — never `gitea-data` nor `gitea-init`. A union gate would mean nothing ever
@@ -14,7 +14,7 @@
   while Deployment/gitea and Service/git kept serving (the gitea
   ExternalSecrets live in their own templates, gated on `gitea` alone, so they
   would disappear — a half-stopped release). The runner reaches the server over
-  the network via GITEA_INSTANCE_URL, not through a shared mount, so the two
+  the network via GITEA_INSTANCE_URL, not through a shared mount, so the
   Deployments have no storage coupling to preserve.
 
   BOOTSTRAP: THE POSTSTART HOOK, NOT A SEPARATE WORKLOAD. There is no
@@ -39,7 +39,7 @@
   `openidConnect` auth source named `authelia` (`gitea admin auth add-oauth`,
   updated idempotently on every pod start), gated on services.authelia. The
   source lives in gitea's own database, so it is a CLI call and not a
-  GITEA__* setting, and it needs two things the LDAP source does not: the
+  GITEA__* setting, and it needs things the LDAP source does not: the
   client secret from the authelia-secrets ExternalSecret, and the in-cluster
   CA in the pod's trust store (goth's openidConnect discovery has no
   insecure option — see the volumeMounts at the bottom of this file).
@@ -53,7 +53,7 @@
   together: the Service selects `app: gitea`, so one without the other is
   unreachable or point-less. Stopping `gitea` while `gitea-runner` stays on
   leaves the runner without a server to register with — that is the honest
-  consequence of two independently-toggleable, mutually-dependent services, and
+  consequence of independently-toggleable, mutually-dependent services, and
   is the same coupling the gitea ExternalSecrets already had.
 */}}
 {{- if (include "shoggoth.isServiceEnabled" (list . "gitea")) }}
@@ -70,9 +70,6 @@ metadata:
     shoggoth.io/group: workflow
     shoggoth.io/exposure: internal
   annotations:
-    # Kept across `helm uninstall` so uninstalling stops the workloads but
-    # preserves data. Reinstall adopts it: shoggoth.labels survives
-    # uninstall, so Helm's ownership check still passes.
     helm.sh/resource-policy: keep
 spec:
   accessModes:
@@ -110,7 +107,7 @@ data:
     fi
     EXISTING="$(su-exec git gitea admin auth list 2>/dev/null \
         | awk -v name="openldap" '$2 == name {print $1; exit}')"
-    # The user_filter must exclude the three infrastructure accounts
+    # The user_filter must exclude the infrastructure accounts
     # (``admin``, ``ldapauth``, ``config-admin``) — the workflow
     # script's ``Ldap.EXCLUDED_LOGINS`` tuple. Gitea does not
     # expose the LDAP source list/patch endpoints over its v1 API
@@ -174,9 +171,8 @@ data:
     # setting.AppURL + "user/oauth2/" + <source name> + "/callback"
     # (services/auth/source/oauth2/providers.go, createProvider), so the name
     # has to match the redirect_uri registered in authelia-config.yaml.
-    # `-admin-group admins` maps the directory's `admins` group (the LDAP
-    # group the README documents, and the one grafana's role attribute path
-    # uses) onto gitea's site-admin flag; everyone else is a normal user.
+    # `-admin-group admins` maps the directory's `admins` group onto gitea's
+    # site-admin flag; everyone else is a normal user.
     # `-skip-local-2fa` is right because the login the user just completed at
     # Authelia is the only authentication this deployment has: Authelia's
     # authorization_policy for this client is one_factor and totp/webauthn/
@@ -195,13 +191,10 @@ data:
     # the failure is invisible: a Gitea that looks healthy with no Authelia
     # source and no SSO button. The readiness gate above only proves gitea can
     # read its own config and database, so it says nothing about Authelia
-    # being up yet, and nothing retries until the pod restarts. A `helm
-    # upgrade` restarts every pod in the release, which makes that race the
-    # normal case rather than the exception, so the registration is retried
-    # here instead of being attempted exactly once. Re-reading the source list
-    # each attempt is what makes the retry safe in both directions: a row
-    # already in the database is updated, and a row the rollback deleted is
-    # added again.
+    # being up yet, and nothing retries until the pod restarts. Re-reading the
+    # source list each attempt is what makes the retry safe in both
+    # directions: a row already in the database is updated, and a row the
+    # rollback deleted is added again.
     OAUTH_REGISTERED=0
     for OAUTH_ATTEMPT in $(seq 1 30); do
         OAUTH_EXISTING="$(su-exec git gitea admin auth list 2>/dev/null \
@@ -649,7 +642,7 @@ spec:
           value: /shoggoth/rendered/config.yaml
         # Slave-dind's dockerd socket. The runner talks to slave-dind's
         # dockerd via this path; the runner config's `container.docker_host`
-        # is set to the same value, so the two stay in lock-step. The
+        # is set to the same value, so they stay in lock-step. The
         # hostPath is the SAME one slave-dind's dind container writes the
         # socket to (the slave-dind chart template's volumes/dind-socket),
         # so the runner pod and the dind container share one socket.
@@ -818,7 +811,7 @@ data:
       # daemon sees /shoggoth/git-cred (ssh-agent + git-credential-cache
       # sockets, known_hosts) and /cache (the shared build cache PVC) and
       # bind-mounts them into spawned job containers. The runner refuses any
-      # bind mount that is not in `valid_volumes`, so these two paths have to
+      # bind mount that is not in `valid_volumes`, so these paths have to
       # be listed explicitly.
       docker_host: unix:///dind/docker.sock
       valid_volumes:

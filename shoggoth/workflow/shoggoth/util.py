@@ -10,12 +10,10 @@ def log(msg, file=None):
 
     The default for ``file`` resolves to ``sys.stderr`` at call
     time, not at function-definition time: a ``file=sys.stderr``
-    default argument is evaluated once at import, so it breaks any
-    test framework that replaces ``sys.stderr`` after import — ``log``
-    would hold a reference to the pre-replacement file object, and
-    writes through the default would bypass the replacement.
-    Resolving at call time costs one ``getattr`` per call and keeps
-    both the production and test paths working.
+    default argument is evaluated once at import, so it holds the
+    file object installed at import and later replacements of
+    ``sys.stderr`` are bypassed. Resolving at call time costs one
+    ``getattr`` per call.
     """
     if file is None:
         file = sys.stderr
@@ -68,11 +66,7 @@ def run(cmd, **kwargs):
     except FileNotFoundError as e:
         # The first element of ``cmd`` (the executable) is missing
         # from PATH. Returning a synthetic non-zero CompletedProcess
-        # lets callers treat this the same as a normal failure —
-        # e.g. ``K8s.read_secret`` returns ``None`` when kubectl
-        # isn't installed (the ``slave:noble`` image used by
-        # ``slave-test`` doesn't ship kubectl and falls through to
-        # the web-internal api-proxy for auth).
+        # lets callers treat this the same as a normal failure.
         log(f"run: executable not found: {cmd[0] if cmd else '?'} ({e})")
         return subprocess.CompletedProcess(cmd, returncode=127,
                                              stdout="",

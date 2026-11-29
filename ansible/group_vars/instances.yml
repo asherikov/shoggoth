@@ -115,13 +115,13 @@ shoggoth_service_action: enable
 # The `down` family's custom resources
 # ---------------------------------------------------------------------------
 # What `ansible/down.yml` operates on, and the only spelling of it in the tree.
-# One map of kind -> facts, plus two name lists, because the two steps ask
+# A map of kind -> facts, plus name lists, because the steps ask
 # different questions about the same kinds:
 #
 #   * The cleanup step asks which CRs are holding THIS release's uninstall
 #     open. Its predicate is the `meta.helm.sh/release-*` annotation pair Helm
 #     puts on every object it installs, or a `deletionTimestamp` already set.
-#   * The orphan purge asks which of the three ESO kinds the chart no longer
+#   * The orphan purge asks which ESO kinds the chart does not
 #     renders. An orphan carries neither the annotation nor the instance label
 #     by definition, so it can only be found by diffing a render against the
 #     live set.
@@ -129,12 +129,12 @@ shoggoth_service_action: enable
 # `api_version` is a fact about the kind, read out of the vendored CRDs
 # (shoggoth/crd/) rather than out of the chart: the ESO bundle serves
 # ExternalSecret and SecretStore at v1 — with v1beta1 still listed but not the
-# storage version — and PushSecret only at v1alpha1, while argo serves all five
-# of its kinds at v1alpha1. It has to be spelled because `kubernetes.core`
+# storage version — and PushSecret only at v1alpha1, while argo serves its
+# kinds at v1alpha1. It has to be spelled because `kubernetes.core`
 # defaults `api_version` to `v1`, right for none of them, and a wrong
 # group/version is a 404 rather than a warning.
 #
-# `namespaced` is the third fact, and the one that cannot be read off the
+# `namespaced` is another fact, and the one that cannot be read off the
 # kind's name: `ClusterWorkflowTemplate` is the only cluster-scoped kind here.
 # `kubectl get clusterworkflowtemplate -n <ns>` silently ignores the namespace;
 # the collection's `k8s`/`k8s_info` hand it to the dynamic client instead, so
@@ -165,7 +165,7 @@ shoggoth_down_cr_kinds:
     api_version: argoproj.io/v1alpha1
     namespaced: true
 
-# The two kind lists, as names into the map above. The order is not cosmetic:
+# The kind lists, as names into the map above. The order is not cosmetic:
 # it is the order the CRs are listed and reported in.
 shoggoth_down_cleanup_kinds:
   - ExternalSecret
@@ -196,7 +196,5 @@ shoggoth_helm_timeout_uninstall: 2m
 # prints the usage line. The alternative — leaving it undefined, the way
 # `shoggoth_service` is — would make every hand run die on an undefined variable
 # inside `shoggoth_ce_stale_ips`, and an undefined-variable error says nothing
-# about what the variable wants. The shell target this replaces walked its
-# loops over an empty list and exited 0, which reads like a completed run; that
-# is the failure the assert exists to prevent.
+# about what the variable wants.
 shoggoth_k3s_stale_ips: ""

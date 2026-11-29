@@ -5,12 +5,11 @@ import time
 from .util import die, log, run
 
 class Git:
-    """Thin wrapper around ``git`` CLI invocations used by the
-    workflow script.
+    """Thin wrapper around ``git`` CLI invocations.
 
     The wrapper centralises the ``git`` argv — which ``git``, which
     ``-C <dir>``, which subcommand — so the three facts are stated
-    once and a global guard (e.g. ``GIT_TERMINAL_PROMPT=0`` for CI,
+    once and a global guard (e.g. ``GIT_TERMINAL_PROMPT=0``,
     ``--no-pager`` for log hygiene, future per-invocation metrics)
     has a single home. Each call site speaks in domain terms
     (``add_all``, ``commit``, ``push_force_with_lease``) instead of
@@ -30,9 +29,8 @@ class Git:
     * ``check=None`` (the default) means "use ``run()``'s default"
       (raises on non-zero rc); passing ``check=False`` preserves
       the call site's own error-handling.
-    * ``env=`` (where the caller really does need it — only the
-      rebase path wants ``GIT_EDITOR=true``) is forwarded to
-      ``run()``; ``-c <key>=<value>`` git-level config is folded
+    * ``env=`` (where the caller really does need it) is forwarded
+      to ``run()``; ``-c <key>=<value>`` git-level config is folded
       into the relevant convenience methods (``clone``,
       ``push_with_credential_helper``) rather than added as a
       generic knob.
@@ -82,12 +80,10 @@ class Git:
         ``--unshallow``. Pass an explicit integer (e.g. ``1``) for
         the cases that explicitly want a truncated clone.
 
-        ``credential_helper`` is the shoggoth-sidecar helper string
+        ``credential_helper`` is a git credential-helper string
         (e.g. ``"!qwen-redis-cred-helper.sh"``). It is rendered as
         ``-c credential.helper=<helper>`` so the URL never has to
-        be embedded in the credential helper's stdin — that
-        pattern is what the ``github-mirror-sync`` flow uses for
-        sub-repo pushes.
+        be embedded in the credential helper's stdin.
         """
         argv = ["git"]
         if credential_helper:
@@ -131,9 +127,8 @@ class Git:
         """``git fetch [--quiet] [--tags] [--depth <n>] [--credential.
         helper=…] <url> <refspec>``.
 
-        Used by the ``github-mirror-sync`` flow (``GithubMirrorSync.
-        _sync_existing_repo``) to mirror an upstream branch into a
-        local clone — the URL is not the local ``origin`` (which
+        Used to mirror an upstream branch into a local clone — the
+        URL is not the local ``origin`` (which
         may not exist yet), so this gets its own helper rather than
         overloading ``fetch``. ``self.repo_dir`` still routes the
         fetch into the local clone's ``.git``.
@@ -161,17 +156,16 @@ class Git:
         """``git diff <args>`` — caller passes spec and any flags.
 
         Use ``diff_cached`` (or pass ``--cached`` yourself) for
-        staged diffs; ``diff_name_only`` is the dedicated helper
-        for ``--diff-filter=U`` lookups in the rebase loop.
+        staged diffs; ``diff_name_only_filter`` is the dedicated
+        helper for ``--diff-filter=U`` lookups.
         """
         return self._invoke("diff", *args, check=check)
 
     def diff_cached_name_only(self, check=None):
         """``git diff --cached --name-only``.
 
-        Used by ``_commit_only`` (standalone + ccws) and the
-        squash handler to detect staged changes after a soft
-        reset. Trimming the argv into a dedicated method means
+        Used to detect staged changes after a soft reset. Trimming
+        the argv into a dedicated method means
         a future change to the staging query (e.g. ``-z`` for NUL
         safety) lands in one place.
         """
@@ -181,8 +175,7 @@ class Git:
         """``git diff --name-only --diff-filter=<flag>``.
 
         ``filter_flag`` is one of ``U`` (unmerged), ``A``
-        (added), ``M`` (modified), etc. Used by the rebase loop
-        to enumerate files with conflict markers still present.
+        (added), ``M`` (modified), etc.
         """
         return self._invoke("diff", "--name-only",
                              "--diff-filter", filter_flag, check=check)
@@ -229,7 +222,7 @@ class Git:
     def rev_parse_git_path(self, marker, check=None):
         """``git rev-parse --git-path <marker>`` — print the path
         of a marker under the git dir (``rebase-merge`` /
-        ``rebase-apply``). Used by ``_rebase_in_progress``.
+        ``rebase-apply``).
         """
         return self._invoke("rev-parse", "--git-path", marker, check=check)
 
@@ -247,9 +240,8 @@ class Git:
     def worktree_add(self, wt_path, ref, detach=False, check=None):
         """``git worktree add [--detach] <wt_path> <ref>``.
 
-        ``detach=True`` is the path ``_apply_pr_to_worktree`` uses
-        so the worktree does not auto-checkout a fresh branch on
-        top of the PR's base SHA.
+        ``detach=True`` keeps the worktree from auto-checking-out a
+        fresh branch on top of the PR's base SHA.
         """
         argv = ["worktree", "add"]
         if detach:
@@ -273,13 +265,9 @@ class Git:
                      whitespace_fix=True, recount=False, check=None):
         """``git apply [--whitespace=fix] [--recount] [--3way] -``.
 
-        The patch is passed via stdin (``-``) rather than as a
-        argv path because the workflow script computes the patch
-        text in-memory (it may have been re-routed from the Gitea
-        ``.diff`` fallback or rewritten by ``_rewrite_patch_paths``
-        for ccws sub-repos). ``whitespace_fix`` defaults to True
-        to match the existing flow's
-        ``--whitespace=fix`` arg.
+        The patch is passed via stdin (``-``) rather than as an
+        argv path because the patch text is computed in-memory.
+        ``whitespace_fix`` defaults to True (``--whitespace=fix``).
         """
         argv = ["apply"]
         if whitespace_fix:
@@ -319,26 +307,19 @@ class Git:
              dry_run=False, check=None):
         """``git push [--force-with-lease] [-u] [--dry-run] <remote> <refs…>``
         (or ``-c credential.helper=… git push …`` when a helper
-        is supplied). ``force_with_lease`` matches the existing
-        flow's refusal-to-overwrite-an-unseen-divergence policy;
-        do not add a raw ``--force`` here — use ``force_with_lease``
+        is supplied). ``force_with_lease`` is the
+        refusal-to-overwrite-an-unseen-divergence policy; do not
+        add a raw ``--force`` here — use ``force_with_lease``
         or reach for ``raw()`` so the choice is visible at the
         call site.
 
-        ``refs`` is variadic: the standalone/squash/rebase flows
-        pass a single branch (``push("origin", pr_branch,
-        force_with_lease=True)``); the github-mirror-sync flow
-        passes the full list of changed branches (``push("origin",
-        *changed_branches, credential_helper=cred_helper)``).
-        ``--tags`` is not handled here — tag pushes are rare and
-        sufficiently different that they go through ``raw()``.
+        ``refs`` is variadic. ``--tags`` is not handled here — tag
+        pushes are rare and sufficiently different that they go
+        through ``raw()``.
 
         ``dry_run`` adds ``--dry-run`` so the push is exercised
         end-to-end (server talks back, lease check runs) without
-        mutating the remote or the local branch. Used by
-        ``_preflight_push`` to fail fast before ``/squash`` /
-        ``/rebase`` commit to a destructive local state whose
-        push the server would reject anyway.
+        mutating the remote or the local branch.
         """
         if credential_helper:
             argv = self._argv("-c", f"credential.helper={credential_helper}",
@@ -378,7 +359,8 @@ class Git:
         """
         return self._invoke("ls-remote", url, *refs, env=env, check=check)
 class GitCredentials:
-    """Readiness probe + diagnostics for the git-cred k8s sidecar.
+    """Readiness probe + diagnostics for the git-cred credential
+    helper.
     """
 
     READY_PATH = "/shoggoth/git-cred/ready"
@@ -426,9 +408,8 @@ class GitCredentials:
         return False, self._probe_message(self.READY_PATH)
 
     def wait_until_ready(self):
-        """Wait on the sidecar's single readiness flag. On timeout,
-        die with a diagnostic so a run without shell access to the
-        pod can self-diagnose.
+        """Wait on the single readiness flag. On timeout, die with a
+        diagnostic.
         """
         ready, _ = self.wait_for_diag("workflow")
         if not ready:

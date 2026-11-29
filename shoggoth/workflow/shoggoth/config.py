@@ -21,16 +21,10 @@ class Parameters:
         "Shoggoth": [
             ("shoggoth_domain", "SHOGGOTH_DOMAIN", True, ""),
             ("shoggoth_namespace", "SHOGGOTH_NAMESPACE", False, "shoggoth"),
-            # Custom CoreDNS service IP.
-            # Wiring ``dnsConfig.nameservers`` to it gives a pod the
-            # same DNS as the slave Deployments -- the rewrite rules
-            # there map ``*.s.local`` to
-            # ``*.shoggoth.svc.cluster.local``, so the user-facing
-            # ``git.s.local`` form resolves from inside the sandbox
-            # terminal. Optional because the ``git.<ns>`` short form
-            # used by the in-cluster git-clone URL works against any
-            # DNS that has the cluster's search path; the custom DNS
-            # is only needed for the user-facing fallback.
+            # Custom CoreDNS service IP. Optional because a pod that does
+            # not need the ``git.${SHOGGOTH_DOMAIN}`` rewrite resolves the
+            # in-cluster Service names through the cluster's search path;
+            # the custom DNS is what maps the user-facing names.
             ("shoggoth_dns_ip", "SHOGGOTH_DNS_IP", False, ""),
             ("shoggoth_github_org", "SHOGGOTH_GITHUB_ORG", False, ""),
             ("shoggoth_github_api_delay", "SHOGGOTH_GITHUB_API_DELAY", False, "2"),
@@ -38,12 +32,8 @@ class Parameters:
             # (Agent.AGENT_TIMEOUT): the per-prompt ceiling, so a single
             # hung agent doesn't burn the whole run's budget.
             ("shoggoth_agent_timeout", "SHOGGOTH_AGENT_TIMEOUT", False, "1200"),
-            # In-cluster zot registry Service port. The Service publishes
-            # a fixed port 80 for every instance
-            # (chart/templates/_helpers.tpl:shoggoth.registryServicePort)
-            # and targets the per-instance hostNetwork port, so
-            # container-pull reaches the registry at
-            # http://registry:80 with no per-instance
+            # In-cluster zot registry Service port: the registry is
+            # reached at http://registry:80 with no per-instance
             # configuration. The env override remains for runs outside
             # the cluster.
             ("shoggoth_registry_port", "SHOGGOTH_REGISTRY_PORT", False, "80"),
@@ -63,28 +53,19 @@ class Parameters:
             ("embeddings_model", "EMBEDDINGS_MODEL", False, "nomic-embed-text"),
         ],
         "MCP": [
-            # The litellm MCP proxy is the single MCP ingress the
-            # slave-test verifies (see ``_check_mcp``): every backend
-            # (gitea, basic-memory, crawl4ai) is reachable only through
-            # it, and the proxy is the surface the agents call. No
-            # backend URL or credential is configured here — the
-            # backends' tokens live in litellm, and the check pods must
-            # not carry them.
-            # URL matches the ``BM_MCP_URL`` baked into the slave
-            # image (``shoggoth/dockerfiles/slave``).
+            # The litellm MCP proxy is the single MCP ingress:
+            # every backend (gitea, basic-memory, crawl4ai) is
+            # reachable only through it. No backend URL or credential
+            # is configured here.
             ("mcp_litellm_url", "MCP_LITELLM_URL", False, "http://litellm/mcp"),
         ],
         "Pip": [
             ("pip_index_url", "PIP_INDEX_URL", False, ""),
         ],
         "Apt": [
-            # apt-cacher-ng's HTTP surface. The slave image points apt at
-            # this host unconditionally — dockerfiles/slave writes
-            # `Acquire::http::Proxy "http://apt-cache"` into
-            # /etc/apt/apt.conf.d/ — so the default is the endpoint the
-            # image's own apt traffic already uses. The test's
-            # apt-proxy step checks the same service through the
-            # rewritten <domain> name instead; both are the one apt-cacher-ng.
+            # apt-cacher-ng's HTTP surface. The default is the endpoint
+            # apt traffic already uses; the rewritten <domain> name
+            # resolves to the same service.
             ("apt_cache_url", "APT_CACHE_URL", False, "http://apt-cache:80"),
         ],
         "SSH": [
@@ -114,9 +95,8 @@ class Parameters:
         LDAP DNs are assembled from SHOGGOTH_DOMAIN by replacing dots
         with ``,dc=`` separators (``example.org`` -> ``dc=example,dc=org``)
         and prefixing with the conventional `ou=people`. Centralised
-        here so the ``ldap-sync`` callers and the one-off callers of
-        this method share one construction instead of restating the
-        string.
+        here so every caller shares one construction instead of
+        restating the string.
         """
         if not self.shoggoth_domain:
             die("SHOGGOTH_DOMAIN is required for LDAP DN construction")
@@ -127,10 +107,7 @@ class Parameters:
 class SecretStore:
     # Map of OpenBao-style kv path -> (K8s Secret name, data key).
     # Centralised so writers (K8s.upsert_secret) and readers
-    # (K8s.read_secret, SecretStore.read) agree on the names. SSO
-    # synced the kv values into these Secrets via the
-    # ``creationPolicy: Owner`` / ``creationPolicy: Orphan`` rules on the
-    # SecretStore.
+    # (K8s.read_secret, SecretStore.read) agree on the names.
     K8S_PATHS = {
         "gitea/server-token": ("gitea-server-token", "token"),
         "gitea/slave-token": ("gitea-slave-token", "token"),
@@ -148,15 +125,14 @@ class SecretStore:
         Secret name + data key live in ``K8S_PATHS``. ``key``
         overrides the data key from ``K8S_PATHS`` when a Secret has
         more than one entry (the default of ``"value"`` is rarely
-        correct — most call sites pass ``key="token"`` or
+        correct — call sites usually pass ``key="token"`` or
         ``key="password"``).
 
         Returns the decoded value, or ``None`` when the Secret is
         absent, the data key is missing, or ``kubectl`` is
         unavailable. Callers that need a value to proceed should
-        ``die()`` on ``None``; callers that route through the
-        web-internal api-proxy can accept ``None`` and let the
-        proxy inject the auth header.
+        ``die()`` on ``None``; callers whose auth header is injected
+        by a proxy can accept ``None``.
         """
         # ``K8s`` is imported lazily to break the
         # ``state -> config -> k8s -> state`` cycle: ``state``

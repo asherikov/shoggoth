@@ -5,7 +5,7 @@
 # Webhook endpoint (set up by shoggoth.py redmine-argo-webhooks):
 #   POST http://api.{domain}/argo/api/v1/events/shoggoth/redmine-task-processor
 #
-# v4 syntax notes (Argo Workflows v4 API):
+# Argo syntax notes:
 #   - spec.event.selector is an expr-lang boolean expression evaluated
 #     against {namespace, discriminator, payload, metadata} in
 #     server/event/dispatch/operation.go. A bare discriminator name
@@ -18,7 +18,7 @@
 #     `{{...}}` wrapping.
 #   - The task id is a plain expr-lang expression
 #     (`string(payload.data.issue.id)`), not a Go-template + sprig pipe.
-#     The dispatcher's args split the action into two env-driven argv
+#     The dispatcher's args split the action into env-driven argv
 #     slots (SHOGGOTH_COMMAND="task", SHOGGOTH_TASK_ID=<id>) so argparse
 #     sees `task` and `<id>` as separate positionals instead of one
 #     malformed `task '<id>'` string.

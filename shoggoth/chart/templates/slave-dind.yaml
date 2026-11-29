@@ -1,13 +1,13 @@
 {{- /*
-  templates/slave-dind.yaml — privileged DinD image used by CI consumers.
+  templates/slave-dind.yaml — privileged DinD image.
 
   Mounts the git-cred-bootstrap ConfigMap (templates/git-cred-bootstrap.yaml)
   as a sidecar volume; the gate that decides when that ConfigMap ships is
   documented in its own file.
 
-  The /cache persistent storage is shared across all CI consumers
+  The /cache persistent storage is shared across CI consumers
   (gitea-runner job pods and slave-term). See templates/shared-cache.yaml
-  for the single PVC definition.
+  for the PVC definition.
 */}}
 {{- if (include "shoggoth.isServiceEnabled" (list . "slave-dind")) }}
 apiVersion: v1
@@ -112,8 +112,7 @@ spec:
           # accepts the directory (it refuses any mode looser than 0700 with
           # "permissions on your socket directory are too loose"). uid 1000
           # cannot chmod a root-owned directory, so we chown+chmod here as
-          # root before the sidecar starts. The sidecar re-applies chmod 0700
-          # defensively, which is now a no-op (it owns the directory).
+          # root before the sidecar starts.
           chown 1000:1000 /shoggoth/git-cred
           chmod 0700 /shoggoth/git-cred
         volumeMounts:
@@ -257,8 +256,8 @@ spec:
 ---
 # No Role/RoleBinding is bound to this ServiceAccount: nothing in this pod
 # (git-cred sidecar, dind daemon, init-git-cred-perms) talks to the API
-# server, and the consumers that spawn containers on slave-dind's dockerd
-# (gitea-runner job pods) get their own filesystem — the runner's
+# server, and containers spawned on slave-dind's dockerd get their own
+# filesystem — the runner's
 # `container.valid_volumes` (templates/gitea.yaml) restricts bind mounts to
 # /shoggoth/git-cred and /cache, so a spawned container cannot reach the
 # pod's projected token path either. The token is therefore not mounted at

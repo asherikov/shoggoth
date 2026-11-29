@@ -1,4 +1,4 @@
-"""Workspace materialization, shared by the worker checkout and the sandbox.
+"""Workspace materialization.
 
 A ccws SOURCE SPACE is the directory that holds a project's
 repositories (``WORKSPACE_SRC``, default ``/ccws/workspace/src``). Its
@@ -13,9 +13,6 @@ shape decides where a clone lands:
     space (``wshandler is_source_space`` looks for the list there), and
     ``wshandler update`` fills the listed sub-repositories into
     subdirectories of it.
-
-The worker (PR comment / Redmine task) and the sandbox pod materialize
-through this module, so the two cannot drift apart.
 """
 import os
 import re
@@ -76,13 +73,10 @@ def materialize(url, dest, repo_type=REPO_TYPE_PLAIN, branch=None,
     For a workspace the clone is the source space root and
     ``wshandler update`` fills the listed sub-repositories into
     subdirectories of it; the workspace's dependencies are then
-    installed the way the worker installs them.
+    installed.
 
     ``url_rewrites`` are the ``wshandler -s`` rules that rewrite the
-    repository list's URLs: the worker rewrites GitHub URLs to the
-    in-cluster SSH remote (its git-cred sidecar provides an ssh-agent),
-    the sandbox rewrites them to the in-cluster HTTP remote (its
-    git-cred sidecar provides a credential cache keyed on that host).
+    repository list's URLs, e.g. to the in-cluster SSH or HTTP remote.
 
     ``prefer_version`` is the version ``wshandler update`` prefers over
     the one the repository list pins.
@@ -121,7 +115,7 @@ def update_workspace(root, url_rewrites=None, prefer_version=None,
 
     ``wshandler update`` clones the repositories the workspace's list
     names into subdirectories of ``root``. The workspace's own
-    dependencies are then installed the way the worker installs them.
+    dependencies are then installed.
     """
     args = []
     for rewrite in (url_rewrites or []):
@@ -168,11 +162,10 @@ def apply_pr_ref(repo_dir, ref, pr_number=None, label="checkout"):
     The head is fetched from the repository's own origin into
     ``refs/remotes/origin/<branch>`` -- where an ordinary fetch of
     that branch would put it -- and checked out under the branch's
-    own name. The sandbox terminal (and every commit and push made
-    in it) therefore speaks the PR's actual branch name, the same
-    name the worker checks out and pushes: a synthetic ``pr-<n>``
-    branch would make ``git push`` create a ``pr-<n>`` branch on the
-    remote instead of updating the PR's branch.
+    own name, so commits and pushes speak the PR's actual branch
+    name: a synthetic ``pr-<n>`` branch would make ``git push``
+    create a ``pr-<n>`` branch on the remote instead of updating the
+    PR's branch.
 
     The platform's ``pull/<n>/head`` ref is preferred when the PR
     number is known: it is the PR's head by definition, and for a

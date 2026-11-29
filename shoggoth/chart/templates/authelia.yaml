@@ -24,7 +24,7 @@
   httpGet carries `scheme: HTTPS` because there is no plaintext port to
   probe. The port is the declared containerPort 9091 (kube-linter checks
   that probes reference a declared containerPort, so the name and the
-  number must both stay in sync with the Service's targetPort).
+  number must stay in sync with the Service's targetPort).
 
   WHY THERE IS A PVC
   The portal's state is not recreatable by logging in again, so a data
@@ -36,8 +36,8 @@
   (internal/model/user_opaque_identifier.go, uuid.NewRandom) and saves it to
   the local SQLite storage. An emptyDir at /var/lib/authelia drops the whole
   database at every pod start, so the portal issues a NEW sub for every user
-  on every boot — and a client that keyed its local account on the old one
-  no longer matches. That is the Gitea symptom: its OAuth link row is
+  on every boot — and a client that keyed its local account on it does not
+  match. That is the Gitea symptom: its OAuth link row is
   external_login_user.external_id = gothUser.UserID = the `sub` claim (goth's
   openidConnect provider, UserIdClaims is ["sub"]), written by
   externalaccount.LinkAccountToUser on the create-or-link page, so a changed
@@ -54,21 +54,16 @@
   is root-owned, so the same root context that writes the SQLite file can
   write it there.
 
-  helm.sh/resource-policy: keep, matching gitea-data and every other PVC in
-  the chart: `helm uninstall` stops the workload and preserves the
-  identifiers, and a reinstall adopts the claim because shoggoth.labels
-  survives the uninstall, so Helm's ownership check still passes.
-
   The encryption key is NOT in this volume. AUTHELIA_STORAGE_ENCRYPTION_KEY_
   FILE points at the authelia-secrets Secret (see the env below), so it is
   stable across reboots and an existing database keeps decrypting; rotating
   it would orphan every encrypted row, TOTP secrets included.
 
   WHY enableServiceLinks IS FALSE
-  The Service above is named `authelia`, so kubelet injects eight AUTHELIA_*
+  The Service above is named `authelia`, so kubelet injects AUTHELIA_*
   variables into this pod (pkg/kubelet/envvars/envvars.go, unconditionally for
   the first port): AUTHELIA_SERVICE_HOST, AUTHELIA_SERVICE_PORT,
-  AUTHELIA_SERVICE_PORT_HTTPS, AUTHELIA_PORT, and the four
+  AUTHELIA_SERVICE_PORT_HTTPS, AUTHELIA_PORT, and
   AUTHELIA_PORT_443_TCP{,_PROTO,_PORT,_ADDR}. Authelia's environment loader
   reads that exact prefix — getEnvConfigMap builds its key map from
   AUTHELIA_ + the uppercased config key — so AUTHELIA_PORT is not noise to it.
@@ -79,7 +74,7 @@
   server.address: the new key already exists with value 'tcp://:9091/' but
   the deprecated keys and the new key can't both be configured". The pod
   dies before it serves anything, with a message that names keys this file
-  does not contain. The other seven variables are only
+  does not contain. The other injected variables are only
   "configuration environment variable not expected" warnings. Nothing here
   reads a service link — openldap is reached through the pod's resolver
   (shoggoth.podDnsConfig) and the clients through the Service's ClusterIP —
@@ -89,10 +84,7 @@
 
   WHY NOT readOnlyRootFilesystem / runAsNonRoot
   The chart's PodSecurity profile is `privileged` (see
-  _helpers.tpl:shoggoth.podSecurityProfile) and kube-linter's
-  run-as-non-root / no-read-only-root-fs checks are excluded by design in
-  make/kube-linter.yaml — the upstream image runs as root and writes its
-  SQLite file, so a non-root context would break it rather than harden it.
+  _helpers.tpl:shoggoth.podSecurityProfile).
 */}}
 {{- if (include "shoggoth.isServiceEnabled" (list . "authelia")) }}
 apiVersion: v1
@@ -143,10 +135,6 @@ metadata:
     shoggoth.io/group: auth
     shoggoth.io/exposure: internal
   annotations:
-    # Kept across `helm uninstall` — see the header: the claim holds the
-    # OIDC opaque identifiers, which are the `sub` every client keys its
-    # local account on, and losing them re-prompts every user on every
-    # service.
     helm.sh/resource-policy: keep
 spec:
   accessModes:
@@ -199,7 +187,7 @@ spec:
         imagePullPolicy: IfNotPresent
         env:
         # The Go-template filter over Authelia's own configuration.yml,
-        # which is what makes the two fileContent/secret calls in
+        # which is what makes the fileContent/secret calls in
         # authelia-config.yaml work. Without it the file is read verbatim,
         # the template text stays in the YAML, and Authelia fails to parse
         # the jwks key and the client secret.
@@ -207,7 +195,7 @@ spec:
           value: template
         - name: X_AUTHELIA_CONFIG
           value: /config/configuration.yml
-        # The four scalar secrets. Each is the documented `_FILE` form of a
+        # The scalar secrets. Each is the documented `_FILE` form of a
         # key that is required but empty in authelia-config.yaml. The env
         # template function would refuse to read these names (it excludes
         # AUTHELIA_ and X_AUTHELIA_ variables ending in KEY, SECRET,
@@ -222,7 +210,7 @@ spec:
         # The LDAP bind password: the existing openldap-ldapauth-password
         # Secret, mounted at a path of its own. Reused rather than seeded a
         # second time — it is the same directory account gitea and redmine
-        # bind as, so rotating it once rotates it for all three.
+        # bind as, so rotating it once rotates it for all of them.
         - name: AUTHELIA_AUTHENTICATION_BACKEND_LDAP_PASSWORD_FILE
           value: /run/secrets/ldap_password
         ports:
@@ -233,8 +221,8 @@ spec:
           mountPath: /config/configuration.yml
           subPath: configuration.yml
           readOnly: true
-        # The ESO projection: four scalar secrets by file path (the `_FILE`
-        # env vars above) plus the two the config reads through the template
+        # The ESO projection: scalar secrets by file path (the `_FILE`
+        # env vars above) plus the ones the config reads through the template
         # filter.
         - name: secrets
           mountPath: /config/secrets
@@ -284,8 +272,7 @@ spec:
       # The same pair web-external serves, written to a runtime Secret by
       # the openbao-bootstrap Job (Phase D of openbao.yaml). Mounting it
       # here rather than issuing a second certificate is what makes the
-      # portal's cert chain validate against the CA setup-client.sh
-      # already installs.
+      # portal's cert chain validate against the in-cluster CA.
       - name: tls
         secret:
           secretName: shoggoth-server

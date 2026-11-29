@@ -20,9 +20,8 @@ class Github(HttpApiClient):
     handling (e.g. authenticated POSTs) can use the inherited
     ``post`` / ``put_json`` / ``delete`` directly.
 
-    Per-repo branch/tag listing is done via ``git ls-remote`` (see
-    ``GithubMirrorSync``), which does not count against the REST
-    quota.
+    Per-repo branch/tag listing is done via ``git ls-remote``, which
+    does not count against the REST quota.
     """
 
     RATE_LIMIT_MAX_WAIT = 900

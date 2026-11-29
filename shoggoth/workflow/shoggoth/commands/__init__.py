@@ -9,7 +9,7 @@ Adding a new command:
   2. Add the import here.
   3. Add the command to ``MAINTENANCE_COMMANDS`` (or
      ``WORKFLOW_COMMANDS``) in ``state.py``.
-  4. Add the dispatch branch in ``cli.py:_run``.
+  4. Add the dispatch branch in ``cli.py``.
 """
 
 

@@ -1,7 +1,7 @@
 {{- /*
   templates/redmine.yaml — Redmine (Rails) + its PostgreSQL backend.
 
-  Emits two literal `app:` labels, `redmine` (the web Deployment) and
+  Emits literal `app:` labels, `redmine` (the web Deployment) and
   `redmine-db` (the PostgreSQL StatefulSet), on top of the standard set from
   `shoggoth.labels` — the convention that helper preserves from the k3s
   manifests, so a per-service selector (`kubectl get pods -l app=redmine`)
@@ -11,24 +11,21 @@
   its own.
 
   The redmine-db `app:` label sits on the pods and nowhere else: that label is
-  what gives a workload its `Application:` box in the applications view
-  (make/clusterviz-views.yaml), and the database is plumbing that view
-  hides — it keeps its place in the cluster view. The Service and StatefulSet
-  selectors read the pod template labels, not the controller's own metadata,
-  so dropping the label from the three metadata blocks moves nothing
-  functional, and the pods stay selectable by `kubectl get pods -l
-  app=redmine-db`.
+  what gives a workload its `Application:` box in the applications view. The
+  Service and StatefulSet selectors read the pod template labels, not the
+  controller's own metadata, so dropping the label from the metadata blocks
+  moves nothing functional, and the pods stay selectable by `kubectl get pods
+  -l app=redmine-db`.
 
   Secrets arrive via ExternalSecrets, never inline, and the pods depend on
-  them natively — no init container waits for them (README, "Secret
-  dependencies are native"):
+  them natively — no init container waits for them:
 
     redmine-db-password         secret volume + REDMINE_DB_PASSWORD_FILE
     redmine-secret-key-base     secret volume + REDMINE_SECRET_KEY_BASE_FILE
     openldap-ldapauth-password  secretKeyRef -> LDAP_BIND_PASSWORD
     openldap-admin-password     secretKeyRef -> SHOGGOTH_ADMIN_PASSWORD
 
-  The two `*_FILE` variables are resolved by the image's own entrypoint
+  The `*_FILE` variables are resolved by the image's own entrypoint
   (`file_env`), which reads the mounted file before it execs `rails server`.
   The volumes pin the key with a `subPath`, so the kubelet holds the pod in
   `ContainerCreating` until the Secret exists. redmine-db consumes the same
@@ -41,7 +38,7 @@
   `SECRET_KEY_BASE`, so the `secret-key-base` volume has to be mounted for
   the hook as well as for the image entrypoint.
 
-  A third key in that same ConfigMap, `sso_suite_zeitwerk.rb`, is not run by
+  Another key in that same ConfigMap, `sso_suite_zeitwerk.rb`, is not run by
   that hook and is not mounted where it ends up either: a `redmine-zeitwerk-fix`
   initContainer copies it into a writable emptyDir and the app container mounts
   it from there at `config/initializers/`, because it has to exist before the
@@ -70,9 +67,6 @@ metadata:
     shoggoth.io/group: workflow
     shoggoth.io/exposure: internal
   annotations:
-    # Kept across `helm uninstall` so uninstalling stops the workloads but
-    # preserves data. Reinstall adopts it: shoggoth.labels survives
-    # uninstall, so Helm's ownership check still passes.
     helm.sh/resource-policy: keep
 spec:
   accessModes:
@@ -94,9 +88,6 @@ metadata:
     shoggoth.io/group: workflow
     shoggoth.io/exposure: internal
   annotations:
-    # Kept across `helm uninstall` so uninstalling stops the workloads but
-    # preserves data. Reinstall adopts it: shoggoth.labels survives
-    # uninstall, so Helm's ownership check still passes.
     helm.sh/resource-policy: keep
 spec:
   accessModes:
@@ -118,9 +109,6 @@ metadata:
     shoggoth.io/group: workflow
     shoggoth.io/exposure: internal
   annotations:
-    # Kept across `helm uninstall` so uninstalling stops the workloads but
-    # preserves data. Reinstall adopts it: shoggoth.labels survives
-    # uninstall, so Helm's ownership check still passes.
     helm.sh/resource-policy: keep
 spec:
   accessModes:
@@ -389,7 +377,7 @@ data:
     # The plugins hostPath volume is mounted unconditionally — the SSO_* env
     # vars are the only authelia-gated part of this plugin — so this
     # workaround is deliberately ungated too: the plugin is always there,
-    # and with it the crash. The other two vendored plugins need no entry:
+    # and with it the crash. The other vendored plugins need no entry:
     # kanban's lib/kanban/constants.rb defines Kanban::Constants, and
     # redmine_forgejo_webhook has no lib/ at all.
     #
@@ -710,8 +698,8 @@ spec:
         # env on every boot.
         #
         # REDMINE_PUBLIC_HOST/PROTOCOL also set Setting.host_name and
-        # Setting.protocol, which nothing in this chart set before. That is
-        # not incidental: the plugin builds its callback URL as
+        # Setting.protocol, which are load-bearing: the plugin builds its
+        # callback URL as
         # "#{Setting.protocol}://#{Setting.host_name}/sso/oauth/callback"
         # (Settings.callback_url), so without them the redirect_uri
         # registered in authelia-config.yaml would not match what the plugin
@@ -763,8 +751,8 @@ spec:
           subPath: slave_token_init.rb
           readOnly: true
         # Ungated on authelia, unlike the SSO_* env vars: the plugins volume
-        # above mounts all three vendored plugins regardless, so
-        # redmine_sso_suite is present and breaks the eager load either way.
+        # above mounts every vendored plugin regardless, so redmine_sso_suite
+        # is present and breaks the eager load either way.
         #
         # From the zeitwerk-fix emptyDir, NOT from the ConfigMap key the Ruby
         # lives in: a ConfigMap volume is mounted read-only by the kubelet no

@@ -1,18 +1,18 @@
 ---
 # Flip one service toggle on the release: enable, or disable.
 #
-# Both are one `helm upgrade --install` against the release, differing only in
+# Each is a `helm upgrade --install` against the release, differing only in
 # the boolean they `--set` on `services.<x>.enabled`. A restart is not a third
 # action here: the play is a toggle, so an ordering that runs one and then the
 # other belongs wherever the sequence is expressed, not here.
 #
-# The port is possible because the pinned collection DOES expose the two
+# The port is possible because the pinned collection DOES expose the
 # flags — verify against ansible/requirements.yml before relying on either:
 #
-#   * `take_ownership` -> `--take-ownership`, since kubernetes.core 6.1.0;
-#   * `reuse_values`   -> `--reuse-values=<bool>`, since 3.0.0.
+#   * `take_ownership` -> `--take-ownership`;
+#   * `reuse_values`   -> `--reuse-values=<bool>`.
 #
-# Two traps in the module, and both are SILENT — the play would run, report
+# Traps in the module, and they are SILENT — the play would run, report
 # success, and do the wrong thing:
 #
 #   * `reuse_values` is ignored unless `reset_values: false` is set too.
@@ -21,7 +21,7 @@
 #     reset the release's other values to chart defaults: enabling one service
 #     would silently undo every other override the release carries.
 #   * `set_values[].value` is concatenated as `"--set " + value`, so a YAML
-#     `false` is a bool there and raises TypeError. Both values below are
+#     `false` is a bool there and raises TypeError. The values below are
 #     quoted strings for that reason.
 #
 # Every task is `delegate_to: localhost`, for the reason deploy.yml's header
@@ -91,6 +91,6 @@
         timeout: "{{ shoggoth_helm_timeout }}"
       when: shoggoth_service_action == 'enable'
       delegate_to: localhost
-      # Two `when:`-guarded tasks rather than one task with a computed value:
+      # `when:`-guarded tasks rather than one task with a computed value:
       # each names the action it performs, and the duplication is the module
       # arguments, which are the same for every service and every action.

@@ -15,7 +15,7 @@ graph:
 # `architecture.svg` / `bringup.svg` via hiearch).
 #
 # The full cluster is large enough that one all-in-one diagram is
-# unreadable, so the cluster is sliced into 5 focused views by
+# unreadable, so the cluster is sliced into focused views by
 # resource kind. `make clusterviz` regenerates all of them at once;
 # invoke any one of the per-view targets directly to regenerate just
 # that view. Each view's input is filtered at parse time with `grep
@@ -23,20 +23,17 @@ graph:
 # (e.g. no CronJobs in this cluster) just means that view is a no-op.
 #
 # Available views (each is a separate make target):
-#   clusterviz              — meta-target: rebuild all five subset
-#                              views in one go. No all-in-one diagram
+#   clusterviz              — meta-target: rebuild every subset
+#                              view in one go. No all-in-one diagram
 #                              is produced; the subsets are the views.
 #   clusterviz-rbac         — Role / RoleBinding / ClusterRole /
 #                              ClusterRoleBinding / ServiceAccount
-#                              (100 resources in the current cluster)
 #   clusterviz-workloads    — Deployment / StatefulSet / DaemonSet / Job
-#                              (35 resources)
 #   clusterviz-storage      — PersistentVolumeClaim / ConfigMap / Secret
-#                              (62 resources)
-#   clusterviz-networking   — Service (32 resources)
+#   clusterviz-networking   — Service
 #   clusterviz-secrets      — ExternalSecret / SecretStore / PushSecret
-#                              (24 resources; the External Secrets
-#                              Operator sub-stack)
+#                              (the External Secrets Operator
+#                              sub-stack)
 #
 # Each output is a separate SVG under docs/:
 #   docs/cluster-rbac.svg
@@ -55,9 +52,9 @@ graph:
 #      writing the SVG, so the output is font-independent (the viewer
 #      doesn't need the same font installed to render labels
 #      correctly) and is generally a touch more compact than the
-#      built-in SVG renderer. Downside: text is no longer selectable
+#      built-in SVG renderer. Downside: text is not selectable
 #      as text — it lives as `<path>` data — so search/copy/paste of
-#      node names in the rendered SVG no longer works.
+#      node names in the rendered SVG does not work.
 #
 # Icons: KubeDiagrams emits <image xlink:href="https://raw.githubusercontent.com/...">
 # references for every node, and the `svg:cairo` renderer passes them
@@ -110,9 +107,8 @@ CLUSTERVIZ_CONFIG := make/kube-diagrams.yaml
 #
 # The whole pipeline — helm, yq, kube-diagrams and dot — runs in ONE
 # container. helm and yq are no host tools: they run from the client image
-# like kube-linter and updatecli do, so the render no longer has to happen
-# where the chart directory is. The stream between helm and yq stays a pipe
-# rather than an intermediate file, and the filtered manifests land in one
+# like kube-linter and updatecli do. The stream between helm and yq stays a
+# pipe rather than an intermediate file, and the filtered manifests land in one
 # file the count and kube-diagrams both read. No `-i` and no `-t`: the stream
 # never leaves the container, so there is no host stdin to pass through.
 #
@@ -145,7 +141,7 @@ define clusterviz_run
 endef
 
 .PHONY: clusterviz clusterviz-rbac clusterviz-workloads clusterviz-storage clusterviz-networking clusterviz-secrets
-# Meta-target: rebuild all five subset views. The full cluster is too
+# Meta-target: rebuild every subset view. The full cluster is too
 # large for one diagram, so the all-in-one view is intentionally not
 # produced — the subsets are the views.
 clusterviz: clusterviz-rbac clusterviz-workloads clusterviz-storage clusterviz-networking clusterviz-secrets
@@ -220,7 +216,7 @@ yamlfmt:
 	#
 	# `chart/templates/` is deliberately NOT in this glob. Those files are Go
 	# templates, not YAML: a bare `{{- /* ... */}}` header at column 0 opens a
-	# flow mapping, so all 62 fail to parse and the target exits 2. To check
+	# flow mapping, so they all fail to parse and the target exits 2. To check
 	# what the chart actually emits, run `make helm_lint`.
 	#
 	# Runs from the client image, so the target asks nothing of the host but

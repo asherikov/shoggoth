@@ -14,9 +14,6 @@ metadata:
     shoggoth.io/group: ai
     shoggoth.io/exposure: internal
   annotations:
-    # Kept across `helm uninstall` so uninstalling stops the workloads but
-    # preserves data. Reinstall adopts it: shoggoth.labels survives
-    # uninstall, so Helm's ownership check still passes.
     helm.sh/resource-policy: keep
 spec:
   accessModes:
@@ -38,9 +35,6 @@ metadata:
     shoggoth.io/group: ai
     shoggoth.io/exposure: internal
   annotations:
-    # Kept across `helm uninstall` so uninstalling stops the workloads but
-    # preserves data. Reinstall adopts it: shoggoth.labels survives
-    # uninstall, so Helm's ownership check still passes.
     helm.sh/resource-policy: keep
 spec:
   accessModes:
@@ -62,9 +56,6 @@ metadata:
     shoggoth.io/group: ai
     shoggoth.io/exposure: internal
   annotations:
-    # Kept across `helm uninstall` so uninstalling stops the workloads but
-    # preserves data. Reinstall adopts it: shoggoth.labels survives
-    # uninstall, so Helm's ownership check still passes.
     helm.sh/resource-policy: keep
 spec:
   accessModes:
@@ -88,12 +79,11 @@ metadata:
 data:
   # Use the `url:` form (no gallery `id`) so preload works with
   # AUTOLOAD_GALLERIES=false. The URL is `file://` (not http://) because
-  # LocalAI's `validateGalleryConfigURL` (core/gallery/gallery.go) refuses
-  # any `http(s)://` URL whose hostname ends in `.local` — which blocks
-  # all in-cluster service DNS. The file is mounted from the
+  # LocalAI refuses any gallery URL whose hostname ends in `.local`, which
+  # blocks all in-cluster service DNS. The file is mounted from the
   # localai-model-configs ConfigMap into `/models/` (the trusted root for
   # `file://` URLs, controlled by `MODELS_PATH`); files mounted outside
-  # `/models/` trigger `InTrustedRoot` (pkg/utils/path.go) and fail.
+  # `/models/` are rejected.
   # The `files:` entry downloads the GGUF from HuggingFace into the
   # localai-models PVC; the file persists across restarts.
   preload-models.yaml: |
@@ -122,7 +112,7 @@ data:
   # `url: file:///models/nomic-embed-text-v1.5.yaml`. It lives here rather
   # than in the web-internal-html ConfigMap (templates/web-internal.yaml)
   # because this ConfigMap is mounted as a required volume below: a
-  # ConfigMap owned by another service is deleted when that service is
+  # ConfigMap owned by a service is deleted when that service is
   # toggled off, which would leave this pod in ContainerCreating and take
   # LocalAI (and the litellm routes that proxy to it) down as a side effect
   # of stopping an unrelated service.

@@ -19,24 +19,10 @@ class Redmine(HttpApiClient):
             server = f"http://redmine.{params.shoggoth_domain}"
         self.api_url = server.rstrip("/")
         log(f"Redmine API URL: {self.api_url}")
-        # Read the Redmine slave token from K8s. The maintenance SA
-        # inherits ``get`` on ``redmine-slave-token`` via the
-        # ``shoggoth-redmine-slave-token-read`` Role. The slave-test
-        # workflow uses the web-internal api-proxy URL
-        # (``api.${DOMAIN}/redmine``) and accepts an empty token.
+        # Read the Redmine slave token from K8s.
         #
-        # ``read_tokens=False`` skips the read. The dispatcher
-        # (``shoggoth/workflow/dispatch.py``) opts into
-        # this because its pod runs under
-        # ``shoggoth-sandbox-spawner`` SA which is
-        # scoped to pods/services CRUD only — no ``get`` on
-        # redmine-slave-token — so the read would 403. The
-        # dispatcher's Redmine usage is limited to
-        # ``get_issue(task_id)`` for the ``_handle_task``
-        # validation, and that call goes through the api-proxy
-        # at ``api.${DOMAIN}/redmine`` where web-internal
-        # injects the bearer token. Same reasoning as the
-        # matching ``Gitea(read_tokens=False)`` opt-in.
+        # ``read_tokens=False`` skips the token read for callers
+        # without Secret read access.
         if read_tokens:
             self.token = secrets_store.read(
                 "redmine/slave-token", key="token")
@@ -44,7 +30,7 @@ class Redmine(HttpApiClient):
             self.token = ""
         if not self.token:
             # When REDMINE_SERVER is the api service (http://api.<DOMAIN>/redmine),
-            # the web-internal proxy injects X-Redmine-API-Key automatically, so a
+            # the proxy injects X-Redmine-API-Key automatically, so a
             # client token is unnecessary. For direct redmine access (e.g.
             # http://redmine.<DOMAIN>) the token is mandatory — fail loudly
             # rather than silently issuing unauthenticated requests that 401 later.
@@ -67,9 +53,7 @@ class Redmine(HttpApiClient):
         self._user_logins = {}
 
     def _get_slave_password(self):
-        # Read the LDAP slave user's bind password from K8s. The maintenance SA's
-        # ``shoggoth-maintenance-secret-writer-ldap-ssh-read`` Role grants
-        # ``get`` on the four LDAP/SSH Secrets.
+        # Read the LDAP slave user's bind password from K8s.
         k8s = self._k8s or K8s()
         password = secrets_store.read("openldap/slave-password", key="password",
                                      k8s=k8s)

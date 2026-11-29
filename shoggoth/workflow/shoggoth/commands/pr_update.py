@@ -76,23 +76,14 @@ class PrUpdateCommand(CommandBase):
         log(f"pr-update: pr_url={pr_url}")
 
         if action == "deleted":
-            # DEFENCE IN DEPTH: the gitea-pr-update binding's
-            # selector already drops
-            # ``payload.action == "deleted"`` events before
-            # the workflow pod is even applied (see the
-            # ``gitea-pr-update-binding.yaml`` selector), so this
-            # branch is unreachable on the Gitea-side
-            # path. The distinctive log line ("DEFENCE IN
-            # DEPTH") makes any future selector relaxation
-            # surface immediately in the Argo log: a
-            # workflow that runs this branch was supposed
-            # to be filtered, and the operator's first
-            # action should be to re-tighten the binding.
-            # The log line is also the load-bearing audit
-            # trail if ``_pr_comment`` ever throws on a
-            # non-Gitea code path (Redmine updates, etc.)
-            # — the operator can grep for it in the
-            # workflow log.
+            # DEFENCE IN DEPTH: re-run the PR comment check on a
+            # comment-deletion event. This branch is not expected to
+            # run — the event is filtered upstream — so the
+            # distinctive log line ("DEFENCE IN DEPTH") makes any such
+            # execution visible in the Argo log. The log line is also
+            # the load-bearing audit trail if ``_pr_comment`` ever
+            # throws on a non-Gitea code path (Redmine updates, etc.)
+            # — the operator can grep for it in the workflow log.
             print(f"=== DEFENCE IN DEPTH: PR COMMENT CHECK "
                   f"AFTER COMMENT DELETION: pr={pr_url} "
                   f"repo={self.shoggoth.working_repo} ===",
@@ -194,25 +185,11 @@ class PrUpdateCommand(CommandBase):
             otlp._push_line(f"pr-review: _ensure_remote_ref head={pr_sha} done")
 
         diff_path = f"/tmp/shoggoth-pr-{pr_number}-{uuid.uuid4().hex[:8]}.diff"
-        wrote = self.shoggoth._write_pr_diff(review_repo_dir, pr_base, pr_sha, diff_path)
-        diff_size = os.path.getsize(diff_path) if os.path.exists(diff_path) else 0
-        if not wrote:
-            gitea_diff = self.gitea.get_pr_diff_text(pr_repo, pr_number)
-            if gitea_diff:
-                with open(diff_path, "w", encoding="utf-8") as f:
-                    f.write(gitea_diff)
-                diff_size = len(gitea_diff)
-                log(f"pr-review: using Gitea-rendered diff "
-                    f"({diff_size} bytes)")
-                otlp._push_line(
-                    f"pr-review: Gitea .diff fallback wrote {diff_size} bytes")
-            else:
-                log("pr-review: Gitea .diff fallback also empty")
-                otlp._push_line("pr-review: Gitea .diff fallback empty")
-        else:
-            otlp._push_line(
-                f"pr-review: _write_pr_diff wrote {diff_size} bytes "
-                f"to {diff_path}")
+        diff_size, diff_source = self.shoggoth._write_pr_diff(
+            review_repo_dir, pr_base, pr_sha, diff_path, pr_repo, pr_number)
+        otlp._push_line(
+            f"pr-review: diff={diff_size} bytes source={diff_source or 'none'} "
+            f"path={diff_path}")
         # ``_format_review_json`` only consults ``diff_text is not None``
         # to decide whether to render inline-comment placeholders in
         # the body and emit a parallel ``inline_comments`` list; the
@@ -1055,10 +1032,7 @@ class PrUpdateCommand(CommandBase):
             # and which Argo uses to mark the step as Failed) and
             # stops the rest of the dispatch path from running on
             # a half-completed state. Silently continuing hides
-            # the very bugs the user is
-            # trying to debug — e.g. the ``session_id = None``
-            # crash in /squash, where the workflow succeeds in
-            # Argo despite the command being a no-op.
+            # the very bugs the user is trying to debug.
             die(f"slash-command: /{command} failed: {e}")
 
     def _post_slash_response(self, pr_repo, pr_number, body,
@@ -1176,7 +1150,7 @@ class PrUpdateCommand(CommandBase):
         ``/do`` posted there is dropped on the floor
         with a log line and no response comment
         (the gate is silent, matching the
-        pre-existing trust-gate pattern).
+        trust-gate pattern).
 
         Once the ``(path, line)`` anchor is
         recovered, the workflow asks Gitea for JUST
@@ -2057,7 +2031,7 @@ class PrUpdateCommand(CommandBase):
             return  # _preflight_push already posted a fatal failure
 
         # Build the GIT_SEQUENCE_EDITOR script. The script
-        # is Python (not sed) for two reasons:
+        # is Python (not sed) for the following reasons:
         #
         #   1. ``git rebase -i`` writes the rebase's todo
         #      list with ABBREVIATED SHAs (typically 7
@@ -2106,8 +2080,7 @@ class PrUpdateCommand(CommandBase):
         # ``for full in fulls`` iterates the SHAs -- NOT
         # a dict, where the same line would yield the
         # keys ``"fulls"`` / ``"prefixes"`` instead of
-        # any SHA (the prior wrapping as a dict was the
-        # L1 silent-no-op bug). Two env vars: the full
+        # any SHA. The env vars: the full
         # 40-char SHAs (for prefix match against the
         # rebase todo's abbreviated SHAs) and the
         # user-typed lengths (so a too-short abbrev in
@@ -2556,24 +2529,19 @@ class PrUpdateCommand(CommandBase):
     def _pr_diff_for_prompt(self, repo_dir, pr_repo, pr_number, base_ref):
         """Return the cumulative PR diff as text, or ``None`` on failure.
 
-        Reuses the existing ``_write_pr_diff`` + Gitea ``.diff``
-        fallback chain from the review path so the slash-command
-        flows do not reinvent diff-fetching logic. The diff is the
-        full ``base...head`` patch; callers trim it for prompt size
-        if needed.
+        Delegates to ``_write_pr_diff``, which owns the git-first diff and
+        its Gitea ``.diff`` fallback, so the slash-command flows do not
+        reinvent diff-fetching logic. The diff is the full ``base...head``
+        patch; callers trim it for prompt size if needed.
         """
         diff_path = (f"/tmp/shoggoth-squash-{pr_number}-"
                      f"{uuid.uuid4().hex[:8]}.diff")
-        wrote = self.shoggoth._write_pr_diff(repo_dir, base_ref,
-                                              None, diff_path)
+        diff_size, _ = self.shoggoth._write_pr_diff(
+            repo_dir, base_ref, None, diff_path, pr_repo, pr_number)
         diff_text = ""
-        if wrote and os.path.exists(diff_path):
+        if diff_size and os.path.exists(diff_path):
             with open(diff_path) as f:
                 diff_text = f.read()
-        if not diff_text:
-            gitea_diff = self.gitea.get_pr_diff_text(pr_repo, pr_number)
-            if gitea_diff:
-                diff_text = gitea_diff
         return diff_text or None
 
     def _handle_timeout(self, pr_repo, pr_number, pr_url,

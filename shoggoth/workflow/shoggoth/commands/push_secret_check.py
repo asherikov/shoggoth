@@ -43,10 +43,10 @@ class PushSecretCheck:
     # is a one-line change here.
     # ``redmine-slave-token`` is included even though the redmine
     # pod's ``slave_token_init.rb`` POST caller — not this
-    # command — is what writes its K8s Secret: the
-    # four PushSecrets share a SecretStore and a write token, so a
-    # single root-cause failure surfaces in all four and a single
-    # check covers all four. ``cdash-api-token`` is the same shape
+    # command — is what writes its K8s Secret: every PushSecret
+    # shares a SecretStore and a write token, so a single
+    # root-cause failure surfaces in each and a single check
+    # covers each. ``cdash-api-token`` is the same shape
     # again — the cdash container's postStart hook mints the token
     # and writes the K8s Secret itself.
     PUSH_SECRETS = (
@@ -59,12 +59,8 @@ class PushSecretCheck:
     # Small delay before querying so the controller has time to
     # evaluate the freshly-written K8s Secret. Default 0 — the
     # controller reacts to Secret change events within seconds
-    # (the 5-minute ``refreshInterval`` is the fallback), and the
-    # sibling maintenance commands (gitea-ldap-sync, slave-access,
-    # slave-token, runner-token, ssh-key, redmine-ldap-sync) take
-    # much longer than that, so by the time the check runs the
-    # conditions are already settled. Override via
-    # ``SHOGGOTH_PUSHSECRET_CHECK_WAIT`` for fast-failing tests.
+    # (the 5-minute ``refreshInterval`` is the fallback). Override
+    # via ``SHOGGOTH_PUSHSECRET_CHECK_WAIT`` for fast-failing tests.
     DEFAULT_WAIT_SECONDS = 0
 
     def __init__(self):
@@ -82,7 +78,7 @@ class PushSecretCheck:
 
         ``None`` on success (caller can read ``self.errors``), or
         an error string on failure (already counted via
-        ``self.errors``). Distinguishes the three error shapes:
+        ``self.errors``). Distinguishes the error shapes:
 
           1. ``kubectl`` itself failed (RC != 0): the SA is missing
              ``get pushsecrets`` or the PushSecret doesn't exist.

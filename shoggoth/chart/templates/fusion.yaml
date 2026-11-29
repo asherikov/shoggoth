@@ -3,9 +3,6 @@
   binary with an embedded web UI and a local file database.
   ServiceAccount + Service + PersistentVolumeClaim + Deployment.
 
-  Reached at fusion.<domain> through the namespace CoreDNS suffix rewrite
-  (*.{domain} -> {namespace}.svc.cluster.local, see templates/dns.yaml): the
-  Service below is the whole ingress, no web-internal proxy entry needed.
   FUSION_PORT is pinned to 80 so the Service needs no port remapping, the
   same way basic-memory.yaml passes --port 80.
 
@@ -18,8 +15,8 @@
   hence this note.
 
   Turning auth on is an env-only change with no data migration: set
-  FUSION_PASSWORD (an OpenBao projection — see the README's "Chart template
-  conventions", Credentials) and drop FUSION_ALLOW_EMPTY_PASSWORD. The feed
+  FUSION_PASSWORD (an OpenBao projection) and drop
+  FUSION_ALLOW_EMPTY_PASSWORD. The feed
   database lives on the PVC and is independent of credentials.
 */}}
 {{- if (include "shoggoth.isServiceEnabled" (list . "fusion")) }}
@@ -63,9 +60,6 @@ metadata:
     app.kubernetes.io/component: fusion
     shoggoth.io/exposure: internal
   annotations:
-    # Kept across `helm uninstall` so uninstalling stops the workload but
-    # preserves the feed database. Reinstall adopts it: shoggoth.labels
-    # survives uninstall, so Helm's ownership check still passes.
     helm.sh/resource-policy: keep
 spec:
   accessModes:

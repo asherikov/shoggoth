@@ -18,20 +18,15 @@ Handler field
 -------------
 Each ``SlashCommand`` carries a ``handler`` field, one of:
 
-  * ``"dispatcher"`` -- handled entirely in the dispatcher's
-    ``command-handler`` DAG step. The worker step is skipped via
-    ``should_run_worker=false``. Examples today: ``/sandbox`` (which
-    kubectl-applies a per-PR pod + Service) and ``/help`` (which
-    posts a static catalog). These commands are fast: the dispatcher
-    runs no agent and pulls no ``slave:noble`` image, so end-to-end
-    latency is ~2-5 s instead of the worker's ~60-90 s on a cold
-    cache.
+  * ``"dispatcher"`` -- handled by the dispatcher itself. Examples
+    today: ``/sandbox`` (which kubectl-applies a per-PR pod +
+    Service) and ``/help`` (which posts a static catalog). These
+    commands are fast: the dispatcher runs no agent and pulls no
+    ``slave:noble`` image, so end-to-end latency is ~2-5 s instead of
+    the worker's ~60-90 s on a cold cache.
 
-  * ``"worker"`` -- handled by the ``slave:noble`` worker step in
-    the same DAG. The dispatcher is a near-pass-through (it emits
-    ``should_run_worker=true`` and the worker runs the actual
-    command). Examples today: ``/review``, ``/squash``,
-    ``/rebase``, ``/drop``, ``/do``.
+  * ``"worker"`` -- handled by the worker. Examples today:
+    ``/review``, ``/squash``, ``/rebase``, ``/drop``, ``/do``.
 
 The dispatcher's ``_handle_pr_update`` body-shape router is the
 authoritative gate for which commands are recognised at all. The
@@ -47,28 +42,7 @@ thread into a probe channel).
 Adding a new slash command
 --------------------------
 
-  1. Append a ``SlashCommand`` to ``SUPPORTED_COMMANDS`` below.
-  2. If ``handler == "dispatcher"``:
-     - Add a ``_handle_<name>`` method on
-       ``DispatchCommand`` that does the work and posts any
-       PR comment.
-     - The handler MUST call
-       ``self._emit_output("should_run_worker", "false")`` so
-       the DAG skips the worker step.
-     - Extend ``_handle_pr_update`` (or ``_detect_slash_command_from_body``
-       if more commands land here) so the body's exact-match
-       routes to the new ``_handle_<name>``. The single
-       ``gitea-pr-update`` binding subscribes to every Gitea
-       event class; body-shape routing is the dispatcher's
-       responsibility, not a binding-level filter.
-  3. If ``handler == "worker"``:
-     - Add a ``_slash_<name>`` method on
-       ``PrUpdateCommand`` that does the work. The worker
-       does not consult this catalog; if the command name
-       doesn't match any ``_slash_<name>`` method, the
-       worker's ``_handle_slash_command`` silently no-ops,
-       which is the right answer for any command the
-       dispatcher should have caught but didn't.
+Append a ``SlashCommand`` to ``SUPPORTED_COMMANDS`` below.
 """
 from collections import namedtuple
 
@@ -76,7 +50,7 @@ from collections import namedtuple
 # Use a namedtuple rather than a plain tuple so accidental
 # positional access (``cmd[0]`` vs ``cmd.name``) surfaces as a
 # ``NameError`` at import time, not a silent type confusion in
-# the rendered help text. ``name`` and ``handler`` are the two
+# the rendered help text. ``name`` and ``handler`` are the
 # fields the dispatcher consults at runtime; ``description``
 # is the user-facing one-liner rendered by ``format_help_text``.
 SlashCommand = namedtuple("SlashCommand", [

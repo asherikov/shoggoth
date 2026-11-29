@@ -11,7 +11,7 @@
   Kubernetes API — so ESO must not adopt or overwrite that write, and must
   not re-read OpenBao on a timer against it. cdash-api-token-push.yaml
   carries the value the other way, pod -> OpenBao. The credential shape
-  is documented in README.md, "Chart template conventions".
+  is documented in CONVENTIONS.md.
 
   Gated on ``cdash``: the only consumer.
 */}}

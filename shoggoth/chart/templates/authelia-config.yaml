@@ -9,10 +9,9 @@
   same constraint produced web-external.yaml / web-external-config.yaml.
 
   WHY THE DATA KEY IS `configuration.yml` AND NOT `config.yaml`
-  The chart's yamllint duplicate-key check is scoped to the key `config.yaml`
-  (make/lint.mk). Authelia's own entrypoint expects
-  X_AUTHELIA_CONFIG=/config/configuration.yml, so the volume is mounted at
-  /config/configuration.yml and the key has to match the mount path.
+  Authelia's own entrypoint expects X_AUTHELIA_CONFIG=/config/configuration.yml,
+  so the volume is mounted at /config/configuration.yml and the key has to
+  match the mount path.
 
   THE TWO BRACE ESCAPES BELOW ARE THE POINT OF THIS FILE
   The Authelia image supports a Go-template filter over its own config
@@ -25,7 +24,7 @@
   emit `<no value>`: the YAML stays valid, the pod starts, and the portal
   fails later with a config error that points at the wrong file.
 
-  The filter is used for exactly two shapes of value, and only because the
+  The filter is used for the shapes of value below, and only because the
   alternative does not exist:
 
     identity_providers.oidc.jwks[].key
@@ -55,7 +54,7 @@
   failure is silent. The `_FILE` env form is the documented path.
 
   NO SECRET VALUE IS IN THIS FILE. The keys that carry one either take a
-  `_FILE` env var or one of the two fileContent/secret calls above.
+  `_FILE` env var or one of the fileContent/secret calls above.
 */}}
 {{- if (include "shoggoth.isServiceEnabled" (list . "authelia")) }}
 apiVersion: v1
@@ -76,7 +75,7 @@ data:
       # Authelia terminates TLS itself: the shoggoth-server Secret (the same
       # pair web-external serves) is mounted at /tls. The Service publishes
       # 443 and targets 9091, so authelia.<domain> is HTTPS end to end and
-      # the in-cluster CA that setup-client.sh installs validates it.
+      # the in-cluster CA validates it.
       address: 'tcp://:9091/'
       tls:
         certificate: /tls/tls.crt
@@ -86,7 +85,7 @@ data:
     # form and the `session.cookies` block below are mutually exclusive:
     # Authelia's validator rejects the pair outright
     # (internal/configuration/validator/session.go pushes
-    # errFmtSessionLegacyRedirectionURL when both are set), the error is fatal,
+    # errFmtSessionLegacyRedirectionURL when they are set), the error is fatal,
     # and the pod never starts — "session: option 'cookies' must be configured
     # with the per cookie option 'default_redirection_url' but the global one is
     # configured which is not supported". The per-cookie value below is the
@@ -106,10 +105,8 @@ data:
         - domain: {{ .Values.identity.domain | quote }}
           authelia_url: 'https://authelia.{{ .Values.identity.domain }}'
           default_redirection_url: 'https://authelia.{{ .Values.identity.domain }}/'
-          # The one policy the chart exposes as a value (values.yaml:
-          # authelia.session). Idle timeout and absolute expiry; the
-          # defaults are 5m/1h, which would log an operator out mid-task and
-          # still leave a month-long remember_me cookie behind.
+          # The one policy the chart exposes as a value: idle timeout and
+          # absolute expiry.
           inactivity: {{ .Values.authelia.session.inactivity | quote }}
           expiration: {{ .Values.authelia.session.expiration | quote }}
 
@@ -163,7 +160,7 @@ data:
           # redmine_sso_suite plugin does not read it, but CDash's bundled
           # OIDC driver builds the display name as
           # given_name + ' ' + family_name (PingIdentity\Provider::
-          # mapUserToObject) and reads the two keys straight out of the
+          # mapUserToObject) and reads those keys straight out of the
           # userinfo response, so an unmapped claim becomes an empty
           # firstname and a PHP undefined-index warning on every login.
           # Authelia omits a claim whose attribute is unresolvable or empty
@@ -192,8 +189,8 @@ data:
 
     access_control:
       # The portal itself has no rules, so the default policy must be one of
-      # the two that do not require a rule to match: deny would lock the
-      # portal out of itself, one_factor is the weaker of the two and is the
+      # the policies that do not require a rule to match: deny would lock the
+      # portal out of itself, one_factor is the weaker of them and is the
       # same policy every OIDC client below uses, so reaching the portal and
       # authorizing a client cannot disagree about how strong the login has
       # to be.
@@ -201,8 +198,8 @@ data:
 
     # 2FA is not implemented in this deployment and never will be: the portal
     # exists so a user signs in once, not to add a second factor. It is
-    # therefore switched off at both ends. `one_factor` above and on every
-    # client means no policy ever asks for a second factor; the three blocks
+    # therefore switched off at each end. `one_factor` above and on every
+    # client means no policy ever asks for a second factor; the blocks
     # here take the methods away as well, because a policy alone leaves the
     # registration UI in place and Authelia has no single switch for that.
     #
@@ -215,7 +212,7 @@ data:
     #             them, because those routes are registered inside the same
     #             guard
     #   duo_api   Duo mobile push
-    # Re-enabling 2FA is these three blocks plus the policies, nothing else:
+    # Re-enabling 2FA is these blocks plus the policies, nothing else:
     # a secret already enrolled survives a disable as a storage row, and
     # one_factor means the portal stops asking for it either way.
     totp:
@@ -301,7 +298,7 @@ data:
         # matched rather than duplicated. hydrateClaim issues a claim only
         # when its scope is granted AND its attribute resolves: the redmine
         # client's scopes are openid/profile/email and the LDAP attribute
-        # block above maps uid/givenName/sn, so all five land in the token.
+        # block above maps uid/givenName/sn, so all of them land in the token.
         #
         # OpenBao reads it too, and its reason is a hard error rather than a
         # wrong value. processToken (path_oidc.go) starts from the ID-token
@@ -314,7 +311,7 @@ data:
         # missing one into `claim %q not found in token`, which fails the
         # login. So a policy is what makes the claims load-bearing rather
         # than dependent on a second HTTP call that OpenBao will not fail
-        # over. The two claims are the role's user_claim
+        # over. The claims are the role's user_claim
         # (preferred_username) and groups_claim (groups), and the latter is
         # what bound_claims matches on to restrict the mount to the
         # directory's admins group.
@@ -330,7 +327,7 @@ data:
             id_token:
               - 'preferred_username'
               - 'groups'
-          # Grafana needs one too, and for a reason the three clients above
+          # Grafana needs one too, and for a reason the clients above
           # do not share: its `role_attribute_path` is resolved against the
           # ID token BEFORE the userinfo endpoint, so a claim the ID token
           # drops is a claim Grafana never asks userinfo about.
@@ -354,20 +351,20 @@ data:
           # consulted for the role.
           #
           # The result is an SSO login that succeeds and is read-only, with
-          # the groups otherwise correct, because extractUserGroups loops all
-          # three sources and only the first non-empty one wins while
+          # the groups otherwise correct, because extractUserGroups loops
+          # every source and only the first non-empty one wins while
           # extractRoleAndOrgs does not.
           #
           # `groups` is the only claim needed. `preferred_username` and
           # `email` are deliberately absent: extractLogin finds no
           # `login`/`username` field in the userinfo JSON and
           # postProcessUserInfo defaults the login to the email, so the
-          # userinfo response supplies both and nothing reads them from the
+          # userinfo response supplies them and nothing reads them from the
           # ID token.
           grafana:
             id_token:
               - 'groups'
-        # CONSENT MODE IS 'implicit' ON ALL FIVE CLIENTS, AND THE SPELLING IS
+        # CONSENT MODE IS 'implicit' ON EVERY CLIENT, AND THE SPELLING IS
         # THE WHOLE POINT. `auto` looks like the value that means "do not
         # ask", and it is not: it is a legacy alias that Authelia rewrites to
         # `explicit`, so a client configured with it gets a consent screen on
@@ -428,16 +425,16 @@ data:
         # code_challenge and nothing else — no prompt, no offline scope.
         # So nothing forces the screen back on.
         clients:
-          # Grafana is the first of the five clients. The redirect URI is
-            # plain HTTP on purpose: grafana.<domain> resolves straight to
-            # the grafana Service (dns.yaml rewrites the subdomain), and the
-            # TLS terminator for the dashboard path is Authelia itself, so
-            # there is no HTTPS listener for a callback to land on. Authelia
-            # accepts an http redirect_uri — it only requires an absolute
-            # URL — and the OAuth flow is protected by the authorization
-            # code plus the client secret, not by the callback's scheme.
-            # Grafana reaches Authelia over the cluster network, where
-            # tls_skip_verify_insecure covers the in-cluster CA.
+          # Grafana is the first client. The redirect URI is
+          # plain HTTP on purpose: grafana.<domain> resolves straight to
+          # the grafana Service (dns.yaml rewrites the subdomain), and the
+          # TLS terminator for the dashboard path is Authelia itself, so
+          # there is no HTTPS listener for a callback to land on. Authelia
+          # accepts an http redirect_uri — it only requires an absolute
+          # URL — and the OAuth flow is protected by the authorization
+          # code plus the client secret, not by the callback's scheme.
+          # Grafana reaches Authelia over the cluster network, where
+          # tls_skip_verify_insecure covers the in-cluster CA.
           - client_id: 'grafana'
             client_name: 'Grafana'
             # Authelia's own templating, escaped for Helm. A list item, so
@@ -464,7 +461,7 @@ data:
             # from a token that carries no groups — see the claims_policies
             # block above for the mechanism.
             claims_policy: 'grafana'
-          # Gitea and Redmine are the second and third clients. Both call
+          # The Gitea and Redmine clients. They call
           # back over plain HTTP for the reason the grafana entry describes:
           # dns.yaml rewrites the subdomain to the Service, and neither runs
           # a TLS listener. The callback paths are fixed by upstream, not
@@ -501,8 +498,8 @@ data:
               - 'code'
             authorization_policy: 'one_factor'
             consent_mode: 'implicit'
-          # Redmine is the third client and the one that differs from the
-          # two above: its SSO button comes from the redmine_sso_suite
+          # The Redmine client is the one that differs from the
+          # entries above: its SSO button comes from the redmine_sso_suite
           # plugin (submodule under shoggoth/data/redmine/plugins), which
           # runs its own authorization-code + PKCE flow over Net::HTTP with
           # default verification — no insecure-skip option exists, which is
@@ -510,8 +507,8 @@ data:
           # `groups` is deliberately absent from the scopes: the plugin maps
           # email, preferred_username, given_name and family_name only and
           # has no group or role sync, so the claim would be issued into a
-          # token nothing reads. Everything else is the same one-value-two-
-          # readers arrangement as grafana: this template filter and the
+          # token nothing reads. Everything else is the same single-value
+          # arrangement as grafana: this template filter and the
           # redmine Deployment's SSO_CLIENT_SECRET both read the same key of
           # the same Secret.
           #
@@ -540,12 +537,12 @@ data:
             authorization_policy: 'one_factor'
             consent_mode: 'implicit'
             token_endpoint_auth_method: 'client_secret_post'
-            # The reason this client has a claims policy and the other three
+            # The reason this client has a claims policy and the others
             # do not: see the claims_policies block above. The plugin reads
             # the ID token, so the claims it maps have to be allowed into
             # that token rather than left to the userinfo endpoint.
             claims_policy: 'redmine'
-          # CDash is the fourth client, and the second one that needs
+          # The CDash client, and the one that also needs
           # client_secret_post for the reason the redmine entry describes:
           # CDash has no Authelia driver, so the flow is driven by the
           # generic OIDC driver it bundles for PingIdentity
@@ -556,7 +553,7 @@ data:
           # The redirect path is APP_URL + '/auth/pingidentity/callback' —
           # fixed by CDash's routes/web.php, not chosen here — and the
           # endpoints are explicit because Authelia is not a PingOne issuer
-          # (cdash.yaml sets all three). The button appears next to the
+          # (cdash.yaml sets all of them). The button appears next to the
           # LDAP form on /login, which stays enabled: the slave account
           # still signs in with a password and mints its API token.
           #
@@ -580,7 +577,7 @@ data:
             authorization_policy: 'one_factor'
             consent_mode: 'implicit'
             token_endpoint_auth_method: 'client_secret_post'
-          # OpenBao is the fifth client, and the only one whose redirect URI
+          # The OpenBao client, and the only one whose redirect URI
           # is neither fixed by an upstream route nor deliberately plain
           # because there is no TLS listener: the path is the UI's Ember
           # route for the OIDC callback. ui/app/adapters/role-jwt.js builds
@@ -598,7 +595,7 @@ data:
           # slices.Contains over the configured list, with the port-agnostic
           # loopback exception that does not apply here. The role written by
           # the openbao-bootstrap Job must therefore carry this exact value
-          # and nothing else, which is why the two files name the same
+          # and nothing else, which is why the files name the same
           # string.
           #
           # The scheme is http because openbao.<domain> resolves straight to
@@ -612,7 +609,7 @@ data:
           # (path_login.go) reads user_claim (preferred_username) and
           # groups_claim (groups) and nothing else, so an email claim would
           # be issued into a token no code reads. The claims_policy
-          # reference is what gets those two into the ID token at all — see
+          # reference is what gets those claims into the ID token at all — see
           # the claims_policies block above.
           #
           # token_endpoint_auth_method is left at the default

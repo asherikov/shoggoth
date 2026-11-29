@@ -19,9 +19,7 @@ metadata:
     shoggoth.io/group: workflow
     shoggoth.io/exposure: internal
 ---
-# The /cache persistent storage is shared across all CI consumers
-# (gitea-runner job pods and slave-term). See templates/shared-cache.yaml
-# for the single PVC definition.
+# /cache is the shared PVC; see templates/shared-cache.yaml.
 apiVersion: v1
 kind: Service
 metadata:
@@ -113,8 +111,7 @@ spec:
           # accepts the directory (it refuses any mode looser than 0700 with
           # "permissions on your socket directory are too loose"). uid 1000
           # cannot chmod a root-owned directory, so we chown+chmod here as
-          # root before the sidecar starts. The sidecar re-applies chmod 0700
-          # defensively, which is now a no-op (it owns the directory).
+          # root before the sidecar starts.
           chown 1000:1000 /shoggoth/git-cred
           chmod 0700 /shoggoth/git-cred
         volumeMounts:

@@ -6,8 +6,7 @@
 
   The blacklists hostPath
   (/var/lib/rancher/k3s/storage/${SHOGGOTH_INSTANCE_DIR}/coredns-blacklists)
-  is mounted read-only from the host; it is populated outside the release,
-  by the host-state step that runs before the install.
+  is mounted read-only from the host; it is populated outside the release.
 
   The env-var placeholder names correspond to chart values as:
     ${SHOGGOTH_NAMESPACE}      -> {{ .Release.Namespace }}

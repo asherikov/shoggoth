@@ -5,7 +5,7 @@
 # Webhook endpoint (set up by shoggoth.py argo-webhooks):
 #   POST http://api.{domain}/argo/api/v1/events/shoggoth/gitea-pr-update
 #
-# v4 syntax notes (Argo Workflows v4 API):
+# Argo syntax notes:
 #   - spec.event.selector is an expr-lang boolean expression evaluated
 #     against {namespace, discriminator, payload, metadata} in
 #     server/event/dispatch/operation.go. A bare discriminator name
@@ -18,7 +18,7 @@
 #     `{{...}}` wrapping.
 #
 # Selector filtering (the drop-list):
-#   The hook subscribes to three event types — pull_request_review,
+#   The hook subscribes to event types — pull_request_review,
 #   pull_request_review_request, and pull_request_comment — each with its
 #   own sub-action set. Most sub-actions are interesting (submitted,
 #   review_requested, created, deleted); a small set are no-ops that

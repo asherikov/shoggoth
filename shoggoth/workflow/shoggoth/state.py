@@ -4,8 +4,8 @@
 consumer imports them (``from .state import params, secrets_store``)
 instead of constructing its own copy. The ``WORKFLOW_COMMANDS`` /
 ``MAINTENANCE_COMMANDS`` sets live here too — they're read by both
-``argparse`` (``main()``) and the dispatcher (``_run()``), and the
-command names are part of the script's public contract.
+``argparse`` (``main()``) and the ``_run`` dispatch, and the command
+names are part of the script's public contract.
 """
 
 
@@ -22,20 +22,11 @@ secrets_store = SecretStore()
 # than inside a class) because it's read by both ``argparse`` (in
 # ``main()``) and the ``_run`` dispatch below — neither of which has
 # any other shared state worth a class instance. The two sets are
-# disjoint so callers can decide which init path to take (workflow
-# commands need the git-cred sidecar; maintenance commands don't).
+# disjoint.
 #
-# ``dispatch`` and ``sandbox`` are NOT in WORKFLOW_COMMANDS:
-#   * ``dispatch`` is reached via the standalone
-#     ``shoggoth/workflow/dispatch.py`` CLI utility, not via
-#     ``shoggoth.py``. The dispatcher has a different dependency
-#     surface (no agent, no git-cred sidecar).
-#   * ``sandbox`` is the placeholder for the /sandbox slash
-#     command; it is handled by ``DispatchCommand._handle_sandbox``
-#     (in ``shoggoth/workflow/shoggoth/commands/dispatch.py``),
-#     which emits ``should_run_worker=false``. It is never invoked
-#     directly on the worker, so it doesn't belong in
-#     WORKFLOW_COMMANDS.
+# ``dispatch`` and ``sandbox`` are in neither set: both are reached
+# through their own entrypoints, so neither is a dispatch target of
+# this table.
 WORKFLOW_COMMANDS = {"task", "ci-failure", "pr-update"}
 MAINTENANCE_COMMANDS = {
     "argo-webhooks", "redmine-webhooks", "redmine-argo-webhooks",

@@ -29,22 +29,20 @@ class SlaveTest:
         self.slave_user = params.shoggoth_slave_user
         # `gitea_url` is the HTTP API base: the web-internal API
         # gateway (api.${DOMAIN}/gitea), which replaces our
-        # Authorization header with the real slave
-        # token before forwarding to Gitea (see web-internal.yaml,
-        # `proxy_set_header Authorization "Bearer ${GITEA_SLAVE_TOKEN}"`).
-        # The script therefore doesn't need to acquire the slave token
-        # for HTTP API calls.
+        # Authorization header with the real slave token before
+        # forwarding to Gitea. The script therefore doesn't need to
+        # acquire the slave token for HTTP API calls.
         self.gitea_url = (params.gitea_server_url or "").rstrip("/")
         # `git_url` is the direct HTTPS URL used by `git clone` /
         # `git push` / `git ls-remote`. Separate from gitea_url because
         # git-cred-bootstrap populates the credential cache for
         # `host=git.${DOMAIN}`, so a clone through the gateway at
         # `host=api.${DOMAIN}` would have no matching credential and git
-        # would fail. It is always set from ``GITEA_GIT_URL`` (see
-        # slave-test.yaml); there is deliberately no
-        # fallback to gitea_url, which is the one URL this check cannot
-        # use — `_check_git_http` dies with a clear message instead of
-        # surfacing the failure as a git credential error.
+        # would fail. It is always set from ``GITEA_GIT_URL``; there is
+        # deliberately no fallback to gitea_url, which is the one URL
+        # this check cannot use — `_check_git_http` dies with a clear
+        # message instead of surfacing the failure as a git credential
+        # error.
         self.git_url = (params.gitea_git_url or "").rstrip("/")
         self.ssh_host = params.gitea_ssh_host
         self.ssh_port = params.gitea_ssh_port
@@ -201,13 +199,11 @@ class SlaveTest:
         # Validate the git-cred sidecar's credential cache daemon
         # (/shoggoth/git-cred/git_credential_sock). The slave image's
         # `git config --system credential.helper 'cache --socket=...'`
-        # makes git use this socket for HTTP auth, so this check exercises
-        # the same path the command-handler workflow relies on for
-        # git operations that go over HTTP.
+        # makes git use this socket for HTTP auth, which is the path
+        # this check exercises.
         # Distinguish ENOENT (sidecar never produced the file) from
-        # PermissionError (sidecar ran but main container cannot traverse
-        # /shoggoth/git-cred because the init container / runAsUser wiring
-        # in the Argo podSpecPatch is missing).
+        # PermissionError (sidecar ran but main container cannot
+        # traverse /shoggoth/git-cred).
         ready, probe = self.git_cred.wait_for_diag("git-http")
         if not ready:
             self._fail(probe)

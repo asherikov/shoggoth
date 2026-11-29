@@ -8,11 +8,9 @@
   The cdash-db Service, StatefulSet and ServiceAccount carry no `app:` label
   on their metadata — only on their pods, where the Service and StatefulSet
   selectors match on it. That label is what gives a workload its
-  `Application:` box in the applications view
-  (make/clusterviz-views.yaml), and the database is plumbing that view
-  hides: it keeps its place in the cluster view, and nothing functional
-  moves, because selectors read the pod template labels, not the
-  controller's own metadata.
+  `Application:` box in the applications view, and nothing functional moves,
+  because selectors read the pod template labels, not the controller's own
+  metadata.
 
   The `cdash-init` ConfigMap runs from the cdash container's postStart hook:
   it seeds the `slave` user and mints a FULL_ACCESS API token, then writes it
@@ -27,7 +25,7 @@
   generic OIDC driver CDash bundles for PingIdentity: config/services.php
   takes explicit auth/token/user endpoint paths, which is all an Authelia
   (non-PingOne) issuer needs. `CDASH_AUTHENTICATION_PROVIDER=ldap` is
-  unchanged — the LDAP form and the SSO button are both on /login, and the
+  unchanged — the LDAP form and the SSO button are on /login, and the
   slave account still signs in with a password.
 
   The env block and the `cdash-ca-bundle` initContainer are gated on the same
@@ -50,9 +48,6 @@ metadata:
     shoggoth.io/group: workflow
     shoggoth.io/exposure: internal
   annotations:
-    # Kept across `helm uninstall` so uninstalling stops the workloads but
-    # preserves data. Reinstall adopts it: shoggoth.labels survives
-    # uninstall, so Helm's ownership check still passes.
     helm.sh/resource-policy: keep
 spec:
   accessModes:
@@ -74,9 +69,6 @@ metadata:
     shoggoth.io/group: workflow
     shoggoth.io/exposure: internal
   annotations:
-    # Kept across `helm uninstall` so uninstalling stops the workloads but
-    # preserves data. Reinstall adopts it: shoggoth.labels survives
-    # uninstall, so Helm's ownership check still passes.
     helm.sh/resource-policy: keep
 spec:
   accessModes:
@@ -440,7 +432,7 @@ spec:
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
       {{- if (include "shoggoth.isServiceEnabled" (list . "authelia")) }}
       # Builds the trust store CDash's PHP needs for its calls to Authelia.
-      # PHP's curl and openssl extensions both go through OpenSSL's
+      # PHP's curl and openssl extensions go through OpenSSL's
       # X509_STORE_set_default_paths, which loads the default cert FILE
       # (/etc/ssl/cert.pem, or $SSL_CERT_FILE) as one PEM bundle and the
       # default cert DIR only as a hash-dir lookup whose filenames are
@@ -552,7 +544,7 @@ spec:
         #
         # The redirect is APP_URL + '/auth/pingidentity/callback'
         # (config/services.php), which is what authelia-config.yaml registers
-        # for this client — the two have to stay in step.
+        # for this client — they have to stay in step.
         #
         # Socialite posts client_id and client_secret in the token request
         # body (AbstractProvider::getTokenFields, no Basic auth), which is
@@ -579,12 +571,12 @@ spec:
         # With no `consent_id` in the query that handler generates a fresh
         # consent challenge, so the screen appears on EVERY login, not only
         # the first. `consent_mode: 'implicit'` on this client is therefore
-        # correct but insufficient: it is the mode the other four clients use
+        # correct but insufficient: it is the mode the other clients use
         # successfully, and they are unaffected because none of them sends
         # `prompt` at all. Nothing on the Authelia side bypasses the check
-        # either — `consent_mode` has three values and `implicit` is already
-        # the most permissive. The only ways out are to accept the extra
-        # click, or to stop the Authelia at all with a proxy that rewrites the
+        # either — `implicit` is already `consent_mode`'s most permissive
+        # value. The only ways out are to accept the extra click, or to stop
+        # the Authelia at all with a proxy that rewrites the
         # authorization query string, which costs https://authelia.<domain>
         # for that hop and adds a web-internal dependency to CDash's login.
         # This deployment accepts the click.
@@ -619,8 +611,8 @@ spec:
           value: '/api/oidc/userinfo'
         - name: PINGIDENTITY_DISPLAY_NAME
           value: 'Sign in with Authelia'
-        # The CA trust for the token exchange and the userinfo call — both
-        # PHP curl requests to authelia.<domain> with default verification and
+        # The CA trust for the token exchange and the userinfo call — PHP
+        # curl requests to authelia.<domain> with default verification and
         # no bypass option. Points at the bundle the cdash-ca-bundle
         # initContainer builds, for the reason described there.
         - name: SSL_CERT_FILE

@@ -15,13 +15,13 @@ docker_build:
 slave:
 	${MAKE} docker_build IMAGE=slave BASE_IMAGE=asherikov/ccws:${DOCKER_DISTRO}
 
-# The two tools images, both stages of the one multi-stage Dockerfile. CI
+# The tools images, each a stage of the one multi-stage Dockerfile. CI
 # builds and pushes them (.github/workflows/docker-tools.yml); these are the
 # local build of the same thing, for testing a Dockerfile change before it is
 # pushed. No --build-arg: the ARGs in that file carry their defaults and CI
 # passes none, so the local build has to be the build that gets pushed.
 #
-# Two targets rather than one command because the common case is rebuilding
+# Separate targets rather than one command because the common case is rebuilding
 # the half that changed. `tools_client` depends on `tools_host`: `client` is
 # FROM `tools`, so the host image is built and tagged first, and the
 # dependency makes that order hold under `make -j` as well as under make's

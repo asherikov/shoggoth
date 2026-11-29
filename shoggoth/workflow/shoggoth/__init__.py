@@ -2,9 +2,8 @@
 
 One submodule per subsystem, so each can be read in isolation: the
 webhook-driven workflow (task / ci-failure / pr-update) and the
-cron-style maintenance commands (webhook setup, mirror sync, slave
-user lifecycle, ldap sync). The ``shoggoth.py`` shim at the parent
-directory forwards to ``main()`` and is the entrypoint callers invoke.
+maintenance commands (webhook setup, mirror sync, slave user
+lifecycle, ldap sync).
 
 Public surface (re-exported at the package root):
   * ``Gitea`` / ``Redmine`` / ``Github`` — HTTP clients.

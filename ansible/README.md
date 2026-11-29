@@ -2,7 +2,7 @@
 
 Implementation of the shoggoth deployment.
 
-Requirements: docker. ansible-core, the two collections in `requirements.yml`
+Requirements: docker. ansible-core, the collections in `requirements.yml`
 and the `kubernetes` Python client their modules import are baked into the
 `client` stage of `shoggoth/dockerfiles/tools`, and every make target runs
 `ansible-playbook` inside that image — see "By hand" below for the
@@ -12,7 +12,7 @@ for the single definition they all share.
 ## Run it
 
 ```sh
-make up                # the deploy, three passes
+make up                # the deploy
 make down              # destructive, and unguarded
 make purge             # destructive — asserts the guard first
 make start SERVICE=gitea
@@ -33,17 +33,17 @@ container is started with `-it` so the prompt has a terminal to read from.
 primary instance first. `shoggoth` in `--limit` is the inventory group name, and
 `-e ansible_host=<ip>` outranks the `HOST_IP` default in `group_vars`.
 
-Four plays — `host.yml`, `deploy.yml`, `purge.yml` and `clear_endpoints.yml` —
-run tasks as root on the host over an ssh session with no tty, where `sudo -n`
-cannot prompt, so they pass `--ask-become-pass` and collect the password once
-for the whole play.
+The plays that run tasks as root on the host — `host.yml`, `deploy.yml`,
+`purge.yml` and `clear_endpoints.yml` — do so over an ssh session with no tty,
+where `sudo -n` cannot prompt, so they pass `--ask-become-pass` and collect the
+password once for the whole play.
 Each spells the flag out because ansible-core asks as soon as it is set, before
 it parses a play. A NOPASSWD host answers with an empty line and sudo stays at
 `-H -S -n`.
 
 Everything else is delegated to the control node, the `host_state` role's
 content sync included: the role hands the instance's storage directory and its
-three content directories to the login user and makes the shared parent
+content directories to the login user and makes the shared parent
 searchable, so the transfer needs no privilege (the mechanism is in the role).
 
 `deploy.yml` needs a kubeconfig it cannot fetch: reading one from the host needs
@@ -57,26 +57,11 @@ below.
 
 ### The dry run is not a rehearsal
 
-`ansible-playbook --check` walks every playbook the make targets invoke —
-`deploy.yml`, `down.yml`, `purge.yml` (skipped for the primary instance),
-`service.yml` for every service key in both actions, `drop_image_tag.yml`
-against a tag that does not exist, and `clear_endpoints.yml` against a
-documentation address. `host.yml` is skipped for the same shape of reason: its
-import gate refuses a host whose `configuration.nix` imports nothing yet — the
-state the play's own first pass leaves — so the run would stop on that guard
-rather than on anything the target is looking for. It needs a reachable host,
-the become password and a loaded agent key:
+What `make ansible_check` runs, and what check mode does and does not cover, is
+specified on the `ansible_check` target in make/lint.mk. It needs a reachable
+host, the become password and a loaded agent key:
 `tunnel_up` opens the apiserver forward before the first play starts, and
 fails there if the host does not answer.
-
-**Check mode skips `command` tasks**, which is most of the deploy. The kubeconfig
-probe and the CRD wait are forced back in with `check_mode: false` because they
-only read and are the two that most often fail; the namespace-label strip is left
-skipped, because a check that relabels a namespace is not a check. What runs is
-the `k8s_info`, the `include_vars`, the `debug` tasks and the `host_state` role,
-where `synchronize` adds `--dry-run --delete-after` and really does contact the
-host. So it exercises parsing, inventory and variable resolution — and a chart
-change whose `helm upgrade` would abort passes it clean.
 
 `ansible_lint` is the offline guard: no cluster, no host, no collections beyond
 ansible-core, and it evaluates the inventory and group_vars expressions a
@@ -87,8 +72,8 @@ ansible-core, and it evaluates the inventory and group_vars expressions a
 Every playbook target above is one `docker run` of the client image plus an
 `ansible-playbook` command line; `control_setup` is the exception — a
 host-side `ssh` with no container at all, spelled out in `make/k3s.mk`.
-The prefix is long because four of the
-plays' requirements have to be reproduced from outside: `ansible.cfg` is looked
+The prefix is long because the plays' requirements have to be reproduced from
+outside: `ansible.cfg` is looked
 up in `$PWD`, `~/.ansible.cfg` and `/etc/ansible/ansible.cfg` — **not** next to
 the playbook — and ignored silently otherwise (`config file = None`, then "no
 inventory was parsed", then "could not match supplied host pattern");
@@ -123,64 +108,29 @@ No `/etc/hosts` is mounted: the delegated `localhost` tasks resolve service
 names through the cluster CoreDNS — see the `TOOLS_CLIENT_ANSIBLE` comment in
 the Makefile.
 
-No home directory is mounted: the only identity the container has is the
-agent socket. `make ssh_agent_setup` — the prerequisite every live target
-carries — provisions one: the agent in your shell when it holds identities,
-an agent of make's own at `.tmp/ssh-agent.sock` with the default identity
-files (`~/.ssh/id_ed25519`, `id_rsa`, `id_ecdsa`, …) loaded into it when
-nothing answers at all, and a failure naming what to run when neither is
-available — before the first task, instead of at its first "Permission
-denied". An agent that answers but holds no identity is the one case that
-fails outright rather than being filled: it is the operator's own, its
-contents are their business, and the failure names the key to add. The same
-socket serves the host-side forward: `tunnel_up`'s ssh authenticates through
-it, which is why every live target carries the prerequisite — the plays' ssh
-and the forward alike. The `kubectl` operator
-family needs no identity of its own: it reads the cluster through the
-forward, in the network namespace it shares with the host. A hardware
-token is the one case make cannot cover: its key cannot be loaded from a
-file, so it needs your own agent (`eval "$(ssh-agent)"; ssh-add`) with
-`SSH_AUTH_SOCK` exported. The image sets `HOME=/tmp`, so tools that
-write "home" files (kubectl's discovery cache) have a writable target inside the
-container. Staging is all under the container's /tmp: `local_tmp` on the
-CONTROLLER side and `remote_tmp` on the TARGET are both pinned to
-`/tmp/.ansible/tmp` by `ansible.cfg`, which is right for a `docker run --rm`
-container — fresh for every play, and no home path inside the image for the
-default `~/.ansible/tmp` to expand to. The host's `/etc/passwd` and
-`/etc/group` are mounted read-only for the same reason OpenSSH needs them:
-`ssh` resolves its uid with `getpwuid(getuid())` before anything else — an
-explicit `-F` does not excuse it — and ignores `$HOME`, so without an entry
-for the invoking uid every ssh — the undelegated `host_state` tasks and the
-`synchronize` task's rsync alike — dies with `No user exists for uid <uid>`
-before it opens a socket. No ssh in the
-image reads a user config at all: the plays' connections and the rsync
-`--rsh` are pinned to `-F /dev/null` by `ssh_common_args` in `ansible.cfg`,
-so the passwd entry's home is never searched for a `.ssh` directory. `-it` is only
-what makes the become prompt readable — the make targets drop it when stdin is
-not a tty.
+The identity, staging and ssh-config requirements of the container are specified
+by `$(TOOLS_CLIENT_IDENT)`, `$(ANSIBLE)` and `ssh_common_args` in
+ansible/ansible.cfg; the README does not repeat them.
 
 ## The plays
 
 ### `deploy.yml`
 
-The whole deploy, three passes, one invocation
+What the deploy does — its passes, which tasks run where, and why it is almost
+entirely `ansible.builtin.command` — is specified in the play's header.
 
 ### `service.yml`
 
-Flip one service toggle, one play, two actions.
+Flip a single service toggle on the release.
 
-The two silent module traps — `reuse_values` is ignored unless
-`reset_values: false` is set with it, and `set_values[].value` is concatenated as
-`"--set " + value` so the booleans are quoted strings — are documented in the
-play's header. No idempotency gain: the module reports `changed: true` whether or
-not anything differs.
+The silent module traps are documented in the play's header. No idempotency
+gain: the module reports `changed: true` whether or not anything differs.
 
 ### `down.yml`
 
-One play, three rungs — uninstall (tolerating failure), strip the finalizers off
-whatever blocks it, uninstall again without hooks and fail hard, then purge the
-orphaned ESO objects. Why three rungs, and the two Jinja traps in them, are in
-the play's header.
+Uninstall (tolerating failure), strip the finalizers off whatever blocks it,
+uninstall again without hooks and fail hard, then purge the orphaned ESO
+objects. Why the rungs, and the Jinja traps in them, are in the play's header.
 
 One invariant is in neither: the orphan purge is gated on
 `shoggoth_down_rendered | length > 0` because a render with no ESO objects makes
@@ -193,8 +143,7 @@ The one play with a guard: it refuses the primary instance before anything is
 deleted. Namespace (`wait`, `wait_timeout: 120`), cluster-scoped RBAC
 (`delete_all` + `label_selectors`) and the host storage tree
 (`file: state=absent`) — the last is the step the play is for. No `helm
-uninstall`, deliberately; the header says why. The original's `-`-prefix
-tolerance is `ignore_errors: true`, which still prints the failure.
+uninstall`, deliberately; the header says why.
 
 ### `drop_image_tag.yml`
 
@@ -202,11 +151,6 @@ The registry answers on the host's own port (hostNetwork), so every task is
 delegated to localhost. `uri`'s `status_code` lists 404 beside 200/202/204,
 making "tag not present" an accepted outcome rather than a branch — both in the
 play's header.
-
-Two targets went instead of being ported: `crds_apply`, whose apply is now Pass 1
-of `deploy.yml` (and whose second spelling of the CRD set had already drifted from
-`group_vars/instances.yml`, now the only one), and `sync`, whose rsync had no
-reader on the host — the role that did real work is Pass 0 of `deploy.yml`.
 
 ### `clear_endpoints.yml`
 
@@ -219,7 +163,7 @@ there is no window in which the service has no endpoints. The kine mechanism, th
 all specified in the play's header.
 
 Every task runs on the host: the unit, the datastore and the sidecar files
-exist only there, and both `[instances]` entries point at one machine, so
+exist only there, and the `[instances]` entries point at one machine, so
 `--limit` only selects connection vars.
 
 The value is quoted on the command line — `-e 'shoggoth_k3s_stale_ips=<ip> …'` —
@@ -228,20 +172,11 @@ instead of one value containing a space.
 
 ## The host-OS contract
 
-The host OS is configured by the NixOS module — `shoggoth/shoggoth.nix` and
-`shoggoth/ports.nix` — which stays the source of truth. `host.yml` renders and
-deploys it: it substitutes the instance config's values into the two modules
-on the control node, copies the results into `/etc/nixos`, refuses to rebuild
-until `/etc/nixos/configuration.nix` imports them, rebuilds, and warms the
-registry image the module's own containerd mirror cannot pull through itself.
-The play configures nothing on its own.
+The host-OS contract is specified in `ansible/host.yml`'s header: the NixOS
+module stays the source of truth, and the play renders it with the instance's
+values, deploys it to `/etc/nixos` and rebuilds, configuring nothing on its own.
 
-The `imports` line in `/etc/nixos/configuration.nix` is the one manual step,
-and it is what makes the play safe to re-run: the first pass deploys the
-rendered files and the gate stops it before the rebuild, the second pass —
-after the line — completes.
-
-## The three decisions that make the later migration cheap
+## Decisions that keep a future host-OS migration cheap
 
 1. **Instance = inventory group, not an extra-var.** `inventory_hostname` is the
    instance and `--limit` selects on it; parameterising with `-e instance=…`

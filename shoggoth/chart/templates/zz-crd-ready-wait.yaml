@@ -130,13 +130,12 @@ metadata:
     # or Helm's own --timeout expiring while the Job is still running.
     "helm.sh/hook-output-log-policy": "hook-failed"
 spec:
-  # One retry, not three. Every attempt costs the full WAIT_TIMEOUT (120s),
-  # and Helm's watch on this Job has one deadline (--timeout, 10m by
-  # default): four attempts of 120s plus the backoff in between land on it,
-  # so a CRD that never becomes Established ends as Helm's generic "timed
-  # out waiting for the condition" instead of this hook's own diagnostic.
-  # Two attempts still absorb a slow API server and still fail — loudly,
-  # and in time — before Helm's deadline.
+  # Every attempt costs the full WAIT_TIMEOUT (120s), and Helm's watch on
+  # this Job has one deadline (--timeout, 10m by default): the retry budget
+  # plus the backoff in between must land on it, so a CRD that never becomes
+  # Established ends as Helm's generic "timed out waiting for the condition"
+  # instead of this hook's own diagnostic. A retry still absorbs a slow API
+  # server and still fails — loudly, and in time — before Helm's deadline.
   backoffLimit: 1
   ttlSecondsAfterFinished: 600
   template:
@@ -162,11 +161,8 @@ spec:
       {{- end }}
       containers:
         - name: wait
-          # Same tools image as every other kubectl-using container in this
-          # chart. It must NOT be registry.k8s.io/*: that registry is not in
-          # the k3s mirror list (shoggoth/shoggoth.nix) and the cluster is
-          # offline-first, so such a pod never pulls and the Job dies with
-          # BackoffLimitExceeded — which fails the whole release.
+          # It must be the same tools image as every other kubectl-using
+          # container in this chart.
           image: asherikov/shoggoth_tools:host
           imagePullPolicy: IfNotPresent
           env:
@@ -188,8 +184,7 @@ spec:
             # reaches bash as `$$` (the shell PID) followed by a literal
             # `{VAR}`, every expansion below resolved to garbage, and the
             # whole script fell through to the "no CRDs found -> exit 0"
-            # branch. This hook has therefore never actually waited for
-            # anything. Every other script in this chart uses single `$`.
+            # branch. Every other script in this chart uses single `$`.
             - |
               set -euo pipefail
               : "${KUBECTL_NAMESPACE:?}"
@@ -313,7 +308,7 @@ spec:
               # it, which under `set -e` aborted the script at this line.
               IFS=',' read -r -a CRD_GROUP_LIST <<< "${CRD_GROUPS}"
 
-              # Retries for the two calls that can fail fast and silently.
+              # Retries for the calls that can fail fast and silently.
               # A kubectl that cannot REACH the API server says nothing about
               # the CRDs, and this hook runs at the least idle moment of the
               # whole install: the install has just pushed ~11 MB of CRD
@@ -361,7 +356,7 @@ spec:
               # possible at all.
               if ! INVENTORY=$(kctl kubectl get crd -o jsonpath='{range .items[*]}{.spec.group}{"\t"}{.metadata.name}{"\n"}{end}'); then
                 echo "FAIL: could not read the CRD inventory from the API server" >&2
-                echo "      the CRDs live outside the chart — run 'make up' to apply them." >&2
+                echo "      the CRDs are applied outside the chart." >&2
                 exit 1
               fi
 
@@ -384,7 +379,7 @@ spec:
                 done <<< "${INVENTORY}"
                 if [ ${#GROUP_NAMES[@]} -eq 0 ]; then
                   echo "FAIL: no CRDs found in API group '${g}' (wanted groups: ${CRD_GROUPS})" >&2
-                  echo "      the CRDs live outside the chart — run 'make up' to apply them." >&2
+                  echo "      the CRDs are applied outside the chart." >&2
                   if [ -n "${INVENTORY}" ]; then
                     echo "      groups the API server does serve:" >&2
                     cut -f1 <<< "${INVENTORY}" | sort -u | sed 's/^/        /' >&2
@@ -455,7 +450,7 @@ spec:
                     echo "        ${s}" >&2
                   done
                   echo "FAIL: not every CRD became Established within ${WAIT_TIMEOUT}" >&2
-                  echo "      the CRDs live outside the chart — run 'make up' to apply them." >&2
+                  echo "      the CRDs are applied outside the chart." >&2
                   exit 1
                 fi
               fi

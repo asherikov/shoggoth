@@ -1,12 +1,12 @@
 ---
-# Tear down the shoggoth release. One play, three steps: uninstall, strip the
+# Tear down the shoggoth release: uninstall, strip the
 # ESO finalizers, then purge the orphans.
 #
 # ---------------------------------------------------------------------------
-# Why an uninstall needs three steps
+# Why an uninstall needs several steps
 # ---------------------------------------------------------------------------
 # `helm uninstall` deletes workloads and ConfigMaps and deliberately leaves
-# the data plane alone. Two things survive it, and each step below is about
+# the data plane alone. Some things survive it, and each step below is about
 # one of them:
 #
 #   1. CRs whose controller finalizers `--wait` is blocking on. Helm deletes a
@@ -14,7 +14,7 @@
 #      ExternalSecret CRs), so the controller gets its SIGTERM while the CRs
 #      it owns still wait for a finalizer only it can remove. The second step
 #      strips those finalizers and retries the uninstall without hooks.
-#   2. ESO objects the chart no longer renders — CRs no release owns, which no
+#   2. ESO objects the chart does not render — CRs no release owns, which no
 #      uninstall will ever remove and neither earlier step can find: the
 #      chart's pre-delete hook selects on the instance label and the second
 #      step on the `meta.helm.sh/release-*` annotations, while an orphan
@@ -89,7 +89,7 @@
     # -----------------------------------------------------------------------
     # Strip the finalizers, then retry
     # -----------------------------------------------------------------------
-    # Two branches, OR'd: already terminating, or installed by this release.
+    # Branches OR'd: already terminating, or installed by this release.
     - name: List the chart CRs in the namespace
       kubernetes.core.k8s_info:
         api_version: "{{ item.value.api_version }}"
@@ -104,8 +104,8 @@
       # CRD should have — and `ignore_errors` still prints it.
       #
       # `api_version` is spelled for every kind because the collection defaults
-      # it to `v1` (module_utils/args_common.py), right for none of these
-      # eight. `namespace` is omitted for the cluster-scoped kind.
+      # it to `v1` (module_utils/args_common.py), right for none of them.
+      # `namespace` is omitted for the cluster-scoped kind.
 
     - name: Find the chart CRs the uninstall is blocked on
       ansible.builtin.set_fact:
@@ -187,10 +187,10 @@
       # orphan purge below does not run. See the header for the one-line change.
 
     # -----------------------------------------------------------------------
-    # Delete what the chart no longer renders
+    # Delete what the chart does not render
     # -----------------------------------------------------------------------
-    # A `block`/`rescue` rather than `ignore_errors` on six tasks: the purge is
-    # best-effort as a whole and its WARN is the rescue's `debug`. The two
+    # A `block`/`rescue` rather than `ignore_errors` on the tasks: the purge is
+    # best-effort as a whole and its WARN is the rescue's `debug`. The
     # listings carry their own `ignore_errors` and do not reach the rescue.
     - name: Purge the orphaned ESO objects
       block:

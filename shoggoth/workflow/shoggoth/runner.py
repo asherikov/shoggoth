@@ -145,14 +145,20 @@ class Shoggoth:
             return result.returncode == 0
         return False
 
-    def _write_pr_diff(self, repo_dir, base_ref, head_ref, diff_path):
-        """Run git diff and write to diff_path. Returns True if non-empty.
-        Tries several candidate specs in order:
+    def _write_pr_diff(self, repo_dir, base_ref, head_ref, diff_path,
+                       pr_repo=None, pr_number=None):
+        """Write the PR's diff to ``diff_path``; return ``(size, source)``.
+
+        The git objects are the source of truth. ``source`` names the spec
+        that produced the diff (``git-diff:<spec>``), or ``gitea-api`` when
+        the clone was too shallow to hold the refs and the Gitea-rendered
+        ``.diff`` was used instead. An empty result still creates an empty
+        file at ``diff_path`` so the slash command has a target to inspect.
+
+        The candidate specs, in order:
             origin/{base}...{head}
             origin/{base}...HEAD
             HEAD~1...HEAD
-        Empty result still creates an empty file at diff_path so the slash
-        command has a target to inspect.
         """
         candidates = []
         if base_ref and head_ref:
@@ -164,19 +170,28 @@ class Shoggoth:
         for spec in candidates:
             result = g.diff(spec, "--binary", "--no-color", check=False)
             if result.returncode == 0 and result.stdout.strip():
-                with open(diff_path, "w") as f:
+                with open(diff_path, "w", encoding="utf-8") as f:
                     f.write(result.stdout)
                 log(f"_write_pr_diff: wrote {len(result.stdout)} bytes via {spec}")
-                return True
+                return len(result.stdout), f"git-diff:{spec}"
+        if pr_repo and pr_number:
+            gitea_diff = self.gitea.get_pr_diff_text(pr_repo, pr_number)
+            if gitea_diff:
+                with open(diff_path, "w", encoding="utf-8") as f:
+                    f.write(gitea_diff)
+                log(f"_write_pr_diff: wrote {len(gitea_diff)} bytes via the "
+                    f"Gitea-rendered .diff of {pr_repo}#{pr_number}")
+                return len(gitea_diff), "gitea-api"
         open(diff_path, "w").close()
         log("_write_pr_diff: diff is empty, wrote empty file")
-        return False
+        return 0, ""
 
     def _apply_pr_to_worktree(self, repo_dir, base_ref, head_ref,
                               review_repo_dir, pr_number):
         """Create a worktree at base_ref and apply the PR diff as uncommitted
         changes. Returns (worktree_path, diff_source) where diff_source is
-        one of "git-diff", "gitea-api", or "" (empty).
+        the ``git-diff:<spec>`` / ``gitea-api`` spelling ``_write_pr_diff``
+        reports, or "" (empty) when no diff was available.
 
         The worktree is at /tmp/shoggoth-review-<n>-<rand>; cleanup is the
         caller's responsibility (use _remove_review_worktree).
@@ -216,34 +231,21 @@ class Shoggoth:
                 f"{add_wt.stderr.strip()[:200]}")
             return None, ""
 
-        diff_text = None
-        diff_source = ""
-        for spec in ([f"origin/{base_ref}...{head_ref}",
-                      f"origin/{base_ref}...HEAD",
-                      "HEAD~1...HEAD"] if base_ref and head_ref else
-                     [f"origin/{base_ref}...HEAD", "HEAD~1...HEAD"]
-                     if base_ref else ["HEAD~1...HEAD"]):
-            res = source_git.diff(spec, "--binary", "--no-color",
-                                   check=False)
-            if res.returncode == 0 and res.stdout.strip():
-                diff_text = res.stdout
-                diff_source = f"git-diff:{spec}"
-                log(f"_apply_pr_to_worktree: got diff ({len(diff_text)} "
-                    f"bytes) via {spec} (from {worktree_source})")
-                break
-
-        if diff_text is None:
-            log("_apply_pr_to_worktree: trying Gitea .diff fallback")
-            gitea_diff = self.gitea.get_pr_diff_text(
-                self.working_repo, pr_number)
-            if gitea_diff:
-                diff_text = gitea_diff
-                diff_source = "gitea-api"
-
-        if not diff_text or not diff_text.strip():
+        diff_path = f"{wt_path}.diff"
+        diff_size, diff_source = self._write_pr_diff(
+            worktree_source, base_ref, head_ref, diff_path,
+            self.working_repo, pr_number)
+        if not diff_size:
             log("_apply_pr_to_worktree: no diff available")
             self._remove_review_worktree(wt_path)
+            if os.path.exists(diff_path):
+                os.remove(diff_path)
             return None, ""
+        with open(diff_path, encoding="utf-8") as f:
+            diff_text = f.read()
+        log(f"_apply_pr_to_worktree: got diff ({diff_size} bytes) "
+            f"via {diff_source} (from {worktree_source})")
+        os.remove(diff_path)
 
         # Only a PR against the workspace itself carries
         # workspace-relative paths (``<sub-repo>/...``) that need the
