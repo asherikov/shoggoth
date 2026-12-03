@@ -5,7 +5,8 @@ import socket
 import sys
 import time
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.parse import urlencode, urlsplit
+from urllib.request import Request, parse_http_list, parse_keqv_list, urlopen
 
 from ..state import params
 from ..util import die
@@ -33,6 +34,7 @@ INDEX_MEDIA_TYPES = frozenset({
 # reference and answers immediately.
 PULL_TIMEOUT = 600
 DELETE_TIMEOUT = 60
+CHECK_TIMEOUT = 60
 
 # Total time one manifest request -- the tag itself, or one index child
 # -- may take: the first PULL_TIMEOUT attempt plus the wait for zot's
@@ -44,6 +46,12 @@ POLL_INTERVAL = 15
 # 404 is the "tag not cached" case and is idempotent; any other
 # code is a failure.
 DELETE_ACCEPTED = {200, 202, 204, 404}
+DOCKER_HUB_HOST = "registry-1.docker.io"
+DOCKER_HUB_HOSTS = frozenset({
+    "docker.io",
+    "index.docker.io",
+    DOCKER_HUB_HOST,
+})
 
 
 def _env_seconds(name, default):
@@ -63,16 +71,12 @@ def _env_seconds(name, default):
 
 class ContainerPull:
     def __init__(self):
-        self.action = os.environ.get("SHOGGOTH_REGISTRY_ACTION", "")
         self.images = os.environ.get("SHOGGOTH_REGISTRY_IMAGES", "")
         self.registry_url = f"http://registry:{params.shoggoth_registry_port}"
         self.pull_wait = _env_seconds("SHOGGOTH_REGISTRY_PULL_WAIT", PULL_WAIT)
         self.failures = []
 
     def execute(self):
-        if self.action not in ("evict", "repull"):
-            die("container-pull: SHOGGOTH_REGISTRY_ACTION must be "
-                f"'evict' or 'repull', got {self.action!r}")
         refs = [ref.strip() for ref in self.images.split(",") if ref.strip()]
         if not refs:
             die("container-pull: SHOGGOTH_REGISTRY_IMAGES is empty; pass "
@@ -86,18 +90,113 @@ class ContainerPull:
                             for ref, reason in self.failures))
 
     def _refresh(self, ref):
-        path = self._manifest_path(ref)
-        if self.action == "evict":
-            status, _, _, _ = self._request("DELETE", path, DELETE_TIMEOUT)
-            if status in DELETE_ACCEPTED:
-                if status == 404:
-                    print(f"not cached {ref} (HTTP 404)")
-                else:
-                    print(f"evicted {ref} (HTTP {status})")
-            else:
-                self._fail(ref, f"DELETE returned HTTP {status}")
-        else:
+        name, reference, host, remote_name = self._parse_ref(ref)
+        path = f"/v2/{name}/manifests/{reference}"
+        status, local_digest, local_headers, error = self._head(
+            f"{self.registry_url}{path}", CHECK_TIMEOUT)
+        if status == 404:
+            if self._evict(ref):
+                self._repull(ref)
+            return
+        if status != 200:
+            self._fail(ref, error or f"local HEAD returned HTTP {status}")
+            return
+        if not local_digest:
+            self._fail(ref, "local HEAD returned no digest")
+            return
+
+        status, remote_digest, error = self._head_upstream(
+            host, remote_name, reference)
+        if status != 200:
+            self._fail(ref, error or f"upstream HEAD returned HTTP {status}")
+            return
+        if not remote_digest:
+            self._fail(ref, "upstream HEAD returned no digest")
+            return
+        if local_digest == remote_digest:
+            media_type = (local_headers.get("Content-Type", "")
+                          if local_headers else "")
+            if (media_type
+                    and media_type.split(";")[0].strip()
+                    not in INDEX_MEDIA_TYPES):
+                return
             self._repull(ref)
+            return
+
+        if self._evict(ref):
+            self._repull(ref)
+
+    def _head(self, url, timeout, headers=None):
+        request_headers = {"Accept": MANIFEST_ACCEPT}
+        if headers:
+            request_headers.update(headers)
+        request = Request(url, method="HEAD", headers=request_headers)
+        try:
+            with urlopen(request, timeout=timeout) as response:
+                return (response.status,
+                        response.headers.get("Docker-Content-Digest", ""),
+                        response.headers, None)
+        except HTTPError as error:
+            return error.code, "", error.headers, None
+        except (URLError, OSError) as error:
+            return 0, "", None, f"HEAD {url} failed: {error}"
+
+    def _head_upstream(self, host, name, reference):
+        url = f"https://{host}/v2/{name}/manifests/{reference}"
+        status, digest, headers, error = self._head(url, CHECK_TIMEOUT)
+        if status != 401:
+            return status, digest, error
+
+        challenge = headers.get("WWW-Authenticate", "") if headers else ""
+        try:
+            token = self._bearer_token(challenge)
+        except ValueError as token_error:
+            return status, "", str(token_error)
+        status, digest, _, error = self._head(
+            url, CHECK_TIMEOUT, {"Authorization": f"Bearer {token}"})
+        return status, digest, error
+
+    @staticmethod
+    def _bearer_token(challenge):
+        scheme, separator, parameters = challenge.partition(" ")
+        if not separator or scheme.lower() != "bearer":
+            raise ValueError("upstream requires unsupported authentication")
+        values = parse_keqv_list(parse_http_list(parameters))
+        realm = values.get("realm")
+        if not realm:
+            raise ValueError("upstream authentication challenge has no realm")
+        query = {
+            key: values[key]
+            for key in ("service", "scope")
+            if key in values
+        }
+        token_url = realm
+        if query:
+            token_url += ("&" if "?" in realm else "?") + urlencode(query)
+        try:
+            with urlopen(token_url, timeout=CHECK_TIMEOUT) as response:
+                payload = json.load(response)
+        except (HTTPError, URLError, OSError, ValueError) as error:
+            raise ValueError(
+                f"upstream token request failed: {error}") from error
+        if not isinstance(payload, dict):
+            raise ValueError("upstream token response is not an object")
+        token = payload.get("token") or payload.get("access_token")
+        if not token:
+            raise ValueError("upstream token response has no token")
+        return token
+
+    def _evict(self, ref):
+        path = self._manifest_path(ref)
+        status, _, _, _ = self._request("DELETE", path, DELETE_TIMEOUT)
+        if status in DELETE_ACCEPTED:
+            if status == 404:
+                print(f"not cached {ref} (HTTP 404)")
+            else:
+                print(f"evicted {ref} (HTTP {status})")
+            return True
+        self._fail(ref, f"DELETE returned HTTP {status}")
+        return False
 
     def _repull(self, ref):
         name, reference = self._split_ref(ref)
@@ -175,16 +274,50 @@ class ContainerPull:
         print(f"ERROR: {ref}: {reason}", file=sys.stderr)
 
     @staticmethod
-    def _split_ref(ref):
-        # The digest form is checked first: a digest's own colon must not
-        # be mistaken for the repo:tag separator.
+    def _parse_ref(ref):
+        if "://" in ref:
+            try:
+                parsed = urlsplit(ref)
+            except ValueError:
+                die(f"container-pull: invalid image URL {ref!r}")
+            if (parsed.scheme not in ("http", "https")
+                    or not parsed.netloc or not parsed.path
+                    or parsed.query or parsed.fragment
+                    or parsed.username is not None
+                    or parsed.password is not None):
+                die(f"container-pull: invalid image URL {ref!r}")
+            ref = f"{parsed.netloc}{parsed.path}"
+
         if "@" in ref:
-            name, _, digest = ref.partition("@")
-            return name, digest
-        name, sep, tag = ref.rpartition(":")
-        if not sep:
-            name, tag = ref, "latest"
-        return name, tag
+            name, _, reference = ref.partition("@")
+        else:
+            slash = ref.rfind("/")
+            colon = ref.rfind(":")
+            if colon > slash:
+                name, reference = ref[:colon], ref[colon + 1:]
+            else:
+                name, reference = ref, "latest"
+
+        name = name.strip("/")
+        if not name or not reference:
+            die(f"container-pull: invalid image ref {ref!r}")
+
+        first, _, rest = name.partition("/")
+        host = first.lower()
+        if host in DOCKER_HUB_HOSTS:
+            if not rest:
+                die(f"container-pull: image ref has no repository: {ref!r}")
+            return rest, reference, DOCKER_HUB_HOST, rest
+        if "." in first or ":" in first or host == "localhost":
+            if not rest:
+                die(f"container-pull: image ref has no repository: {ref!r}")
+            return f"{host}/{rest}", reference, host, rest
+        return name, reference, DOCKER_HUB_HOST, name
+
+    @staticmethod
+    def _split_ref(ref):
+        name, reference, _, _ = ContainerPull._parse_ref(ref)
+        return name, reference
 
     @staticmethod
     def _manifest_path(ref):

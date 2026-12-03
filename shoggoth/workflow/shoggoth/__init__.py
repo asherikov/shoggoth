@@ -8,6 +8,9 @@ lifecycle, ldap sync).
 Public surface (re-exported at the package root):
   * ``Gitea`` / ``Redmine`` / ``Github`` — HTTP clients.
   * ``Agent`` / ``Shoggoth`` — workflow engine.
+  * ``memory_update_prompt`` / ``memory_load_prompt`` /
+    ``memory_consolidate_prompt`` — Basic Memory prompt builders shared
+    by the agent-driven commands.
   * Every ``*Command`` / ``*Sync`` class — the dispatch targets.
   * ``params`` / ``secrets_store`` — module-level singletons.
   * ``WORKFLOW_COMMANDS`` / ``MAINTENANCE_COMMANDS`` — argparse choices.
@@ -74,6 +77,11 @@ from .github import Github
 from .gitea import Gitea
 from .http import HttpApiClient
 from .k8s import K8s, Ldap
+from .memory import (
+    memory_consolidate_prompt,
+    memory_load_prompt,
+    memory_update_prompt,
+)
 from .otlp import OtlpLogger
 from .redmine import Redmine
 from .runner import Shoggoth

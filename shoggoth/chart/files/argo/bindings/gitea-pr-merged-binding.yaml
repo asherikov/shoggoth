@@ -1,0 +1,99 @@
+---
+# gitea-pr-merged — webhook entry from Gitea's pull_request event.
+#
+# Webhook endpoint (set up by shoggoth.py argo-webhooks):
+#   POST http://api.{domain}/argo/api/v1/events/shoggoth/gitea-pr-merged
+#
+# Argo syntax notes:
+#   - spec.event.selector is an expr-lang boolean expression evaluated
+#     against {namespace, discriminator, payload, metadata} in
+#     server/event/dispatch/operation.go. A bare discriminator name
+#     ("gitea-pr-merged") parses as the arithmetic expression
+#     "gitea - pr - merged" and fails with "unknown name gitea", so the
+#     selector must use `discriminator == "<name>"` to match.
+#   - parameters[].valueFrom.event carries an expr-lang expression. Bare
+#     strings inside the expression must be quoted (`"pr-merged"`), and
+#     the entire expression is the value of that field — no Go-template
+#     `{{...}}` wrapping.
+#
+# Selector filtering (the drop-list):
+#   The hook subscribes to the pull_request event class, which Gitea
+#   fires on every PR state transition (opened, closed, reopened,
+#   edited, synchronized, labeled, assigned, review_requested,
+#   milestoned, ...). Only the merge transition is actionable: the
+#   dispatcher resolves the Redmine task behind the PR's branch
+#   read-only, and the worker step closes that task, confirms on the
+#   PR, and consolidates the task's basic-memory notes into the
+#   project note. Every other transition is dropped before any pod
+#   is created, so the per-event cost collapses to one expr-lang
+#   evaluation.
+#
+#   Dropped at the selector:
+#     payload.action != "closed"
+#         Every non-close transition (opened, reopened, edited,
+#         synchronized, ...). None of them changes the merge state.
+#     payload.pull_request.merged != true
+#         A close WITHOUT a merge — the PR was closed unmerged.
+#         Gitea reports the merge outcome as a boolean on the
+#         pull_request object; a closed-unmerged PR leaves the task
+#         in its current status (reopening the PR later fires
+#         action == "reopened", dropped by the action clause).
+#
+#   Kept actions:
+#     payload.action == "closed" && payload.pull_request.merged == true
+#         The PR was merged. The dispatcher's ``_handle_pr_merged``
+#         re-validates both fields (defence in depth) and resolves
+#         the task behind the branch — the dispatch step never
+#         alters a task or a pull request — then emits
+#         ``should_run_worker=true`` so the worker's
+#         ``PrMergedCommand`` closes the task, confirms on the PR,
+#         and consolidates the task's basic-memory notes into the
+#         project note.
+#
+#   Notes:
+#     - The `action` / `pull_request.merged` access assumes the
+#       standard Gitea pull_request webhook body shape — see
+#       https://gitea.com/api/swagger for the field set. Gitea always
+#       populates `pull_request` on this event class, so a payload
+#       that ever lacked it would fail the selector (the field
+#       access errors and the event is dropped) rather than spawn a
+#       workflow on an unvalidated body.
+#     - The selector runs inside argo-server BEFORE the workflow is
+#       created, so the cost of a dropped event is one expr-lang
+#       evaluation — no pod, no K8s API call, no ConfigMap lookup.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowEventBinding
+metadata:
+  name: gitea-pr-merged
+  namespace: shoggoth
+  labels:
+    app.kubernetes.io/part-of: shoggoth-argo
+spec:
+  event:
+    # Selector is a CHEAP PRE-FILTER: keep only the merged close.
+    # Body-shape routing for slash commands lives in the
+    # dispatcher (``DispatchCommand._handle_pr_update`` reads
+    # ``payload.comment.body``) and never reaches this binding —
+    # the pull_request class carries no comment body.
+    selector: |
+      discriminator == "gitea-pr-merged" &&
+      payload.action == "closed" &&
+      payload.pull_request.merged == true
+  submit:
+    workflowTemplateRef:
+      name: command-handler
+    arguments:
+      parameters:
+      # The dispatcher's ``_handle_pr_merged`` resolves the Redmine
+      # task from the PR's branch (``Redmine.find_task_for_branch``),
+      # so no task ID is passed here — the parameter stays empty,
+      # the same as for ``pr-update``.
+      - name: command
+        valueFrom:
+          event: '"pr-merged"'
+      - name: task_id
+        valueFrom:
+          event: '""'
+      - name: payload
+        valueFrom:
+          event: 'payload'

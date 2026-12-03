@@ -27,7 +27,7 @@ secrets_store = SecretStore()
 # ``dispatch`` and ``sandbox`` are in neither set: both are reached
 # through their own entrypoints, so neither is a dispatch target of
 # this table.
-WORKFLOW_COMMANDS = {"task", "ci-failure", "pr-update"}
+WORKFLOW_COMMANDS = {"task", "ci-failure", "pr-update", "pr-merged"}
 MAINTENANCE_COMMANDS = {
     "argo-webhooks", "redmine-webhooks", "redmine-argo-webhooks",
     "github-mirror-sync", "slave-access", "slave-token", "runner-token",

@@ -84,14 +84,21 @@ class DispatchCommand(CommandBase):
     the DAG's `worker` step:
 
       * ``command`` -- the original command string (`pr-update`,
-        `task`, `ci-failure`). Echoed back to the worker so the
-        worker's argv carries the command name.
+        `task`, `ci-failure`, `pr-merged`). Echoed back to the worker
+        so the worker's argv carries the command name.
       * ``should_run_worker`` -- the string `"true"` or `"false"`.
         The worker step is gated on this via the DAG `when:`
-        condition. `sandbox` sets it to `"false"` because the
-        sandbox lifecycle is fully owned by the dispatcher (the
-        dispatcher kubectl-applies a sandbox pod, posts its URL,
-        waits for terminal, cleans up).
+        condition. The dispatcher-owned handlers (`sandbox`, `help`)
+        set it to `"false"` because their whole lifecycle runs in
+        the dispatch step: the dispatcher kubectl-applies a sandbox
+        pod, posts its URL, waits for terminal, cleans up
+        (`sandbox`); posts the slash-command catalog (`help`).
+        `pr-merged` sets it to `"true"` once the merge is validated
+        and a task is resolved: the dispatch step never alters a
+        task or a pull request, so the worker's ``PrMergedCommand``
+        owns the Redmine transition, the confirmation comment, and
+        the basic-memory consolidation. The not-actionable paths
+        still emit `"false"`.
 
     Failure mode (exit 1, NOT exit 0): the ``sandbox`` handler
     ``die()``s on any kubectl / payload / post_pr_comment
@@ -101,8 +108,8 @@ class DispatchCommand(CommandBase):
     reported (``dispatcher logs an error ... but succeeds``),
     so every sandbox bringup error path terminates with a
     load-bearing ``die()``. The other handlers (``task`` /
-    ``ci-failure`` / ``pr-update``) exit 0 on the legitimate
-    "not actionable" path; only true errors (``missing task
+    ``ci-failure`` / ``pr-update`` / ``pr-merged``) exit 0 on the
+    legitimate "not actionable" path; only true errors (``missing task
     ID``, ``unknown command``) ``die()``.
 
     Output emission: the dispatcher writes each output value to a
@@ -129,7 +136,7 @@ class DispatchCommand(CommandBase):
         self.gitea = gitea
         self.redmine = redmine
         # The original command (pr-update, task, ci-failure,
-        # sandbox) arrives as dispatch.py's first positional
+        # sandbox, pr-merged) arrives as dispatch.py's first positional
         # argument. An empty value is an input error rather than
         # a no-op: the template always supplies it, so an empty
         # one means the binding misconfigured the ``command``
@@ -150,7 +157,11 @@ class DispatchCommand(CommandBase):
         # ``pull_request.head.ref`` to populate the per-sandbox
         # pod manifest and Service URL; ``help`` reads the
         # same to determine the PR to post the catalog comment
-        # to. ``sandbox`` belongs in the load list: its handler
+        # to; ``pr-merged`` reads ``action`` /
+        # ``pull_request.merged`` / ``pull_request.head.ref`` /
+        # ``pull_request.html_url`` to validate the merge and
+        # resolve the task behind the branch. ``sandbox`` belongs in
+        # the load list: its handler
         # dereferences ``repository.full_name`` /
         # ``pull_request.number`` / ``pull_request.head.ref``
         # through ``Gitea.get_repo_full_name``, which raises
@@ -161,7 +172,8 @@ class DispatchCommand(CommandBase):
         # fields -- loading an empty / Redmine-only payload is
         # a no-op cost).
         if self.original_command in ("ci-failure", "pr-update",
-                                      "sandbox", "help"):
+                                      "sandbox", "help",
+                                      "pr-merged"):
             self.gitea.load_payload()
 
     def execute(self):
@@ -173,8 +185,10 @@ class DispatchCommand(CommandBase):
         # command body-shape routing for ``/sandbox`` and ``/help``
         # happens inside ``_handle_pr_update`` so the body is
         # inspected only once and not in the binding's expr-lang
-        # selector. ``task`` and ``ci-failure`` arrive as distinct
-        # ``original_command`` values from their own bindings.
+        # selector. ``task``, ``ci-failure`` and ``pr-merged``
+        # arrive as distinct ``original_command`` values from their
+        # own bindings (redmine-task-processor, gitea-ci-failure
+        # and gitea-pr-merged respectively).
         if self.original_command == "task":
             self._handle_task()
             return
@@ -183,6 +197,9 @@ class DispatchCommand(CommandBase):
             return
         if self.original_command == "pr-update":
             self._handle_pr_update()
+            return
+        if self.original_command == "pr-merged":
+            self._handle_pr_merged()
             return
         die(f"dispatch: unknown command {self.original_command!r} "
             f"(add a branch in DispatchCommand.execute)")
@@ -284,6 +301,65 @@ class DispatchCommand(CommandBase):
             self._handle_help()
             return
         log("dispatch: pr-update: pass-through")
+        self._emit_output("should_run_worker", "true")
+
+    def _handle_pr_merged(self):
+        """Validate a merged PR and hand it to the worker.
+
+        Triggered by the ``gitea-pr-merged`` binding: Gitea's
+        ``pull_request`` event with ``action == "closed"`` and
+        ``pull_request.merged == true``. The binding's selector is
+        the cheap pre-filter (every other ``pull_request``
+        transition is dropped before any pod is created); this
+        handler re-validates both fields as defence in depth, then
+        resolves the task the PR's branch names -- the same
+        branch-to-task match the pr-update worker performs through
+        ``Redmine.find_task_for_branch``.
+
+        Read-only handler: the dispatch step never alters a task or
+        a pull request. Everything that writes -- the Redmine
+        transition to ``Closed``, the confirmation comment, and the
+        basic-memory consolidation -- runs in the worker's
+        ``PrMergedCommand``. This handler only decides
+        actionability and emits ``should_run_worker=true`` so the
+        worker runs; the worker repeats both checks as defence in
+        depth.
+
+        Exit paths:
+          * not a merged close (defence-in-depth re-check failed) --
+            log + exit 0, not actionable.
+          * branch names no task (no project match, no subject
+            match, unreachable issue list) -- log + exit 0, not
+            actionable. A PR that is not a task branch is a normal
+            occurrence (manual PRs, forks, mirror syncs), so it is
+            not an error.
+          * task resolved -- the worker owns the transition and the
+            consolidation; a failure there ``die()``s so the
+            workflow is marked Failed rather than reporting a
+            misleading success.
+        """
+        action = self.gitea.get_pr_action()
+        merged = (self.gitea._payload.get("pull_request") or {}).get("merged")
+        repo_full_name = self.gitea.get_repo_full_name()
+        pr_number = self.gitea.get_pr_number()
+        pr_branch = self.gitea.get_pr_branch()
+        log(f"dispatch: pr-merged: action={action} merged={merged} "
+            f"repo={repo_full_name} pr={pr_number} branch={pr_branch}")
+        if action != "closed" or not merged:
+            log("dispatch: pr-merged: payload is not a merged close; "
+                "exiting 0 (not actionable)")
+            self._emit_output("should_run_worker", "false")
+            sys.exit(0)
+        task = self.redmine.find_task_for_branch(pr_branch, repo_full_name)
+        if task is None:
+            log(f"dispatch: pr-merged: no redmine task matches branch "
+                f"{pr_branch!r}; exiting 0 (not actionable)")
+            self._emit_output("should_run_worker", "false")
+            sys.exit(0)
+        task_id = task.get("id")
+        log(f"dispatch: pr-merged: task_id={task_id} "
+            f"status={(task.get('status') or {}).get('name')!r}; "
+            f"handing to worker (read-only dispatch)")
         self._emit_output("should_run_worker", "true")
 
     def _detect_slash_command_from_body(self):

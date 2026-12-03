@@ -1,7 +1,7 @@
 ---
 # command-handler — invoked by every webhook flow (gitea-pr-update,
-# redmine-task-processor; gitea-ci-failure intentionally unregistered)
-# via WorkflowEventBinding.
+# gitea-pr-merged, redmine-task-processor; gitea-ci-failure
+# intentionally unregistered) via WorkflowEventBinding.
 #
 # Single-flight, one shoggoth.py invocation per webhook. The workflow is a
 # two-step DAG:
@@ -19,11 +19,17 @@
 #      ``_handle_pr_update`` routes them to ``_handle_sandbox`` /
 #      ``_handle_help`` directly, which execute the work and
 #      emit ``should_run_worker=false`` so the worker pod is
-#      skipped) and emits argo outputs:
+#      skipped; ``pr-merged`` arrives from the gitea-pr-merged
+#      binding and ``_handle_pr_merged`` validates it read-only —
+#      the dispatch step never alters a task or a pull request — and
+#      emits ``should_run_worker=true`` so the worker's
+#      ``PrMergedCommand`` owns the Redmine transition, the
+#      confirmation comment, and the basic-memory consolidation)
+#      and emits argo outputs:
 #
 #        * ``command`` — the original command string (``pr-update``,
-#          ``task``). Echoed back so the worker's argv still
-#          carries the command name unchanged.
+#          ``task``, ``pr-merged``). Echoed back so the worker's
+#          argv still carries the command name unchanged.
 #        * ``should_run_worker`` — ``"true"`` / ``"false"``. The
 #          DAG ``when:`` clause on the worker step gates on this.
 #
@@ -43,14 +49,16 @@
 #
 # Args (from the binding):
 #   script:   script to invoke (always shoggoth.py)
-#   command:  the original subcommand (``pr-update`` / ``task``).
-#             ``sandbox`` and ``help`` have no binding-level command
-#             of their own: the single gitea-pr-update binding always
-#             passes ``"pr-update"`` and the dispatcher's
-#             ``_handle_pr_update`` body-shape router detects the
-#             ``/sandbox`` and ``/help`` comments and dispatches them
-#             to the dedicated handlers. The
-#             dispatch template passes this into both pods:
+#   command:  the original subcommand (``pr-update`` / ``task`` /
+#             ``pr-merged``). ``sandbox`` and ``help`` have no
+#             binding-level command of their own: the single
+#             gitea-pr-update binding always passes ``"pr-update"``
+#             and the dispatcher's ``_handle_pr_update``
+#             body-shape router detects the ``/sandbox`` and
+#             ``/help`` comments and dispatches them to the
+#             dedicated handlers. ``pr-merged`` has a binding-level
+#             command of its own (the gitea-pr-merged binding).
+#             The dispatch template passes this into both pods:
 #             dispatch sets ``SHOGGOTH_ORIGINAL_COMMAND`` (the
 #             dispatcher takes it as argv[1]), worker sets
 #             ``SHOGGOTH_COMMAND`` (its ``args.command`` is the
@@ -386,7 +394,8 @@ spec:
     # outputs.parameters. ``task_id`` and ``payload`` are passed
     # through unchanged from the workflow arguments — they were
     # already validated by the dispatcher for ``task`` and
-    # ``ci-failure``, and for ``pr-update`` they pass through.
+    # ``ci-failure``, and for ``pr-update`` / ``pr-merged`` they
+    # pass through.
     inputs:
       parameters:
       - name: command
@@ -411,8 +420,9 @@ spec:
         - name: command-handler-worker-mutex
     # git-cred sidecar, injected per-template rather than through
     # workflowDefaults: this template's container runs git —
-    # task / ci-failure / pr-update clone over
-    # SSH and push over HTTP+SSH against gitea, and
+    # task / ci-failure / pr-update / pr-merged clone over
+    # SSH and (except pr-merged, which only reads the clone for
+    # context) push over HTTP+SSH against gitea, and
     # GitCredentials().wait_until_ready gates the command on the
     # sidecar's ready flag. A template-level podSpecPatch composes
     # with the workflow-level DNS-only patch: the controller applies

@@ -90,15 +90,55 @@ data:
       "extensions": {
         "sync": {
           "registries": [
-            { "urls": ["https://registry-1.docker.io"], "onDemand": true },
-            { "urls": ["https://ghcr.io"], "onDemand": true },
-            { "urls": ["https://gcr.io"], "onDemand": true },
-            { "urls": ["https://quay.io"], "onDemand": true },
-            { "urls": ["https://mcr.microsoft.com"], "onDemand": true },
-            { "urls": ["https://codeberg.org"], "onDemand": true },
-            { "urls": ["https://docker.gitea.com"], "onDemand": true },
-            { "urls": ["https://docker.angie.software"], "onDemand": true },
-            { "urls": ["https://public.ecr.aws"], "onDemand": true }
+            {
+              "urls": ["https://ghcr.io"],
+              "onDemand": true,
+              "manifestCheckInterval": "2562047h",
+              "content": [{ "prefix": "**", "destination": "ghcr.io" }]
+            },
+            {
+              "urls": ["https://gcr.io"],
+              "onDemand": true,
+              "manifestCheckInterval": "2562047h",
+              "content": [{ "prefix": "**", "destination": "gcr.io" }]
+            },
+            {
+              "urls": ["https://quay.io"],
+              "onDemand": true,
+              "manifestCheckInterval": "2562047h",
+              "content": [{ "prefix": "**", "destination": "quay.io" }]
+            },
+            {
+              "urls": ["https://mcr.microsoft.com"],
+              "onDemand": true,
+              "manifestCheckInterval": "2562047h",
+              "content": [{ "prefix": "**", "destination": "mcr.microsoft.com" }]
+            },
+            {
+              "urls": ["https://codeberg.org"],
+              "onDemand": true,
+              "manifestCheckInterval": "2562047h",
+              "content": [{ "prefix": "**", "destination": "codeberg.org" }]
+            },
+            {
+              "urls": ["https://docker.gitea.com"],
+              "onDemand": true,
+              "manifestCheckInterval": "2562047h",
+              "content": [{ "prefix": "**", "destination": "docker.gitea.com" }]
+            },
+            {
+              "urls": ["https://docker.angie.software"],
+              "onDemand": true,
+              "manifestCheckInterval": "2562047h",
+              "content": [{ "prefix": "**", "destination": "docker.angie.software" }]
+            },
+            {
+              "urls": ["https://public.ecr.aws"],
+              "onDemand": true,
+              "manifestCheckInterval": "2562047h",
+              "content": [{ "prefix": "**", "destination": "public.ecr.aws" }]
+            },
+            { "urls": ["https://registry-1.docker.io"], "onDemand": true, "manifestCheckInterval": "2562047h" }
           ]
         },
         "ui": {

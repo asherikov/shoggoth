@@ -5,9 +5,18 @@ import sys
 from urllib.parse import urlparse
 
 from ..git import Git, WsHandler
+from ..memory import memory_update_prompt
 from ..util import die, log, normalize_for_branch
 from .base import CommandBase
 from ..state import params
+
+# Redmine tracker (its issue-type field) whose issues are answered
+# instead of implemented: the agent responds to the question in the
+# issue and the response is posted back as a Redmine note. Every
+# other tracker keeps the implementation flow — the agent changes
+# the working tree, the changes are pushed, and a pull request is
+# opened.
+SUPPORT_TRACKER = "Support"
 
 class TaskCommand(CommandBase):
     def __init__(self, task_id, shoggoth, gitea, redmine, agent):
@@ -141,6 +150,34 @@ class TaskCommand(CommandBase):
 
         task = self.redmine.get_issue(self.task_id)
 
+        log(f"task: switching #{self.task_id} status to 'Feedback'")
+        self.redmine.update_issue(
+            self.task_id,
+            "--status", "Feedback",
+            "--note",
+            "Task execution triggered; status changed from 'In Progress' to 'Feedback'.",
+        )
+
+        if self._tracker_name(task) == SUPPORT_TRACKER:
+            self._answer(task)
+            return
+
+        self._implement(task)
+
+    @staticmethod
+    def _tracker_name(task):
+        """The issue's tracker (Redmine's issue-type field) name."""
+        return (task.get("tracker") or {}).get("name", "")
+
+    @staticmethod
+    def _task_data(task):
+        return {
+            "subject": task.get("subject", ""),
+            "description": task.get("description", ""),
+            "custom_fields": task.get("custom_fields", []),
+        }
+
+    def _implement(self, task):
         task_subject = self.shoggoth.task_subject
         normalized_subject = normalize_for_branch(task_subject)
         if not normalized_subject:
@@ -151,21 +188,9 @@ class TaskCommand(CommandBase):
               f"project={self.shoggoth.project} subject={task_subject} ===",
               flush=True)
 
-        log(f"task: switching #{self.task_id} status to 'Feedback'")
-        self.redmine.update_issue(
-            self.task_id,
-            "--status", "Feedback",
-            "--note",
-            "Task execution triggered; status changed from 'In Progress' to 'Feedback'.",
-        )
-
         self.agent.start_session("task")
 
-        task_data = {
-            "subject": task.get("subject", ""),
-            "description": task.get("description", ""),
-            "custom_fields": task.get("custom_fields", []),
-        }
+        task_data = self._task_data(task)
 
         prompt = (
             f"Execute the following task: {task_subject}\n\n"
@@ -173,8 +198,7 @@ class TaskCommand(CommandBase):
             f"Use the codebase-memory skill to explore the codebase and "
             f"understand the relevant code before making changes.\n\n"
             f"Leave all changes uncommitted in the working tree.\n\n"
-            f"Update basic memory with any new information learned about "
-            f"the project {self.shoggoth.project} and task \"{task_subject}\"."
+            f"{memory_update_prompt(self.shoggoth.project, task_subject)}"
         )
 
         rc = self.agent.prompt_with_retry(prompt)
@@ -201,3 +225,61 @@ class TaskCommand(CommandBase):
                                    "--note", "Reverted to Feedback: agent produced no source code changes"]
 
         self.redmine.update_issue(self.task_id, *redmine_update_args)
+
+    def _answer(self, task):
+        """Support flow: answer the issue's question, create no PR.
+
+        The worker prepares the source tree exactly as for
+        implementation tasks (``Shoggoth.checkout`` runs before the
+        command dispatches) and the agent explores it the same way;
+        only the outcome differs — the agent's final response is
+        posted back to the issue as a note instead of being pushed
+        as a branch and opened as a pull request.
+
+        Exit paths:
+          * answer produced -- the note carries the response and the
+            status moves to ``Resolved``.
+          * empty response -- the status reverts to ``Feedback``
+            with a note, the same fallback the implementation flow
+            uses when the agent leaves the tree untouched.
+        """
+        task_subject = self.shoggoth.task_subject
+        print(f"=== SUPPORT QUESTION: task #{self.task_id} "
+              f"project={self.shoggoth.project} subject={task_subject} ===",
+              flush=True)
+
+        self.agent.start_session("support")
+
+        task_data = self._task_data(task)
+
+        prompt = (
+            f"Answer the following question: {task_subject}\n\n"
+            f"{json.dumps(task_data, indent=2)}\n\n"
+            f"Use the codebase-memory skill to explore the codebase and "
+            f"answer the question from the source code.\n\n"
+            f"Do not modify the working tree: this is a support "
+            f"question, not an implementation task, and no pull "
+            f"request is created from this run. Your final response "
+            f"is posted back to the issue as the answer.\n\n"
+            f"{memory_update_prompt(self.shoggoth.project, task_subject, kind='question')}"
+        )
+
+        rc = self.agent.prompt_with_retry(prompt)
+        if rc != 0:
+            die(f"qwen agent exited with code {rc}")
+
+        self.agent.stop_session()
+
+        answer = self.agent.otlp.get_review_text().strip()
+        if answer:
+            log("task: support: posting answer")
+            self.redmine.update_issue(
+                self.task_id,
+                "--status", "Resolved",
+                "--note", answer)
+            return
+        log("task: support: agent produced no answer")
+        self.redmine.update_issue(
+            self.task_id,
+            "--status", "Feedback",
+            "--note", "Reverted to Feedback: agent produced no answer")

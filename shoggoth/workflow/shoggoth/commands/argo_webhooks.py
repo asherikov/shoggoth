@@ -61,15 +61,27 @@ class SetupArgoWebhooks(GiteaCommand):
             # Webhook URL points at api.<DOMAIN>/argo/, not argo.<DOMAIN>:
             # see SetupArgoWebhooks for the gateway and token contract.
             #
-            # Single Gitea webhook (gitea-pr-update) for ALL Gitea
-            # events. Slash-command body-shape routing (``/sandbox``,
-            # ``/help``) is the dispatcher's responsibility
+            # Gitea webhook (gitea-pr-update) for the PR review /
+            # review_request / comment event classes. Slash-command
+            # body-shape routing (``/sandbox``, ``/help``) is the
+            # dispatcher's responsibility
             # (``DispatchCommand._handle_pr_update`` reads
             # ``payload.comment.body`` and dispatches accordingly) —
             # the selector here is a cheap pre-filter (drop dismissed,
             # deleted, slave-authored), not a router.
             (f"http://api.{self.gitea.domain}/argo/api/v1/events/{self.namespace}/gitea-pr-update",
              ["pull_request_review", "pull_request_review_request", "pull_request_comment"]),
+            # Gitea webhook (gitea-pr-merged) for the pull_request
+            # state-transition class. The binding's selector keeps
+            # only the merged close (``action == "closed"`` &&
+            # ``pull_request.merged``), so opened / reopened /
+            # edited / synchronized / closed-unmerged deliveries are
+            # dropped inside argo-server before any pod is created.
+            # The dispatcher's ``_handle_pr_merged`` resolves the
+            # Redmine task behind the PR branch and sets it to
+            # Resolved.
+            (f"http://api.{self.gitea.domain}/argo/api/v1/events/{self.namespace}/gitea-pr-merged",
+             ["pull_request"]),
         ]
 
         for project in projects:

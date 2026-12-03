@@ -12,6 +12,7 @@ from .commands.ci_failure import CiFailureCommand
 from .commands.container_pull import ContainerPull
 from .commands.gitea_ldap_sync import GiteaLdapSync
 from .commands.mirror_sync import GithubMirrorSync
+from .commands.pr_merged import PrMergedCommand
 from .commands.pr_update import PrUpdateCommand
 from .commands.push_secret_check import PushSecretCheck
 from .commands.redmine_ldap_sync import RedmineLdapSync
@@ -66,8 +67,8 @@ def _positionals(args):
 def _run(args):
     """Dispatch ``args.command`` to its handler.
 
-    Workflow commands (``task`` / ``ci-failure`` / ``pr-update``)
-    share a common init path: gate on credential readiness, load the
+    Workflow commands (``task`` / ``ci-failure`` / ``pr-update`` /
+    ``pr-merged``) share a common init path: gate on credential readiness, load the
     Gitea webhook payload (except ``task``, which reads the Redmine
     task ID from the CLI instead), check out the repo, instantiate an
     ``Agent``, and dispatch to one of the ``*Command`` classes.
@@ -125,6 +126,8 @@ def _run(args):
             cmd = CiFailureCommand(shoggoth, gitea, redmine, agent)
         elif args.command == "pr-update":
             cmd = PrUpdateCommand(shoggoth, gitea, redmine, agent)
+        elif args.command == "pr-merged":
+            cmd = PrMergedCommand(shoggoth, gitea, redmine, agent)
         else:
             # Defensive: the membership check above already
             # filtered out anything outside WORKFLOW_COMMANDS. A
@@ -133,7 +136,7 @@ def _run(args):
             # message.
             die(f"shoggoth.py: worker step reached with command "
                 f"{args.command!r}; the worker step only handles "
-                f"'task', 'ci-failure', 'pr-update' (see "
+                f"'task', 'ci-failure', 'pr-update', 'pr-merged' (see "
                 f"WORKFLOW_COMMANDS in state.py)")
 
         cmd.execute()
@@ -191,10 +194,8 @@ def _run(args):
         # leaving a stale kv value.
         PushSecretCheck().execute()
     elif args.command == "container-pull":
-        # Evict (DELETE the tag from the local zot) or repull (GET
-        # the manifest, which drives zot's on-demand sync to
-        # re-fetch the image from upstream), per
-        # SHOGGOTH_REGISTRY_ACTION.
+        # Compare local and upstream digests, then DELETE and GET only
+        # images whose manifests differ.
         ContainerPull().execute()
     elif args.command == "slave-test":
         cmd = SlaveTest()
@@ -236,7 +237,7 @@ def main():
     parser = argparse.ArgumentParser(
         prog="shoggoth.py",
         description="Shoggoth workflow + maintenance: dispatch webhook-driven "
-                    "workflows (task/ci-failure/pr-update) and cron-style "
+                    "workflows (task/ci-failure/pr-update/pr-merged) and cron-style "
                     "maintenance (webhooks, mirror sync, slave user, tokens, "
                     "ssh key, slave-test, ldap-sync) from one binary.",
     )

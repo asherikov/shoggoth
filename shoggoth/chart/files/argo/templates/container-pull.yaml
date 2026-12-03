@@ -1,33 +1,39 @@
 ---
-# container-pull — evict image(s) from the local zot pull-through cache
-# and re-pull them from upstream. Triggered manually: `argo submit
+# container-pull — refresh changed image(s) in the local zot
+# pull-through cache from upstream. Triggered manually: `argo submit
 # --from workflowtemplate/container-pull` from a developer shell, or the
 # Submit action on the template in the Argo UI (http://argo.<domain>/).
 #
-# Mechanism (both halves are plain Docker Registry HTTP API V2 calls
-# against the in-cluster `registry` Service on its fixed port 80; zot
-# runs with anonymous access, so no credentials are needed):
-#   evict  — DELETE /v2/<repo>/manifests/<tag> drops the cached tag. 404
-#            (tag not cached) counts as success.
-#   repull — GET the same path. zot's on-demand sync extension sees the
-#            manifest miss, fetches the image from the upstream
-#            registries (probed in the order configured in the registry
-#            ConfigMap: docker.io first) and re-caches it. The sync runs
-#            on a context detached from the request (3h budget), so it
-#            commits even after the client gives up: a client timeout is
-#            not a sync failure, and the script waits it out instead of
-#            failing the step. A single-arch image manifest is answered
-#            only once the whole image has been copied; an index/list
-#            (multi-arch) is answered as soon as its root manifest is
-#            cached, with the per-arch children left uncached — so the
-#            script then GETs every child manifest by digest, each
-#            driving a full per-arch sync. A 200 for the root alone
-#            proves only that the manifest list is cached, not that the
-#            image was pulled.
+# Mechanism (Docker Registry HTTP API V2 calls against the in-cluster
+# `registry` Service on its fixed port 80 and the selected upstream):
+#   refresh — for each image in order, HEAD the local and upstream
+#             manifests and compare Docker-Content-Digest. Equal
+#             single-arch digests skip the image; equal index digests
+#             keep the root but GET its children to repair partial
+#             caches. A different digest or local miss triggers DELETE
+#             /v2/<repo>/manifests/<tag>, then GET the same path before
+#             moving to the next image. 404 counts as success; a failed
+#             DELETE skips that image's GET. Upstream HEAD uses anonymous
+#             Bearer authentication when challenged.
+#   GET — zot's on-demand sync extension sees the manifest miss, fetches
+#         the image from the upstream registries in configured order
+#         (host-qualified registries first, docker.io last) and re-caches
+#         it. The sync runs on a context detached from the
+#         request (3h budget), so it commits even after the client gives
+#         up: a client timeout is not a sync failure, and the script
+#         waits it out instead of failing the step. A single-arch image
+#         manifest is answered only once the whole image has been copied;
+#         an index/list (multi-arch) is answered as soon as its root
+#         manifest is cached, with the per-arch children left uncached —
+#         so the script then GETs every child manifest by digest, each
+#         driving a full per-arch sync. A 200 for the root alone proves
+#         only that the manifest list is cached, not that the image was
+#         pulled.
 # This is the tool for refreshing floating tags — e.g. after rebuilding
-# asherikov/shoggoth_tools:host and pushing the same tag upstream. The
-# deleted tag's unreferenced blobs are reclaimed by zot's GC
-# (deleteUntagged) on its own schedule, not by this workflow.
+# asherikov/shoggoth_tools:host and pushing the same tag upstream. Normal
+# pulls serve the cached tag; changed tags are deleted here to force
+# zot's sync. The deleted tag's unreferenced blobs are reclaimed by zot's
+# GC (deleteUntagged) on its own schedule, not by this workflow.
 #
 # `delay` suspends the workflow before the first step for a Go duration
 # (suspend.duration auto-resumes; no pod runs while suspended, and the UI
@@ -38,9 +44,11 @@
 # No synchronization mutex, unlike github-mirror-sync and slave-test: a
 # long `delay` would hold the mutex for the whole wait and queue every
 # other submit behind it, and a concurrent refresh of the same tag only
-# races benignly (worst case the image is fetched twice). Refs are given
-# in local registry form (no registry host): `library/nginx:1.27`,
-# `project-zot/zot:v2.1.23`. A ref without a tag means `latest`;
+# races benignly (worst case the image is fetched twice). Refs may be
+# unqualified (`library/nginx:1.27`) or fully qualified
+# (`ghcr.io/project-zot/zot:v2.1.23`). Docker Hub aliases normalize to
+# the existing unqualified local names; other registry hosts remain in
+# the local repository path. A ref without a tag means `latest`;
 # `repo@sha256:...` digests work too. Upstream issue #4357 applies as
 # usual: a sync interrupted mid-flight leaves a stale .sync staging dir,
 # cleared by the registry pod's cleanup init container on restart.
@@ -53,7 +61,7 @@ metadata:
     app.kubernetes.io/part-of: shoggoth-argo
 spec:
   entrypoint: run
-  # Covers delay + evict + repull. The suspend step costs nothing, so
+  # Covers delay + per-image refresh. The suspend step costs nothing, so
   # this only bounds how far ahead a submit may schedule itself; a
   # submit whose delay exceeds it fails when the deadline passes. It is
   # also the outer bound on repull: each manifest request may wait up
@@ -73,7 +81,7 @@ spec:
     # step's `env:`. So there is no `{{workflow.parameters.*}}` reference
     # anywhere in this template.
     - name: images
-      description: "Comma-separated image refs in local registry form (no registry host), e.g. asherikov/shoggoth_tools:host,project-zot/zot:v2.1.23. Missing tag means latest; repo@sha256:... digests work. Resolved against the configured upstreams in order (docker.io first)."
+      description: "Comma-separated image refs, e.g. docker.io/asherikov/shoggoth_tools:host,ghcr.io/project-zot/zot:v2.1.23. Unqualified refs use Docker Hub; other registry hosts are retained locally. Missing tag means latest; repo@sha256:... digests work."
       value: "asherikov/shoggoth_tools:host,asherikov/shoggoth_tools:client,asherikov/ccws:jammy,asherikov/ccws:noble,asherikov/ccws:resolute"
     - name: delay
       description: "Go duration to wait before running: 30s, 10m, 2h. Must be shorter than the 24h activeDeadlineSeconds. 0s runs immediately. While suspended the workflow can be resumed early from the UI."
@@ -86,16 +94,8 @@ spec:
         arguments:
           parameters:
           - {name: delay, value: "{{workflow.parameters.delay}}"}
-    - - name: evict
+    - - name: refresh
         template: refresh-step
-        arguments:
-          parameters:
-          - {name: action, value: evict}
-    - - name: repull
-        template: refresh-step
-        arguments:
-          parameters:
-          - {name: action, value: repull}
 
   - name: wait
     inputs:
@@ -107,9 +107,6 @@ spec:
       duration: "{{inputs.parameters.delay}}"
 
   - name: refresh-step
-    inputs:
-      parameters:
-      - name: action
     container:
       image: asherikov/shoggoth_tools:host
       imagePullPolicy: IfNotPresent
@@ -149,8 +146,6 @@ spec:
           configMapKeyRef:
             name: shoggoth-workflow-config
             key: SHOGGOTH_DOMAIN
-      - name: SHOGGOTH_REGISTRY_ACTION
-        value: "{{inputs.parameters.action}}"
       - name: SHOGGOTH_REGISTRY_IMAGES
         value: "{{workflow.parameters.images}}"
       # Total seconds one manifest request -- the tag itself, or one

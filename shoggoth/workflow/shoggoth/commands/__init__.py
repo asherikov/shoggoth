@@ -23,6 +23,7 @@ from .ci_failure import CiFailureCommand
 from .dispatch import DispatchCommand
 from .gitea_ldap_sync import GiteaLdapSync
 from .mirror_sync import GithubMirrorSync
+from .pr_merged import PrMergedCommand
 from .pr_update import PrUpdateCommand
 from .push_secret_check import PushSecretCheck
 from .redmine_ldap_sync import RedmineLdapSync

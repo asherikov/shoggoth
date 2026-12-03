@@ -2,6 +2,8 @@
   - [Goals](#goals)
   - [Disclaimer](#disclaimer)
   - [Requirements](#requirements)
+    - [Host](#host)
+    - [Control node](#control-node)
   - [Comparison](#comparison)
 - [Features](#features)
 - [Architecture](#architecture)
@@ -59,12 +61,22 @@ Requirements
 The Makefile and chart assume specific tool versions. The "Version" column
 lists the minimum; newer is fine unless called out.
 
+### Host
+
+The host runs k3s and the chart workloads.
+
 | Tool        | Version   | Notes                                                                                                                                                                              |
 |-------------|-----------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| k3s         | ≥ 1.34    | Required for the GA features the chart relies on: pod-level `ttlSecondsAfterFinished`, container-level `restartPolicy` for native sidecar ordering. The chart enforces this itself — `Chart.yaml` sets `kubeVersion: ">=1.34.0-0"`, so `helm install`/`upgrade` refuses an older cluster instead of letting the API server silently prune the field. Pinned in `shoggoth/shoggoth.nix`. |
-| envsubst    | gettext   | Used by `make host_install_nixos` to render `shoggoth.nix` and `ports.nix`. It runs inside the client image, so the operator host needs nothing for it. |
-| docker       | any recent | Runs the host-side toolchain from `asherikov/shoggoth_tools:client` (`--target client` in `shoggoth/dockerfiles/tools`): helm, yq, jq, yamlfmt, kubectl, yamllint, kube-linter, updatecli, KubeDiagrams, and the ansible family all run in that image, so docker is the only tool to install. The containers share the operator host's network namespace, and `make tunnel_up` binds the apiserver forward on the host's own loopback (see `make/k3s.mk`). The image's helm is ≥3.17, which `--take-ownership` needs, and its kubectl follows alpine rather than the cluster's k3s version. Needs outbound network for the first pull. |
-| host kernel  | ≥ 5.10   | Required for Inspektor Gadget |
+| k3s         | ≥ 1.34    | Required for pod-level `ttlSecondsAfterFinished`, container-level `restartPolicy`. |
+| kernel      | ≥ 5.10    | Required for Inspektor Gadget |
+
+### Control node
+
+The control node runs the Makefile and the client toolchain container.
+
+| Tool        | Version   | Notes                                                                                                                                                                              |
+|-------------|-----------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| docker      | any recent | Runs the control-node toolchain from `asherikov/shoggoth_tools:client`. |
 
 Comparison
 ----------

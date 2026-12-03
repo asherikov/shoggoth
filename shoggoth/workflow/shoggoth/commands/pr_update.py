@@ -8,7 +8,8 @@ import uuid
 
 from ..agent import Agent
 from ..git import Git
-from ..util import die, log, normalize_for_branch
+from ..memory import memory_load_prompt, memory_update_prompt
+from ..util import die, log
 from .base import CommandBase
 from ..state import params
 
@@ -236,9 +237,7 @@ class PrUpdateCommand(CommandBase):
                 f"lookups; the indexed code path is "
                 f"{self.shoggoth.repo_dir}, so cross-reference by reading "
                 f"matching files from the worktree path.\n"
-                f"Use basic_memory MCP (basic_memory-bm_search, "
-                f"basic_memory-bm_read) for prior "
-                f"project decisions.\n\n"
+                f"{memory_load_prompt(self.shoggoth.project, self.shoggoth.task_subject)}\n\n"
                 f"Produce a code review focused on:\n"
                 f"- correctness (logic bugs, off-by-one, edge cases)\n"
                 f"- security (input validation, secrets in code, race "
@@ -412,17 +411,11 @@ class PrUpdateCommand(CommandBase):
         self.agent.stop_session()
 
     def _resolve_task(self, branch):
-        issues = self.redmine.list_issues(self.shoggoth.project)
-        if issues is None:
+        task = self.redmine.find_task_for_branch(
+            branch, self.shoggoth.working_repo)
+        if task is None:
             return None
-        if "/" not in branch:
-            return None
-        parts = branch.split("/", 1)
-        branch_subject = normalize_for_branch(parts[1])
-        for issue in issues:
-            if normalize_for_branch(issue.get("subject", "")) == branch_subject:
-                return issue.get("id")
-        return None
+        return task.get("id")
 
     def _is_trusted_commenter(self):
         comment = self.gitea._payload.get("comment") or {}
@@ -645,15 +638,8 @@ class PrUpdateCommand(CommandBase):
         self.agent.start_session("pr-comment")
 
         try:
-            task_clause = (f" and the task \"{task_subject}\" in that project"
-                           if task_subject else "")
-            mem_prompt = (
-                f"Load memories regarding the project "
-                f"{self.shoggoth.project}{task_clause} from basic memory, "
-                f"using the basic_memory MCP tools (basic_memory-bm_search, "
-                f"basic_memory-bm_read). Missing memories are not a failure. "
-                f"When done, stop and wait for further instructions."
-            )
+            mem_prompt = memory_load_prompt(self.shoggoth.project,
+                                            task_subject)
             rc = self.agent.prompt_with_retry(mem_prompt,
                                               retry_label="pr-comment-mem")
             if rc != 0:
@@ -710,8 +696,7 @@ class PrUpdateCommand(CommandBase):
                         deferred_resolves.append(comment_id)
 
             rc = self.agent.prompt_with_retry(
-                f"Update basic memory with any new information "
-                f"learned about the project {self.shoggoth.project}.",
+                memory_update_prompt(self.shoggoth.project),
                 resume=True, timeout=Agent.AGENT_TIMEOUT,
                 retry_label="pr-comment-finalize")
             if rc == 124:
@@ -721,8 +706,8 @@ class PrUpdateCommand(CommandBase):
 
             if task_subject:
                 rc = self.agent.prompt_with_retry(
-                    f"Update basic memory with any new information learned about "
-                    f"the task \"{task_subject}\".", resume=True, timeout=Agent.AGENT_TIMEOUT,
+                    memory_update_prompt(self.shoggoth.project, task_subject),
+                    resume=True, timeout=Agent.AGENT_TIMEOUT,
                     retry_label="pr-comment-finalize-task")
                 if rc == 124:
                     self._handle_timeout(pr_repo, pr_number, pr_url, resolved_comments)

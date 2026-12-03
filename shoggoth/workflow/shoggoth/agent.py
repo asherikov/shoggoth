@@ -82,12 +82,19 @@ class Agent:
     }
 
     # Map Qwen session kind (``start_session(event_type=...)``) to
-    # the corresponding ``TOOL_PROFILES`` key.
+    # the corresponding ``TOOL_PROFILES`` key. ``support`` is the
+    # support-question flow of the ``task`` command: the agent only
+    # answers the issue's question (no branch, commit or PR comes out
+    # of the run), but it still gets the unrestricted profile because
+    # answering may need to read and run anything in the prepared
+    # tree — the prompt forbids modifying it.
     TOOL_PROFILE_BY_SESSION = {
         "task": "full",
+        "support": "full",
         "ci-failure": "full",
         "pr-review": "pr-review",
         "pr-comment": "pr-comment",
+        "pr-merged": "full",
     }
 
     # Env-var names whose values must NEVER leak to the qwen subprocess:

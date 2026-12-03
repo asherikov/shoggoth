@@ -356,6 +356,31 @@ class Redmine(HttpApiClient):
             payload["issue"]["notes"] = notes
         return self._put(f"issues/{task_id}.json", payload)
 
+    def find_task_for_branch(self, branch, repo_full):
+        """The task whose subject names ``branch``'s topic, if any.
+
+        A task branch is ``<project>/<topic>``, where ``topic`` is the
+        normalized task subject (see ``Shoggoth.identify_project``).
+        The project is identified from the branch prefix the same way
+        the worker identifies it, then the project's issue list is
+        matched by normalized subject. Returns the issue dict, or
+        ``None`` when the branch names no task (no project, no
+        matching subject, or the issue list is unreachable).
+        """
+        if not branch or "/" not in branch:
+            return None
+        project = self.identify_project_from_branch(branch, repo_full)
+        if not project:
+            return None
+        issues = self.list_issues(project)
+        if issues is None:
+            return None
+        branch_subject = normalize_for_branch(branch.split("/", 1)[1])
+        for issue in issues:
+            if normalize_for_branch(issue.get("subject", "")) == branch_subject:
+                return issue
+        return None
+
     def list_issues(self, project):
         data = self.get("issues.json", params={"project_id": project, "limit": 100})
         if data is None:
