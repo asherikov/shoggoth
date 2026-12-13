@@ -96,6 +96,10 @@ metadata:
   name: command-handler
   namespace: shoggoth
   labels:
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
+    shoggoth.io/group: workflow
+    shoggoth.io/exposure: vpn
     app.kubernetes.io/part-of: shoggoth-argo
 spec:
   entrypoint: run
@@ -605,7 +609,7 @@ spec:
       # Not re-wired here: OTEL_EXPORTER_OTLP_*, OPENAI_*, BM_MCP_URL,
       # CCACHE_* and SHOGGOTH_SLAVE_USER are baked into the
       # registry.{{workflow.parameters.SHOGGOTH_DOMAIN}}/slave image
-      # (see shoggoth/dockerfiles/slave), and this pod carries the CoreDNS
+      # (see shoggoth/data/dockerfiles/slave), and this pod carries the CoreDNS
       # resolver that makes those short service names resolve. The
       # dispatch-step above does set the OTEL trio because it runs the
       # shoggoth_tools image, which has no such ENV block.

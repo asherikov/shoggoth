@@ -160,7 +160,15 @@ class SlaveToken(GiteaCommand):
             die(f"slave-token completed with {self.errors} error(s)")
 
         print(f"Storing token in K8s Secret '{self.K8S_SECRET_NAME}' in namespace '{self.namespace}'")
-        k8s_ok = K8s(self.namespace).upsert_secret(self.K8S_SECRET_NAME, {"token": token_value})
+        k8s_ok = K8s(self.namespace).upsert_secret(
+            self.K8S_SECRET_NAME,
+            {"token": token_value},
+            labels={
+                "app.kubernetes.io/component": "gitea-slave-token",
+                "shoggoth.io/group": "git-ci",
+                "shoggoth.io/exposure": "vpn",
+            },
+        )
         if not k8s_ok:
             print(f"ERROR: Failed to write K8s Secret '{self.K8S_SECRET_NAME}'", file=sys.stderr)
             self.errors += 1

@@ -78,12 +78,13 @@
   loop:
     - coredns-blacklists
     - scripts
-  # The three host content directories (redmine-plugins, workflow-scripts,
-  # private) are NOT created here. They are handed to the login user by the
-  # next task instead, which owns them for the `synchronize` task's benefit —
-  # and which deliberately states no `mode`, because shoggoth/data/private is
-  # 0700 and pre-creating its host copy as 0755 would make the instance's
-  # secrets directory world-readable until the sync corrected it.
+  # The host content directories (redmine-plugins, workflow-scripts,
+  # dockerfiles, private) are NOT created here. They are handed to the login
+  # user by the next task instead, which owns them for the `synchronize`
+  # task's benefit — and which deliberately states no `mode`, because
+  # shoggoth/data/private is 0700 and pre-creating its host copy as 0755 would
+  # make the instance's secrets directory world-readable until the sync
+  # corrected it.
 
 - name: Hand the host content directories to the login user
   become: true

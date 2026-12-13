@@ -24,8 +24,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: openbao
     app.kubernetes.io/component: openbao
-    shoggoth.io/group: auth
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: secret-management
+    shoggoth.io/exposure: vpn
 data:
   openbao.hcl: |
     ui = true
@@ -52,10 +52,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
-    app: openbao
-    app.kubernetes.io/component: openbao
-    shoggoth.io/group: auth
-    shoggoth.io/exposure: internal
+    app: openbao-bootstrap
+    app.kubernetes.io/component: openbao-bootstrap
+    shoggoth.io/group: secret-management
+    shoggoth.io/exposure: vpn
 data:
   bootstrap.sh: |
     #!/usr/bin/env bash
@@ -328,7 +328,7 @@ data:
         --arg uk "$(printf '%s' "${UNSEAL_KEY}" | base64 -w0)" \
         --arg rt "$(printf '%s' "${ROOT_TOKEN}" | base64 -w0)" \
         --arg ns "${NAMESPACE}" \
-        '{apiVersion:"v1",kind:"Secret",metadata:{name:"openbao-unseal-key",namespace:$ns},type:"Opaque",data:{"unseal-key":$uk,"root-token":$rt}}')
+        '{apiVersion:"v1",kind:"Secret",metadata:{name:"openbao-unseal-key",namespace:$ns,labels:{"app.kubernetes.io/component":"openbao-unseal-key","shoggoth.io/group":"secret-management","shoggoth.io/exposure":"vpn"}},type:"Opaque",data:{"unseal-key":$uk,"root-token":$rt}}')
     k8s_put_secret openbao-unseal-key "${payload}"
 
     # Unseal (idempotent: returns error if already unsealed)
@@ -383,6 +383,15 @@ data:
     else
         bao_put_value "ai/default-token" "$(openssl rand -base64 32 | tr -d '\n')"
         SEEDED=$((SEEDED + 1))
+    fi
+    GITHUB_TOKEN_FILE="{{ .Values.github.tokenFileRef }}"
+    if [ -n "${GITHUB_TOKEN_FILE}" ] && [ -f "${GITHUB_TOKEN_FILE}" ]; then
+        GITHUB_TOKEN="$(tr -d '\n\r' < "${GITHUB_TOKEN_FILE}")"
+        [ -z "${GITHUB_TOKEN}" ] && die "GitHub token file is empty: ${GITHUB_TOKEN_FILE}"
+        bao_put_value "github/token" "${GITHUB_TOKEN}"
+        OVERRIDDEN=$((OVERRIDDEN + 1))
+    elif bao_get_value "github/token" >/dev/null 2>&1; then
+        SKIPPED=$((SKIPPED + 1))
     fi
     # APP_KEY is the one seeded value that is not a bare random string:
     # Laravel strips a literal ``base64:`` prefix from it and
@@ -688,7 +697,7 @@ data:
         ADMIN_PAYLOAD=$(jq -c -n \
             --arg t "$(printf '%s' "${ADMIN_TOKEN}" | base64 -w0)" \
             --arg ns "${NAMESPACE}" \
-            '{apiVersion:"v1",kind:"Secret",metadata:{name:"shoggoth-openbao-admin-token",namespace:$ns},type:"Opaque",data:{"token":$t}}')
+            '{apiVersion:"v1",kind:"Secret",metadata:{name:"shoggoth-openbao-admin-token",namespace:$ns,labels:{"app.kubernetes.io/component":"shoggoth-openbao-admin-token","shoggoth.io/group":"secret-management","shoggoth.io/exposure":"vpn"}},type:"Opaque",data:{"token":$t}}')
         k8s_put_secret shoggoth-openbao-admin-token "${ADMIN_PAYLOAD}"
         log "Phase B.5: shoggoth-openbao-admin-token K8s Secret written"
     else
@@ -749,7 +758,7 @@ data:
         ESO_READ_PAYLOAD=$(jq -c -n \
             --arg t "$(printf '%s' "${ESO_READ_TOKEN}" | base64 -w0)" \
             --arg ns "${NAMESPACE}" \
-            '{apiVersion:"v1",kind:"Secret",metadata:{name:"shoggoth-openbao-eso-read-token",namespace:$ns},type:"Opaque",data:{"token":$t}}')
+            '{apiVersion:"v1",kind:"Secret",metadata:{name:"shoggoth-openbao-eso-read-token",namespace:$ns,labels:{"app":"external-secrets","app.kubernetes.io/component":"external-secrets","shoggoth.io/group":"secret-management","shoggoth.io/exposure":"vpn"}},type:"Opaque",data:{"token":$t}}')
         k8s_put_secret shoggoth-openbao-eso-read-token "${ESO_READ_PAYLOAD}"
         log "Phase B.5: shoggoth-openbao-eso-read-token K8s Secret written"
     else
@@ -844,7 +853,7 @@ data:
         ESO_WRITE_PAYLOAD=$(jq -c -n \
             --arg t "$(printf '%s' "${ESO_WRITE_TOKEN}" | base64 -w0)" \
             --arg ns "${NAMESPACE}" \
-            '{apiVersion:"v1",kind:"Secret",metadata:{name:"shoggoth-openbao-eso-write-token",namespace:$ns},type:"Opaque",data:{"token":$t}}')
+            '{apiVersion:"v1",kind:"Secret",metadata:{name:"shoggoth-openbao-eso-write-token",namespace:$ns,labels:{"app":"external-secrets","app.kubernetes.io/component":"external-secrets","shoggoth.io/group":"secret-management","shoggoth.io/exposure":"vpn"}},type:"Opaque",data:{"token":$t}}')
         k8s_put_secret shoggoth-openbao-eso-write-token "${ESO_WRITE_PAYLOAD}"
         log "Phase B.5: shoggoth-openbao-eso-write-token K8s Secret written"
     else
@@ -958,7 +967,7 @@ data:
         payload=$(jq -c -n \
             --arg n "${name}" --arg ns "${NAMESPACE}" \
             --arg k "${key}" --arg v "${b64}" \
-            '{apiVersion:"v1",kind:"Secret",metadata:{name:$n,namespace:$ns},type:"Opaque",data:{($k):$v}}')
+            '{apiVersion:"v1",kind:"Secret",metadata:{name:$n,namespace:$ns,labels:{"app.kubernetes.io/component":$n,"shoggoth.io/group":"secret-management","shoggoth.io/exposure":"vpn"}},type:"Opaque",data:{($k):$v}}')
         k8s_put_secret "${name}" "${payload}"
     }
 
@@ -971,7 +980,7 @@ data:
         payload=$(jq -c -n \
             --arg n "${name}" --arg ns "${NAMESPACE}" \
             --arg crt "${b64_crt}" --arg key "${b64_key}" \
-            '{apiVersion:"v1",kind:"Secret",metadata:{name:$n,namespace:$ns},type:"kubernetes.io/tls",data:{"tls.crt":$crt,"tls.key":$key}}')
+            '{apiVersion:"v1",kind:"Secret",metadata:{name:$n,namespace:$ns,labels:{"app.kubernetes.io/component":$n,"shoggoth.io/group":"secret-management","shoggoth.io/exposure":"vpn"}},type:"kubernetes.io/tls",data:{"tls.crt":$crt,"tls.key":$key}}')
         k8s_put_secret "${name}" "${payload}"
     }
 
@@ -1218,8 +1227,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: openbao
     app.kubernetes.io/component: openbao
-    shoggoth.io/group: auth
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: secret-management
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: openbao
@@ -1236,10 +1245,9 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
-    app: openbao
-    app.kubernetes.io/component: openbao
-    shoggoth.io/group: auth
-    shoggoth.io/exposure: internal
+    app.kubernetes.io/component: openbao-data
+    shoggoth.io/group: secret-management
+    shoggoth.io/exposure: vpn
   annotations:
     helm.sh/resource-policy: keep
 spec:
@@ -1261,8 +1269,8 @@ metadata:
     app: openbao
     kube-diagrams.io/icon: diagrams.onprem.security.Vault
     app.kubernetes.io/component: openbao
-    shoggoth.io/group: auth
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: secret-management
+    shoggoth.io/exposure: vpn
 spec:
   serviceName: openbao
   replicas: 1
@@ -1273,8 +1281,8 @@ spec:
     metadata:
       labels:
         app: openbao
-        shoggoth.io/group: auth
-        shoggoth.io/exposure: internal
+        shoggoth.io/group: secret-management
+        shoggoth.io/exposure: vpn
     spec:
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
       securityContext:
@@ -1438,8 +1446,9 @@ metadata:
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: openbao-bootstrap
-    shoggoth.io/group: auth
-    shoggoth.io/exposure: internal
+    app.kubernetes.io/component: openbao-bootstrap
+    shoggoth.io/group: secret-management
+    shoggoth.io/exposure: vpn
 spec:
   backoffLimit: 3
   activeDeadlineSeconds: 600
@@ -1447,8 +1456,8 @@ spec:
     metadata:
       labels:
         app: openbao-bootstrap
-        shoggoth.io/group: auth
-        shoggoth.io/exposure: internal
+        shoggoth.io/group: secret-management
+        shoggoth.io/exposure: vpn
     spec:
       restartPolicy: OnFailure
       serviceAccountName: openbao-init
@@ -1492,6 +1501,8 @@ spec:
               value: "{{ .Values.gitea.serverTokenFileRef }}"
             - name: SHOGGOTH_AI_DEFAULT_TOKEN_FILE
               value: "{{ .Values.ai.defaultTokenFileRef }}"
+            - name: SHOGGOTH_GITHUB_TOKEN_FILE
+              value: "{{ .Values.github.tokenFileRef }}"
           resources:
             requests:
               memory: "64Mi"
@@ -1533,10 +1544,9 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
-    app: openbao
-    app.kubernetes.io/component: openbao
-    shoggoth.io/group: auth
-    shoggoth.io/exposure: internal
+    app.kubernetes.io/component: openbao-init
+    shoggoth.io/group: secret-management
+    shoggoth.io/exposure: vpn
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -1545,10 +1555,9 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
-    app: openbao
-    app.kubernetes.io/component: openbao
-    shoggoth.io/group: auth
-    shoggoth.io/exposure: internal
+    app.kubernetes.io/component: openbao-init
+    shoggoth.io/group: secret-management
+    shoggoth.io/exposure: vpn
 rules:
   - apiGroups: [""]
     resources: ["secrets"]
@@ -1561,10 +1570,9 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
-    app: openbao
-    app.kubernetes.io/component: openbao
-    shoggoth.io/group: auth
-    shoggoth.io/exposure: internal
+    app.kubernetes.io/component: openbao-init
+    shoggoth.io/group: secret-management
+    shoggoth.io/exposure: vpn
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role

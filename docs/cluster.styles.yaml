@@ -1,0 +1,145 @@
+nodes:
+- id:
+  - ''
+  - kube_diagrams_cluster
+  style: hh_diagrams_scope
+  tags: []
+- id:
+  - ''
+  - kube_diagrams_namespace
+  style: hh_diagrams_k8s_group_ns
+  tags: []
+- id:
+  - ''
+  - kube_diagrams_label_scope
+  style: hh_diagrams_base
+  tags: []
+- id:
+  - ''
+  - kube_diagrams_custom_node
+  style: hh_diagrams_aws_enablement_managed_services
+  tags: []
+- id:
+  - ''
+  - kube_diagrams_cluster_application
+  style: hh_diagrams_scope
+  tags: []
+  graphviz:
+    bgcolor: '#ECE8F6'
+    fillcolor: '#ECE8F6'
+- id:
+  - ''
+  - kube_diagrams_cluster_exposure
+  style: hh_diagrams_scope
+  tags: []
+  graphviz:
+    bgcolor: '#FDF7E3'
+    fillcolor: '#FDF7E3'
+- id:
+  - ''
+  - kube_diagrams_cluster_group
+  style: hh_diagrams_scope
+  tags: []
+  graphviz:
+    bgcolor: '#ECE8F6'
+    fillcolor: '#ECE8F6'
+- id:
+  - ''
+  - kube_diagrams_cluster_helm_chart
+  style: hh_diagrams_scope
+  tags: []
+  graphviz:
+    bgcolor: '#EBF3E7'
+    fillcolor: '#EBF3E7'
+- id:
+  - ''
+  - kube_diagrams_cluster_k8s_component
+  style: hh_diagrams_scope
+  tags: []
+  graphviz:
+    bgcolor: '#FDF7E3'
+    fillcolor: '#FDF7E3'
+- id:
+  - ''
+  - kube_diagrams_cluster_post_delete
+  style: hh_diagrams_scope
+  tags: []
+  graphviz:
+    bgcolor: '#EBF3E7'
+    fillcolor: '#EBF3E7'
+    style: dotted,rounded
+- id:
+  - ''
+  - kube_diagrams_cluster_pre_delete
+  style: hh_diagrams_scope
+  tags: []
+  graphviz:
+    bgcolor: '#EBF3E7'
+    fillcolor: '#EBF3E7'
+    style: dotted,rounded
+- id:
+  - ''
+  - kube_diagrams_cluster_pre_install_pre_upgrade
+  style: hh_diagrams_scope
+  tags: []
+  graphviz:
+    bgcolor: '#EBF3E7'
+    fillcolor: '#EBF3E7'
+    style: dotted,rounded
+- id:
+  - ''
+  - kube_diagrams_cluster_project
+  style: hh_diagrams_scope
+  tags: []
+  graphviz:
+    bgcolor: '#FFF3E0'
+    fillcolor: '#FFF3E0'
+edges:
+- link:
+  - hh_diagrams_node
+  - hh_diagrams_node
+  - kube_diagrams_link_communication
+  style: hh_diagrams_link
+  graphviz:
+    color: brown
+- link:
+  - hh_diagrams_node
+  - hh_diagrams_node
+  - kube_diagrams_link_invisible
+  style: hh_diagrams_link
+  graphviz:
+    color: transparent
+    style: invisible
+    dir: back
+- link:
+  - hh_diagrams_node
+  - hh_diagrams_node
+  - kube_diagrams_link_reference
+  style: hh_diagrams_link
+  graphviz:
+    color: black
+- link:
+  - hh_diagrams_node
+  - hh_diagrams_node
+  - kube_diagrams_link_reference_up
+  style: hh_diagrams_link
+  graphviz:
+    color: black
+    dir: back
+- link:
+  - hh_diagrams_node
+  - hh_diagrams_node
+  - kube_diagrams_link_selector
+  style: hh_diagrams_link
+  graphviz:
+    color: black
+    style: dashed
+- link:
+  - hh_diagrams_node
+  - hh_diagrams_node
+  - kube_diagrams_link_selector_up
+  style: hh_diagrams_link
+  graphviz:
+    color: black
+    style: dashed
+    dir: back

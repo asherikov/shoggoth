@@ -1,0 +1,167 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: slave-build
+  namespace: shoggoth
+  labels:
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
+    shoggoth.io/group: workflow
+    shoggoth.io/exposure: vpn
+    app.kubernetes.io/part-of: shoggoth-argo
+spec:
+  entrypoint: build
+  activeDeadlineSeconds: 14400
+  ttlStrategy:
+    secondsAfterCompletion: 600
+  parallelism: 1
+  synchronization:
+    mutexes:
+      - name: slave-build-mutex
+  arguments:
+    parameters:
+    - name: SHOGGOTH_DOMAIN
+      valueFrom:
+        configMapKeyRef:
+          name: shoggoth-workflow-config
+          key: SHOGGOTH_DOMAIN
+    - name: SHOGGOTH_INSTANCE_DIR
+      valueFrom:
+        configMapKeyRef:
+          name: shoggoth-workflow-config
+          key: SHOGGOTH_INSTANCE_DIR
+    - name: distros
+      description: "Space-separated slave distributions to build and push."
+      value: "jammy noble resolute"
+  templates:
+  - name: build
+    steps:
+    - - name: resolve
+        template: resolve-distros
+    - - name: buildimage
+        template: build-image
+        withParam: "{{steps.resolve.outputs.parameters.distros}}"
+        arguments:
+          parameters:
+          - name: distro
+            value: "{{item}}"
+  - name: resolve-distros
+    container:
+      image: registry.{{workflow.parameters.SHOGGOTH_DOMAIN}}/slave:noble
+      imagePullPolicy: IfNotPresent
+      command:
+      - bash
+      - -lc
+      args:
+      - |
+        set -euo pipefail
+        read -r -a DISTRO_LIST <<< "${DISTROS}"
+        if [ "${#DISTRO_LIST[@]}" -eq 0 ]; then
+          echo "FAIL: distros must contain at least one distribution" >&2
+          exit 1
+        fi
+        DISTRO_JSON=""
+        for DISTRO in "${DISTRO_LIST[@]}"; do
+          case "${DISTRO}" in
+            jammy|noble|resolute) ;;
+            *)
+              echo "FAIL: unsupported slave distribution: ${DISTRO}" >&2
+              exit 1
+              ;;
+          esac
+          if [ -n "${DISTRO_JSON}" ]; then
+            DISTRO_JSON+=","
+          fi
+          DISTRO_JSON+="\"${DISTRO}\""
+        done
+        printf '[%s]\n' "${DISTRO_JSON}" > /tmp/distros.json
+      env:
+      - name: DISTROS
+        value: "{{workflow.parameters.distros}}"
+    outputs:
+      parameters:
+      - name: distros
+        valueFrom:
+          path: /tmp/distros.json
+    retryStrategy:
+      limit: 0
+  - name: build-image
+    inputs:
+      parameters:
+      - name: distro
+    container:
+      image: docker:29.9.3-dind
+      imagePullPolicy: IfNotPresent
+      securityContext:
+        privileged: true
+      command:
+      - /bin/sh
+      - -c
+      args:
+      - |
+        set -eu
+        mkdir -p /etc/docker
+        printf '{"insecure-registries":["registry.%s"],"registry-mirrors":["http://registry.%s"],"builder":{"gc":{"enabled":true,"defaultReservedSpace":"5GB","policy":[{"reservedSpace":"5GB","minFreeSpace":"5GB","maxUsedSpace":"20GB","all":true}]}}}\n' "${SHOGGOTH_DOMAIN}" "${SHOGGOTH_DOMAIN}" > /etc/docker/daemon.json
+        dockerd --host unix:///var/run/docker.sock --config-file /etc/docker/daemon.json --log-level warn &
+        DOCKERD_PID=$!
+        cleanup() {
+          kill "${DOCKERD_PID}" 2>/dev/null || true
+          wait "${DOCKERD_PID}" 2>/dev/null || true
+        }
+        trap cleanup EXIT
+        trap 'exit 1' INT TERM
+        ATTEMPT=0
+        while [ "${ATTEMPT}" -lt 60 ]; do
+          if docker info > /dev/null 2>&1; then
+            break
+          fi
+          ATTEMPT=$((ATTEMPT + 1))
+          sleep 1
+        done
+        if ! docker info > /dev/null 2>&1; then
+          exit 1
+        fi
+        IMAGE="registry.${SHOGGOTH_DOMAIN}/slave:${DISTRO}"
+        docker build \
+          --pull \
+          --build-arg "BASE_IMAGE=asherikov/ccws:${DISTRO}" \
+          --build-arg "SHOGGOTH_DOMAIN=${SHOGGOTH_DOMAIN}" \
+          --file /dockerfiles/slave \
+          --tag "${IMAGE}" \
+          --progress plain \
+          /dockerfiles
+        docker push "${IMAGE}"
+      env:
+      - name: DOCKER_HOST
+        value: unix:///var/run/docker.sock
+      - name: DOCKER_BUILDKIT
+        value: '1'
+      - name: DOCKER_TLS_CERTDIR
+        value: ''
+      - name: SHOGGOTH_DOMAIN
+        value: "{{workflow.parameters.SHOGGOTH_DOMAIN}}"
+      - name: DISTRO
+        value: "{{inputs.parameters.distro}}"
+      resources:
+        requests:
+          memory: 512Mi
+          cpu: 500m
+        limits:
+          memory: 2Gi
+          cpu: '2'
+      volumeMounts:
+      - name: dind-data
+        mountPath: /var/lib/docker
+      - name: dockerfiles
+        mountPath: /dockerfiles
+        readOnly: true
+    volumes:
+    - name: dind-data
+      emptyDir:
+        sizeLimit: 30Gi
+    - name: dockerfiles
+      hostPath:
+        path: /var/lib/rancher/k3s/storage/{{workflow.parameters.SHOGGOTH_INSTANCE_DIR}}/dockerfiles
+        type: DirectoryOrCreate
+    retryStrategy:
+      limit: 0

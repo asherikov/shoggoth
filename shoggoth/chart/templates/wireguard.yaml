@@ -11,7 +11,8 @@ metadata:
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: wireguard
-    shoggoth.io/exposure: external
+    app.kubernetes.io/component: wireguard
+    shoggoth.io/exposure: public
 data:
   entrypoint.sh: |
     #!/usr/bin/env bash
@@ -39,7 +40,7 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: wireguard
     app.kubernetes.io/component: wireguard
-    shoggoth.io/exposure: external
+    shoggoth.io/exposure: public
 spec:
   selector:
     app: wireguard
@@ -58,7 +59,7 @@ metadata:
     app: wireguard
     kube-diagrams.io/icon: diagrams.generic.network.VPN
     app.kubernetes.io/component: wireguard
-    shoggoth.io/exposure: external
+    shoggoth.io/exposure: public
 spec:
   replicas: 1
   strategy:
@@ -72,7 +73,7 @@ spec:
         {{- include "shoggoth.selectorLabels" . | nindent 8 }}
         app: wireguard
         app.kubernetes.io/component: wireguard
-        shoggoth.io/exposure: external
+        shoggoth.io/exposure: public
       annotations:
         secret.reloader.stakater.com/reload: wireguard-admin-password
     spec:
@@ -192,5 +193,5 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: wireguard
     app.kubernetes.io/component: wireguard
-    shoggoth.io/exposure: external
+    shoggoth.io/exposure: public
 {{- end }}

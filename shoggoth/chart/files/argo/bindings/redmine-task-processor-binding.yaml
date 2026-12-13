@@ -81,6 +81,10 @@ metadata:
   name: redmine-task-processor
   namespace: shoggoth
   labels:
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
+    shoggoth.io/group: workflow
+    shoggoth.io/exposure: vpn
     app.kubernetes.io/part-of: shoggoth-argo
 spec:
   event:
@@ -89,6 +93,9 @@ spec:
       payload.data.issue.status.name == "In Progress" &&
       payload.data.issue.assigned_to != nil
   submit:
+    metadata:
+      annotations:
+        workflows.argoproj.io/title: '"task #" + string(payload.data.issue.id)'
     workflowTemplateRef:
       name: command-handler
     arguments:

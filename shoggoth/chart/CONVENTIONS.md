@@ -115,12 +115,129 @@ sitting at NotFound until its timeout.
 ## Labels
 
 `shoggoth.labels` and `shoggoth.selectorLabels` set the standard label set.
-`shoggoth.labelsWithMap` overrides individual keys — the
-`part-of=external-secrets` on the ESO-owned objects — so the rendered YAML
-cannot contain duplicate keys; emitting the key literally after the helper
-duplicates it, and a strict document check loads every document strictly and
-reports the duplicate. The helper's own doc block in
-`templates/_helpers.tpl` lists the accepted override keys.
+Use `shoggoth.labels` for object metadata even when workload selectors and pod
+labels intentionally retain upstream values. Do not emit a helper-owned key
+literally after the helper: that duplicates the key in the rendered YAML, and
+a strict document check loads every document strictly and reports the
+duplicate.
+
+### Helper-owned labels
+
+`shoggoth.labels` emits the Helm/Kubernetes identity labels:
+
+- `helm.sh/chart` — chart name and version.
+- `app.kubernetes.io/name` — chart name, after `nameOverride`.
+- `app.kubernetes.io/instance` — Helm release name.
+- `app.kubernetes.io/version` — chart app version, when set.
+- `app.kubernetes.io/managed-by` — release manager, normally `Helm`.
+- `app.kubernetes.io/part-of` — `shoggoth` by default.
+
+`shoggoth.selectorLabels` emits only `app.kubernetes.io/name` and
+`app.kubernetes.io/instance`. Use it where release-stable selector labels are
+needed.
+
+The helpers do not emit `app` or `app.kubernetes.io/component`. Templates add
+those service-identity labels explicitly.
+
+### Service-identity labels
+
+| Label | Purpose | Convention |
+| --- | --- | --- |
+| `app` | Per-workload selector and KubeDiagrams `Application:` grouping | Literal, stable value; normally the workload or Service name. |
+| `app.kubernetes.io/component` | Logical component and KubeDiagrams `K8s Component:` grouping | Normally the same value as `app`; use one shared value for a multi-workload service. |
+| `shoggoth.io/group` | Coarse functional group | Kubernetes label value; one of `ai`, `auth`, `cache`, `git-ci`, `github`, `helpers`, `secret-management`, `telemetry`, `user-tools`, or `workflow`. |
+| `shoggoth.io/exposure` | Diagram/view exposure | `public`, `host`, or `vpn`. |
+| `kube-diagrams.io/icon` | Optional diagram icon | A `diagrams.*` class on the workload metadata; not an identity or selector label. |
+
+Exposure values describe the service boundary:
+
+- `public` — reachable without a VPN connection.
+- `host` — bound in the host network namespace for host-system access; not public.
+- `vpn` — reachable through the VPN or from inside the cluster.
+
+Workloads and their Services normally carry all four identity labels:
+`app`, `app.kubernetes.io/component`, `shoggoth.io/group`, and
+`shoggoth.io/exposure`. Supporting objects such as Secrets, ConfigMaps, and
+RBAC belong to the application that consumes them: when there is one consuming
+application, use its `app` and `app.kubernetes.io/component` values. When
+several applications consume the object, keep a dedicated
+`app.kubernetes.io/component` and omit `app`, so the diagram does not assign
+the object to one consumer arbitrarily. In both cases keep `group` and
+`exposure` consistent with the object's consumers.
+
+A typical workload metadata block is:
+
+    metadata:
+      labels:
+        {{- include "shoggoth.labels" . | nindent 4 }}
+        app: git-pages
+        app.kubernetes.io/component: git-pages
+        shoggoth.io/group: git-ci
+        shoggoth.io/exposure: vpn
+
+A typical pod template repeats the selector and identity labels:
+
+    template:
+      metadata:
+        labels:
+          {{- include "shoggoth.selectorLabels" . | nindent 10 }}
+          app: git-pages
+          app.kubernetes.io/component: git-pages
+          shoggoth.io/group: git-ci
+          shoggoth.io/exposure: vpn
+
+### Metadata labels versus pod labels
+
+Controller metadata labels group the Kubernetes object; pod-template labels
+and `spec.selector` select pods. Changing metadata labels does not change a
+Service or workload selector, but changing pod-template labels or selector
+labels can be disruptive and is constrained by Kubernetes' immutable selector
+rules.
+
+ESO and Reloader preserve the upstream `app.kubernetes.io/name` values, and
+Reloader also preserves `app: reloader`, in Deployment selectors and
+pod-template labels. The `app.kubernetes.io/part-of` value is `shoggoth` in
+object metadata, selectors, pod-template labels, and the webhook Service
+selector.
+
+This distinction is deliberate for database workloads. `cdash-db` and
+`redmine-db` use the parent application in controller metadata so KubeDiagrams
+places them in the CDash/Redmine `Application:` box, while their pods keep the
+database-specific selector value:
+
+    # cdash-db controller metadata
+    app: cdash
+    app.kubernetes.io/component: cdash
+
+    # cdash-db pod template and selector
+    app: cdash-db
+    app.kubernetes.io/component: cdash
+
+The same pattern applies to `redmine-db` with `app: redmine` on controller
+metadata and `app: redmine-db` on pods.
+
+### Multi-workload components
+
+A component may contain more than one workload. Argo Workflows is the canonical
+example: both Deployments use `app: argo-workflows` in controller metadata so
+KubeDiagrams places them in one `Application: argo-workflows` scope, while their
+pod templates and selectors keep distinct `app: argo-server` and
+`app: argo-workflow-controller` values.
+
+KubeDiagrams builds scope identity from the full ancestor path, not from the
+component label alone. A shared `app.kubernetes.io/component` value does not
+merge workloads whose metadata has different `app` parents; those produce
+separate same-named component scopes. To place related workloads in one
+component scope, give their controller metadata matching ancestor labels and
+keep any required selector differences on the pod templates.
+
+### Diagram impact
+
+The KubeDiagrams overlay clusters, coarse to fine, by exposure, project,
+functional group, chart, Kubernetes application, literal `app`, and component.
+Label changes therefore move resources in the generated hierarchy and in the
+compact view. When a compact view selects a component scope, keep the workload
+node IDs selected as well; otherwise the scope renders empty.
 
 ## Pod DNS
 

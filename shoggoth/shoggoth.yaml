@@ -22,6 +22,7 @@ identity:
   githubOrg: asherikov
   # SHOGGOTT_DNS_IP — the CoreDNS service IP. See chart/templates/dns.yaml.
   dnsIp: 10.43.0.53
+  k3sNodeIp: 10.99.0.1
   # Release/instance name. Drives the host paths under
   # /var/lib/rancher/k3s/storage/<instanceDir>/. Normally $(INSTANCE).
   instanceDir: shoggoth
@@ -61,3 +62,6 @@ workflow:
 
 gitea:
   serverTokenFileRef: /shoggoth/private/gitea-server-token.txt
+
+github:
+  tokenFileRef: /shoggoth/private/github-token.txt

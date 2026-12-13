@@ -30,8 +30,8 @@ metadata:
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app.kubernetes.io/component: ssh-slave-private-key
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 spec:
   secretStoreRef:
     name: shoggoth-openbao
@@ -39,6 +39,13 @@ spec:
   target:
     name: ssh-slave-private-key
     creationPolicy: Owner
+    template:
+      metadata:
+        labels:
+          {{- include "shoggoth.labels" . | nindent 10 }}
+          app.kubernetes.io/component: ssh-slave-private-key
+          shoggoth.io/group: git-ci
+          shoggoth.io/exposure: vpn
   data:
     - secretKey: ssh-id-rsa
       remoteRef:

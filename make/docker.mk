@@ -5,12 +5,12 @@ docker_build:
 	cd shoggoth \
 		&& docker build \
 			--build-arg BASE_IMAGE=${BASE_IMAGE} \
-			-f dockerfiles/${IMAGE} \
+			--build-arg SHOGGOTH_DOMAIN=${DOMAIN} \
+			-f data/dockerfiles/${IMAGE} \
 			-t registry.${DOMAIN}/${IMAGE}:${DOCKER_DISTRO} \
 			--progress plain \
 			${DOCKER_BUILD_ADD_HOST} \
 			./
-			#--build-arg SHOGGOTH_DOMAIN=${DOMAIN} \
 
 slave:
 	${MAKE} docker_build IMAGE=slave BASE_IMAGE=asherikov/ccws:${DOCKER_DISTRO}
@@ -36,7 +36,7 @@ TOOLS_IMAGE_HOST?=asherikov/shoggoth_tools:host
 tools_host:
 	docker build \
 		--target tools \
-		-f shoggoth/dockerfiles/tools \
+		-f shoggoth/data/dockerfiles/tools \
 		-t $(TOOLS_IMAGE_HOST) \
 		--progress plain \
 		.
@@ -44,7 +44,7 @@ tools_host:
 tools_client: tools_host
 	docker build \
 		--target client \
-		-f shoggoth/dockerfiles/tools \
+		-f shoggoth/data/dockerfiles/tools \
 		-t $(TOOLS_IMAGE_CLIENT) \
 		--progress plain \
 		.

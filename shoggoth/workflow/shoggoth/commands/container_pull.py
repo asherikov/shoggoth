@@ -42,6 +42,8 @@ CHECK_TIMEOUT = 60
 # the initial attempt. Override with SHOGGOTH_REGISTRY_PULL_WAIT (seconds).
 PULL_WAIT = PULL_TIMEOUT + 3 * 3600
 POLL_INTERVAL = 15
+SYNC_RETRY_INTERVAL = 60
+SYNC_RETRY_WAIT = 30 * 60
 
 # 404 is the "tag not cached" case and is idempotent; any other
 # code is a failure.
@@ -81,7 +83,9 @@ class ContainerPull:
         if not refs:
             die("container-pull: SHOGGOTH_REGISTRY_IMAGES is empty; pass "
                 "a comma-separated list of repo:tag refs")
-        for ref in refs:
+        total = len(refs)
+        for index, ref in enumerate(refs, 1):
+            print(f"[{index}/{total}] {ref}", flush=True)
             self._refresh(ref)
         if self.failures:
             die("container-pull: "
@@ -92,19 +96,9 @@ class ContainerPull:
     def _refresh(self, ref):
         name, reference, host, remote_name = self._parse_ref(ref)
         path = f"/v2/{name}/manifests/{reference}"
-        status, local_digest, local_headers, error = self._head(
-            f"{self.registry_url}{path}", CHECK_TIMEOUT)
-        if status == 404:
-            if self._evict(ref):
-                self._repull(ref)
-            return
-        if status != 200:
-            self._fail(ref, error or f"local HEAD returned HTTP {status}")
-            return
-        if not local_digest:
-            self._fail(ref, "local HEAD returned no digest")
-            return
-
+        upstream_path = f"/v2/{remote_name}/manifests/{reference}"
+        upstream_url = f"https://{host}{upstream_path}"
+        print(f"  upstream check: HEAD {upstream_url}", flush=True)
         status, remote_digest, error = self._head_upstream(
             host, remote_name, reference)
         if status != 200:
@@ -113,17 +107,42 @@ class ContainerPull:
         if not remote_digest:
             self._fail(ref, "upstream HEAD returned no digest")
             return
-        if local_digest == remote_digest:
+        print(f"  upstream: HTTP {status} {remote_digest}", flush=True)
+
+        local_url = f"{self.registry_url}{path}"
+        print(f"  local check: HEAD {local_url}", flush=True)
+        status, local_digest, local_headers, error = self._head(
+            local_url, CHECK_TIMEOUT)
+        if status == 404:
+            print("  local: HTTP 404 (not cached)", flush=True)
+        elif status != 200:
+            self._fail(ref, error or f"local HEAD returned HTTP {status}")
+            return
+        elif not local_digest:
+            self._fail(ref, "local HEAD returned no digest")
+            return
+        else:
+            print(f"  local: HTTP {status} {local_digest}", flush=True)
+
+        if status == 200 and local_digest == remote_digest:
             media_type = (local_headers.get("Content-Type", "")
                           if local_headers else "")
             if (media_type
                     and media_type.split(";")[0].strip()
                     not in INDEX_MEDIA_TYPES):
+                print("  remove: skipped (unchanged)", flush=True)
+                print("  pull: skipped (unchanged)", flush=True)
                 return
+            print("  local: index root unchanged; checking child manifests",
+                  flush=True)
+            print("  remove: skipped (local index unchanged)", flush=True)
+            print(f"  pull: GET {local_url}", flush=True)
             self._repull(ref)
             return
 
+        print(f"  remove: DELETE {local_url}", flush=True)
         if self._evict(ref):
+            print(f"  pull: GET {local_url}", flush=True)
             self._repull(ref)
 
     def _head(self, url, timeout, headers=None):
@@ -231,25 +250,51 @@ class ContainerPull:
         The sync outlives the client that started it, so a timeout is
         followed by re-requests until the manifest resolves or the
         budget expires: a request that arrives while the sync is in
-        flight joins it and is answered when it commits. Any completed
-        response -- including an error status -- is final.
+        flight joins it and is answered when it commits. A 503 is
+        zot's opaque sync-failure response and may be transient, so it
+        is retried once per minute for up to 30 minutes. Other
+        completed responses are final.
         """
-        deadline = time.monotonic() + self.pull_wait
-        waiting = False
+        pull_deadline = time.monotonic() + self.pull_wait
+        sync_retry_deadline = None
+        last_result = (0, b"", "", True)
+        timeout_logged = False
         while True:
+            deadline = pull_deadline
+            if sync_retry_deadline is not None:
+                deadline = min(deadline, sync_retry_deadline)
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                return 0, b"", "", True
-            status, body, media_type, timed_out = self._request(
+                return last_result
+            result = self._request(
                 "GET", path, min(PULL_TIMEOUT, remaining))
-            if status != 0 or not timed_out:
-                return status, body, media_type, timed_out
-            if not waiting:
-                waiting = True
-                print(f"waiting for {label}: zot's on-demand sync "
-                      f"continues in the background, re-checking every "
-                      f"{POLL_INTERVAL}s")
-            time.sleep(POLL_INTERVAL)
+            status, _, _, timed_out = result
+            if status != 503 and not (status == 0 and timed_out):
+                return result
+            last_result = result
+            now = time.monotonic()
+            if status == 503:
+                if sync_retry_deadline is None:
+                    sync_retry_deadline = now + SYNC_RETRY_WAIT
+                    print(f"registry returned HTTP 503 for {label}; "
+                          f"retrying every {SYNC_RETRY_INTERVAL}s for up to "
+                          f"{SYNC_RETRY_WAIT // 60} minutes")
+                interval = SYNC_RETRY_INTERVAL
+                deadline = min(pull_deadline, sync_retry_deadline)
+            else:
+                if not timeout_logged:
+                    timeout_logged = True
+                    print(f"waiting for {label}: zot's on-demand sync "
+                          f"continues in the background, re-checking every "
+                          f"{POLL_INTERVAL}s")
+                interval = POLL_INTERVAL
+                deadline = pull_deadline
+                if sync_retry_deadline is not None:
+                    deadline = min(deadline, sync_retry_deadline)
+            remaining = deadline - now
+            if remaining <= 0:
+                return last_result
+            time.sleep(min(interval, remaining))
 
     def _reason(self, status, timed_out):
         if timed_out:

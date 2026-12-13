@@ -14,9 +14,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
-    app.kubernetes.io/component: cdash-app-key
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    app: cdash
+    app.kubernetes.io/component: cdash
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 spec:
   secretStoreRef:
     name: shoggoth-openbao
@@ -24,6 +25,14 @@ spec:
   target:
     name: cdash-app-key
     creationPolicy: Owner
+    template:
+      metadata:
+        labels:
+          {{- include "shoggoth.labels" . | nindent 10 }}
+          app: cdash
+          app.kubernetes.io/component: cdash
+          shoggoth.io/group: git-ci
+          shoggoth.io/exposure: vpn
   data:
     - secretKey: app-key
       remoteRef:

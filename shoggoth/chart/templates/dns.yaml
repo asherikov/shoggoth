@@ -26,7 +26,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: dns
     app.kubernetes.io/component: dns
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: helpers
+    shoggoth.io/exposure: vpn
 data:
   Corefile: |
     .:53 {
@@ -65,7 +66,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: dns
     app.kubernetes.io/component: dns
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: helpers
+    shoggoth.io/exposure: vpn
 spec:
   clusterIP: {{ .Values.identity.dnsIp }}
   selector:
@@ -90,7 +92,8 @@ metadata:
     app: dns
     kube-diagrams.io/icon: diagrams.alibabacloud.web.Dns
     app.kubernetes.io/component: dns
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: helpers
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   strategy:
@@ -104,7 +107,8 @@ spec:
         {{- include "shoggoth.selectorLabels" . | nindent 8 }}
         app: dns
         app.kubernetes.io/component: dns
-        shoggoth.io/exposure: internal
+        shoggoth.io/group: helpers
+        shoggoth.io/exposure: vpn
     spec:
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
       containers:

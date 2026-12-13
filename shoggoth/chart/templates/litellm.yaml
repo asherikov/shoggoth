@@ -4,8 +4,7 @@
   The `litellm-templates` ConfigMap ships the *template* form of config.yaml.
   `${OLLAMA_CLOUD_TOKEN}`, `${GITEA_SLAVE_TOKEN}` and `${CRAWL4AI_API_TOKEN}`
   stay literal and are expanded at *pod* runtime by the render-config
-  initContainer
-  (templates/render-config.yaml); nothing expands them on the way through
+  init container's inline envsubst; nothing expands them on the way through
   Helm, because there is no envsubst pass over the rendered manifests. The
   SHOGGOTH_AI_DEFAULT_* vars are not in that class: they are .Values.ai.*,
   filled by Helm at render time.
@@ -21,7 +20,7 @@ metadata:
     app: litellm
     app.kubernetes.io/component: litellm
     shoggoth.io/group: ai
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
   annotations:
     helm.sh/resource-policy: keep
 spec:
@@ -42,7 +41,7 @@ metadata:
     app: litellm
     app.kubernetes.io/component: litellm
     shoggoth.io/group: ai
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: litellm
@@ -62,7 +61,7 @@ metadata:
     kube-diagrams.io/icon: diagrams.azure.aimachinelearning.AzureOpenai
     app.kubernetes.io/component: litellm
     shoggoth.io/group: ai
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   selector:
@@ -75,7 +74,7 @@ spec:
         app: litellm
         app.kubernetes.io/component: litellm
         shoggoth.io/group: ai
-        shoggoth.io/exposure: internal
+        shoggoth.io/exposure: vpn
       annotations:
         secret.reloader.stakater.com/reload: gitea-slave-token,ai-default-token,crawl4ai-token
     spec:
@@ -100,12 +99,14 @@ spec:
             secretKeyRef:
               name: crawl4ai-token
               key: token
-        - name: RENDER_VARS
-          value: ${OLLAMA_CLOUD_TOKEN}${GITEA_SLAVE_TOKEN}${CRAWL4AI_API_TOKEN}
         command:
         - bash
         - -c
-        - exec /tmpl/render.sh
+        args:
+        - |
+          set -euo pipefail
+          exec envsubst '${OLLAMA_CLOUD_TOKEN}${GITEA_SLAVE_TOKEN}${CRAWL4AI_API_TOKEN}' \
+            < /templates/config.yaml > /rendered/config.yaml
         resources:
           requests:
             memory: 32Mi
@@ -119,9 +120,6 @@ spec:
           readOnly: true
         - name: rendered-config
           mountPath: /rendered
-        - name: render-script
-          mountPath: /tmpl
-          readOnly: true
       - name: wait-bootstrap
         image: asherikov/shoggoth_tools:host
         imagePullPolicy: IfNotPresent
@@ -295,10 +293,6 @@ spec:
       - name: templates
         configMap:
           name: litellm-templates
-      - name: render-script
-        configMap:
-          name: shoggoth-render-config
-          defaultMode: 493
       - name: rendered-config
         emptyDir: {}
       serviceAccountName: litellm
@@ -313,7 +307,7 @@ metadata:
     app: litellm
     app.kubernetes.io/component: litellm
     shoggoth.io/group: ai
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -325,7 +319,7 @@ metadata:
     app: litellm
     app.kubernetes.io/component: litellm
     shoggoth.io/group: ai
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 rules:
 # No `secrets` rule and no `externalsecrets` rule: the secrets this pod
 # needs (ai-default-token, gitea-slave-token, crawl4ai-token) are
@@ -370,7 +364,7 @@ metadata:
     app: litellm
     app.kubernetes.io/component: litellm
     shoggoth.io/group: ai
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -390,7 +384,7 @@ metadata:
     app: litellm
     app.kubernetes.io/component: litellm
     shoggoth.io/group: ai
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 data:
   config.yaml: |
     model_list:

@@ -1615,7 +1615,7 @@ pending — this document is research only.
   - + 30k+ stars, the de-facto terminal UI for K8s
   - + TUI for live cluster inspection (pods, services, logs, exec)
   - - terminal UI, not a static diagram generator — doesn't produce
-    the file artifacts needed for `docs/cluster.svg` review
+    the file artifacts needed for `docs/kube_diagrams.svg` review
   - - no manifest-file mode (operates on live cluster only)
 - <https://github.com/vmware-tanzu/octant> (Apache 2.0)
   - + 6k stars, well-established web-based K8s dashboard
@@ -1815,7 +1815,7 @@ in the docs/ tree.
 - <https://github.com/philippemerle/KubeDiagrams> (Apache 2.0)
   - + the only hybrid tool with first-class offline AND live input —
     same CLI works on manifests OR `kubectl get -o yaml | kube-diagrams -`
-  - + could power both the static `docs/cluster.svg` (offline,
+  - + could power both the static `docs/kube_diagrams.svg` (offline,
     reproducible, committed) AND a one-shot `make clusterviz-live`
     (drift view, release-time check)
   - + see full feature list in the "Offline" section above — same tool
@@ -1886,7 +1886,7 @@ second.
     workaround. (The non-slim image also pins `USER updatecli`, uid 1000,
     which would break the in-place file rewrite for any other uid.)
     updatecli therefore runs from the `client` stage of
-    `shoggoth/dockerfiles/tools`, which is built FROM alpine and has no
+    `shoggoth/data/dockerfiles/tools`, which is built FROM alpine and has no
     `VOLUME /tmp` at all: `os.TempDir()` lands in the container's own /tmp,
     which the invoking uid can write, and the scratch is lost with the
     `--rm` container. That image
@@ -2130,7 +2130,7 @@ against all 50 cached renders plus four mutations, the schema URLs confirmed
 live, the strict-mode and duplicate-key walks clean. A CEL compile error
 would surface on the first real `make helm_lint_kube_linter` run, loudly.
 
-It runs from the `client` stage of `shoggoth/dockerfiles/tools` — the binary is
+It runs from the `client` stage of `shoggoth/data/dockerfiles/tools` — the binary is
 fetched from the upstream release asset, the version pinned in the Dockerfile's
 `ARG`s, and `make/lint.mk` spells the binary out because the image has no
 `ENTRYPOINT` — so kube-linter is not a host install and docker is the

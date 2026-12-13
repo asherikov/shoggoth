@@ -32,7 +32,7 @@ class GithubMirrorSync:
             die(self._conflict_summary())
 
     def _sync_org(self, github_org):
-        print(f"=== Syncing GitHub '{github_org}' to Gitea org '{github_org}' ===")
+        print(f"=== Synchronizing GitHub and Gitea org '{github_org}' ===")
 
         account = self.github.get(f"users/{github_org}")
         if account is None:
@@ -110,16 +110,16 @@ class GithubMirrorSync:
         self._record_failure(f"{github_org}/{repo_name}", "migration to Gitea failed")
         return False
 
-    def _github_refs(self, github_org, repo_name):
+    def _github_refs(self, github_org, repo_name, credential_helper=None):
         """Branch and tag heads from GitHub via `git ls-remote`.
 
-        One unauthenticated git request stands in for the per-repo
-        branches/tags REST calls, which exhaust the GitHub API quota for
-        orgs with more than ~30 repos (2 unauthenticated calls per repo,
-        60/hour limit).
+        One git request stands in for the per-repo branches/tags REST
+        calls, which exhaust the GitHub API quota for orgs with more
+        than ~30 repos.
         """
         ls_remote = Git().ls_remote(
-            f"https://github.com/{github_org}/{repo_name}.git", check=False)
+            f"https://github.com/{github_org}/{repo_name}.git",
+            credential_helper=credential_helper, check=False)
         if ls_remote.returncode != 0:
             return None
         branches, tags = {}, {}
@@ -137,20 +137,33 @@ class GithubMirrorSync:
 
     def _sync_existing_repo(self, github_org, repo_name, repo_data):
         gitea_repo = f"{github_org}/{repo_name}"
+        default_branch = repo_data.get("default_branch") or "main"
+        github_url = f"https://github.com/{github_org}/{repo_name}.git"
 
-        github_refs = self._github_refs(github_org, repo_name)
+        clones_dir = os.path.join(self.tmpdir, "clones")
+        credentials_dir = os.path.join(self.tmpdir, "credentials")
+        os.makedirs(clones_dir, exist_ok=True)
+        os.makedirs(credentials_dir, exist_ok=True)
+
+        github_cred_file = os.path.join(
+            credentials_dir, f"github-{repo_name}")
+        with open(github_cred_file, "w") as f:
+            f.write(f"https://x-access-token:{self.github.token}@github.com\n")
+        os.chmod(github_cred_file, 0o600)
+        github_helper = f"store --file={github_cred_file}"
+
+        github_refs = self._github_refs(github_org, repo_name, github_helper)
         if github_refs is None:
             self._record_failure(gitea_repo, "failed to list refs from GitHub (git ls-remote)")
+            os.unlink(github_cred_file)
             return "failed"
         github_by_name, github_tag_sha = github_refs
 
         gitea_branches = self.gitea.list_branches(gitea_repo) or []
 
-        if not github_by_name:
-            self._record_failure(gitea_repo, "GitHub repository has no branches")
-            return "failed"
-        if not gitea_branches:
-            self._record_failure(gitea_repo, "Gitea list_branches returned no branches")
+        if not github_by_name and not gitea_branches:
+            self._record_failure(gitea_repo, "GitHub and Gitea repositories have no branches")
+            os.unlink(github_cred_file)
             return "failed"
 
         gitea_tags = self.gitea.list_tags(gitea_repo) or []
@@ -158,28 +171,31 @@ class GithubMirrorSync:
         gitea_by_name = {b["name"]: b["commit"]["id"] for b in gitea_branches}
         gitea_tag_sha = {t["name"]: t["commit"]["sha"] for t in gitea_tags}
 
+        branch_names = github_by_name.keys() | {default_branch}
+        tag_names = github_tag_sha.keys() | gitea_tag_sha.keys()
         out_of_sync = [
-            name for name in github_by_name
-            if github_by_name[name] != gitea_by_name.get(name)
+            name for name in branch_names
+            if github_by_name.get(name) != gitea_by_name.get(name)
         ]
         out_of_sync += [
-            name for name in github_tag_sha
-            if github_tag_sha[name] != gitea_tag_sha.get(name)
+            name for name in tag_names
+            if github_tag_sha.get(name) != gitea_tag_sha.get(name)
         ]
 
         if not out_of_sync:
             print(f"Repository {github_org}/{repo_name} is up to date "
                   f"({len(github_by_name)} branch(es), {len(github_tag_sha)} tag(s) match), "
                   f"skipping")
+            os.unlink(github_cred_file)
             return "skipped"
 
-        print(f"Repository {github_org}/{repo_name}: {len(out_of_sync)} branch(es) differ "
-              f"from Gitea, syncing...")
+        print(f"Repository {github_org}/{repo_name}: {len(out_of_sync)} ref(s) differ "
+              f"between GitHub and Gitea, syncing...")
 
         clone_url = f"http://{self.gitea_host}/{github_org}/{repo_name}.git"
-        clone_dir = os.path.join(self.tmpdir, repo_name)
+        clone_dir = os.path.join(clones_dir, repo_name)
 
-        cred_file = os.path.join(self.tmpdir, f".git-credentials-{repo_name}")
+        cred_file = os.path.join(credentials_dir, f"gitea-{repo_name}")
         with open(cred_file, "w") as f:
             f.write(f"http://token:{self.gitea.token}@{self.gitea_host}\n")
         os.chmod(cred_file, 0o600)
@@ -195,76 +211,116 @@ class GithubMirrorSync:
         if clone.returncode != 0:
             self._record_failure(gitea_repo, "failed to clone from Gitea")
             os.unlink(cred_file)
+            os.unlink(github_cred_file)
             return "failed"
 
         fetch = Git(clone_dir).fetch_url_refspecs(
-            f"https://github.com/{github_org}/{repo_name}.git",
-            "+refs/heads/*:refs/remotes/github/*",
-            tags=True, quiet=True, check=False)
+            github_url,
+            "+refs/heads/*:refs/remotes/github/heads/*",
+            credential_helper=github_helper, quiet=True, check=False)
         if fetch.returncode != 0:
             self._record_failure(gitea_repo, "failed to fetch from GitHub")
             os.unlink(cred_file)
+            os.unlink(github_cred_file)
+            return "failed"
+        fetch_tags = Git(clone_dir).fetch_url_refspecs(
+            github_url,
+            "+refs/tags/*:refs/remotes/github/tags/*",
+            credential_helper=github_helper, quiet=True, check=False)
+        if fetch_tags.returncode != 0:
+            self._record_failure(gitea_repo, "failed to fetch tags from GitHub")
+            os.unlink(cred_file)
+            os.unlink(github_cred_file)
             return "failed"
 
-        changed_branches = []
+        gitea_branches_to_push = []
+        github_branches_to_push = []
         repo_had_conflicts = False
         clone_git = Git(clone_dir)
-        refs = clone_git.raw("for-each-ref", "--format=%(refname)",
-                              "refs/remotes/github/", check=False)
-        for ref in refs.stdout.strip().splitlines() if refs.stdout else []:
-            branch_name = ref.replace("refs/remotes/github/", "")
-            if branch_name == "HEAD":
+        for branch_name in sorted(branch_names):
+            local_ref = f"refs/heads/{branch_name}"
+            remote_ref = f"refs/remotes/github/heads/{branch_name}"
+            local_sha = gitea_by_name.get(branch_name)
+            remote_sha = github_by_name.get(branch_name)
+            if local_sha == remote_sha:
+                print(f"  Branch '{branch_name}' already up to date")
                 continue
-
-            remote_sha = clone_git.rev_parse(ref, check=False).stdout.strip()
-
-            local_check = clone_git.rev_parse_verify_quiet(
-                f"refs/heads/{branch_name}", check=False)
-            if local_check.returncode == 0:
-                local_sha = local_check.stdout.strip()
-                if local_sha == remote_sha:
-                    print(f"  Branch '{branch_name}' already up to date")
-                    continue
-                ancestor = clone_git.merge_base_is_ancestor(
-                    f"refs/heads/{branch_name}", ref, check=False)
-                if ancestor.returncode == 0:
-                    print(f"  Branch '{branch_name}': fast-forwarding")
-                    clone_git.branch(branch_name, ref, force=True,
-                                      check=False)
-                    changed_branches.append(branch_name)
-                else:
-                    print(f"  WARNING: Branch '{branch_name}' has diverged from GitHub, skipping (manual reconciliation needed)")
-                    repo_had_conflicts = True
+            if remote_sha is None:
+                print(f"  Branch '{branch_name}': pushing Gitea branch to GitHub")
+                github_branches_to_push.append(f"{local_ref}:{local_ref}")
+                continue
+            if local_sha is None:
+                print(f"  Branch '{branch_name}': creating Gitea branch from GitHub")
+                clone_git.branch(branch_name, remote_ref, check=False)
+                gitea_branches_to_push.append(f"{local_ref}:{local_ref}")
+                continue
+            if clone_git.merge_base_is_ancestor(local_ref, remote_ref,
+                                                 check=False).returncode == 0:
+                print(f"  Branch '{branch_name}': fast-forwarding Gitea")
+                clone_git.branch(branch_name, remote_ref, force=True, check=False)
+                gitea_branches_to_push.append(f"{local_ref}:{local_ref}")
+            elif clone_git.merge_base_is_ancestor(remote_ref, local_ref,
+                                                   check=False).returncode == 0:
+                if branch_name == default_branch:
+                    print(f"  Branch '{branch_name}': fast-forwarding GitHub")
+                    github_branches_to_push.append(f"{local_ref}:{local_ref}")
             else:
-                clone_git.branch(branch_name, ref, check=False)
-                changed_branches.append(branch_name)
+                print(f"  WARNING: Branch '{branch_name}' has diverged between GitHub and Gitea, skipping (manual reconciliation needed)")
+                repo_had_conflicts = True
 
         status = "ok"
-        if changed_branches:
-            print(f"  Pushing {len(changed_branches)} changed branch(es) to Gitea")
-            push = Git(clone_dir).push("origin", *changed_branches,
+        if gitea_branches_to_push:
+            print(f"  Pushing {len(gitea_branches_to_push)} changed branch(es) to Gitea")
+            push = Git(clone_dir).push("origin", *gitea_branches_to_push,
                                         credential_helper=cred_helper,
                                         check=False)
             if push.returncode != 0:
                 self._record_failure(gitea_repo, "failed to push branches to Gitea")
                 status = "failed"
         else:
-            print(f"  No changed branches to push")
+            print(f"  No changed branches to push to Gitea")
 
-        if status != "failed":
-            tags = Git(clone_dir).raw("tag", "--list", check=False)
-            if tags.stdout.strip():
-                tag_push = Git().raw("-c",
-                                      f"credential.helper={cred_helper}",
-                                      "-C", clone_dir, "push", "--quiet",
-                                      "--tags", "origin", check=False)
-                if tag_push.returncode != 0:
-                    self._record_failure(gitea_repo, "failed to push tags to Gitea")
-                    status = "failed"
-            else:
-                print(f"  No tags to push")
+        if github_branches_to_push:
+            print(f"  Pushing {len(github_branches_to_push)} changed branch(es) to GitHub")
+            push = Git(clone_dir).push(github_url, *github_branches_to_push,
+                                        credential_helper=github_helper,
+                                        check=False)
+            if push.returncode != 0:
+                self._record_failure(gitea_repo, "failed to push branches to GitHub")
+                status = "failed"
+        else:
+            print(f"  No changed branches to push to GitHub")
+
+        gitea_tags_to_push = set(gitea_tag_sha) - set(github_tag_sha)
+        github_tags_to_push = set(github_tag_sha) - set(gitea_tag_sha)
+        if set(gitea_tag_sha) & set(github_tag_sha):
+            for tag_name in sorted(set(gitea_tag_sha) & set(github_tag_sha)):
+                if gitea_tag_sha[tag_name] != github_tag_sha[tag_name]:
+                    print(f"  WARNING: Tag '{tag_name}' differs between GitHub and Gitea, skipping (manual reconciliation needed)")
+                    repo_had_conflicts = True
+
+        if gitea_tags_to_push:
+            tag_push = Git(clone_dir).push(
+                github_url,
+                *(f"refs/tags/{name}:refs/tags/{name}"
+                  for name in sorted(gitea_tags_to_push)),
+                credential_helper=github_helper, check=False)
+            if tag_push.returncode != 0:
+                self._record_failure(gitea_repo, "failed to push tags to GitHub")
+                status = "failed"
+
+        if github_tags_to_push:
+            tag_push = Git(clone_dir).push(
+                "origin",
+                *(f"refs/remotes/github/tags/{name}:refs/tags/{name}"
+                  for name in sorted(github_tags_to_push)),
+                credential_helper=cred_helper, check=False)
+            if tag_push.returncode != 0:
+                self._record_failure(gitea_repo, "failed to push tags to Gitea")
+                status = "failed"
 
         os.unlink(cred_file)
+        os.unlink(github_cred_file)
         if repo_had_conflicts:
             self.conflicts.append(gitea_repo)
         print(f"Synced {github_org}/{repo_name}")
@@ -282,11 +338,11 @@ class GithubMirrorSync:
         if self.repos_skipped:
             print(f"  Skipped (up to date): {self.repos_skipped}")
         if self.conflicts:
-            print(f"  With diverged branches: {len(self.conflicts)} (skipped, manual reconciliation needed)")
+            print(f"  With conflicted refs: {len(self.conflicts)} (skipped, manual reconciliation needed)")
         if self.repos_failed:
             print(f"  Failed:          {self.repos_failed}")
         if self.conflicts:
-            print(f"\nRepos with diverged branches (no automatic fix possible):")
+            print(f"\nRepos with conflicted refs (no automatic fix possible):")
             for repo in self.conflicts:
                 print(f"  - {repo}")
 
@@ -296,13 +352,13 @@ class GithubMirrorSync:
             lines.append(f"  - {repo}: {reason}")
         if self.conflicts:
             lines.append("")
-            lines.append(f"Additionally, {len(self.conflicts)} repo(s) have diverged branches (manual reconciliation needed):")
+            lines.append(f"Additionally, {len(self.conflicts)} repo(s) have conflicted refs (manual reconciliation needed):")
             for repo in self.conflicts:
                 lines.append(f"  - {repo}")
         return "\n".join(lines)
 
     def _conflict_summary(self):
-        lines = [f"github-mirror-sync completed with {len(self.conflicts)} repo(s) containing diverged branches (manual reconciliation needed):"]
+        lines = [f"github-mirror-sync completed with {len(self.conflicts)} repo(s) containing conflicted refs (manual reconciliation needed):"]
         for repo in self.conflicts:
             lines.append(f"  - {repo}")
         return "\n".join(lines)

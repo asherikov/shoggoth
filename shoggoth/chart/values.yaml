@@ -27,6 +27,7 @@ identity:
   domain: ""
   githubOrg: ""
   dnsIp: ""
+  k3sNodeIp: ""
   instanceDir: ""
 
 # Network ports. network.registry.hostPort is the host-side bind
@@ -63,6 +64,9 @@ workflow:
 # Gitea.
 gitea:
   serverTokenFileRef: ""
+
+github:
+  tokenFileRef: ""
 
 # LDAP base DN. Derived from identity.domain if left empty
 # (handled by templates/_helpers.tpl:shoggoth.ldapBaseDn).
@@ -145,7 +149,6 @@ services:
   redmine-db:                 { enabled: true }
   registry:                   { enabled: true }
   reloader:                   { enabled: true }
-  render-config:              { enabled: true }
   sandbox-spawner:            { enabled: true }
   secret-store:               { enabled: true }
   secret-store-write:         { enabled: true }

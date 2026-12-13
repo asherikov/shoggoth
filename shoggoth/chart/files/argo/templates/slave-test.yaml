@@ -28,6 +28,10 @@ metadata:
   name: slave-test
   namespace: shoggoth
   labels:
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
+    shoggoth.io/group: workflow
+    shoggoth.io/exposure: vpn
     app.kubernetes.io/part-of: shoggoth-argo
 spec:
   entrypoint: test
@@ -261,7 +265,7 @@ spec:
         exit $rc
       env:
       # OTEL_EXPORTER_OTLP_* is not re-wired here: the slave image
-      # bakes the endpoint/protocol/timeout (see shoggoth/dockerfiles/slave), and
+      # bakes the endpoint/protocol/timeout (see shoggoth/data/dockerfiles/slave), and
       # this pod carries the CoreDNS resolver that makes the short
       # `otelcol` name resolve.
       # Python's stdout is block-buffered when it is a pipe, so a check

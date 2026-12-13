@@ -1,0 +1,96 @@
+nodes:
+  - id: ["", shoggoth_client_anchor]
+    tags: [shoggoth_layout_compact]
+    scope: Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn
+    graphviz:
+      shape: point
+      width: "0.01"
+      height: "0.01"
+      fixedsize: "true"
+      label: ""
+      style: filled
+      color: transparent
+      fillcolor: transparent
+
+edges:
+  - link: [hh_diagrams_node, hh_diagrams_node, shoggoth_layout_link]
+    style: hh_diagrams_link
+    tags: []
+    graphviz:
+      color: transparent
+      style: solid
+      arrowhead: none
+      arrowsize: "0"
+      penwidth: "0"
+
+  - link: [client_apt, shoggoth_client_anchor, shoggoth_layout_client_apt]
+    tags: [shoggoth_layout_compact]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [client_ccache, shoggoth_client_anchor, shoggoth_layout_client_ccache]
+    tags: [shoggoth_layout_compact]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [client_git, shoggoth_client_anchor, shoggoth_layout_client_git]
+    tags: [shoggoth_layout_compact]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [ai_agent, shoggoth_client_anchor, shoggoth_layout_ai_agent]
+    tags: [shoggoth_layout_compact]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [client_browser, shoggoth_client_anchor, shoggoth_layout_client_browser]
+    tags: [shoggoth_layout_compact]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [client_pip, shoggoth_client_anchor, shoggoth_layout_client_pip]
+    tags: [shoggoth_layout_compact]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+
+  - link: [shoggoth_client_anchor, basic-memory-ui/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_basic_memory_ui]
+    tags: [shoggoth_layout_compact]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_anchor, dns/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_dns]
+    tags: [shoggoth_layout_compact]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_anchor, fusion/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_fusion]
+    tags: [shoggoth_layout_compact]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_anchor, gadget/shoggoth/DaemonSet/apps/v1, shoggoth_layout_anchor_gadget]
+    tags: [shoggoth_layout_compact]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_anchor, grafana/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_grafana]
+    tags: [shoggoth_layout_compact]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_anchor, it-tools/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_it_tools]
+    tags: [shoggoth_layout_compact]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_anchor, phpldapadmin/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_phpldapadmin]
+    tags: [shoggoth_layout_compact]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_anchor, slave-term/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_slave_term]
+    tags: [shoggoth_layout_compact]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true

@@ -263,11 +263,11 @@ class Gitea(HttpApiClient):
         Each returned thread is a dict with ``id`` (the root
         comment's id, the resolve target), ``review_id``, ``path``,
         ``line`` (the ``position`` value Gitea reports, i.e. the
-        file line the comment anchors to), ``body`` (all
-        participants combined as ``[login]: body`` blocks, sorted
-        by comment id) and ``commit_id`` (the root comment's
-        by comment id) and ``commit_id`` (the root comment's
-        ``CommitSHA``).
+        file line the comment anchors to), ``body`` (comment
+        bodies combined and sorted by comment id) and
+        ``commit_id`` (the root comment's ``CommitSHA``). Threads
+        are scoped by review, path and position, matching Gitea's
+        conversation model.
         Resolution is evaluated per THREAD, not per comment:
         Gitea resolves a conversation by writing
         ``resolve_doer_id`` onto the single root comment row
@@ -290,7 +290,11 @@ class Gitea(HttpApiClient):
             f"repos/{repo}/pulls/{pr_number}/reviews",
             params={"page": page, "limit": limit}))
 
-        all_comments = []
+        trusted_users = set(
+            params.shoggoth_trusted_users.split(","))
+        trusted_users.discard(slave_user)
+
+        threads = {}
         for review in all_reviews:
             review_id = review.get("id")
             if review_id is None:
@@ -298,21 +302,12 @@ class Gitea(HttpApiClient):
             comments = self._paginate(lambda page, limit: self.get(
                 f"repos/{repo}/pulls/{pr_number}/reviews/{review_id}/comments",
                 params={"page": page, "limit": limit}))
-            all_comments.extend(comments)
-
-        trusted_users = set(
-            params.shoggoth_trusted_users.split(","))
-        trusted_users.discard(slave_user)
-
-        threads = {}
-        for c in all_comments:
-            path = c.get("path", "unknown")
-            line = c.get("position")  # Gitea API uses "position", not "line"
-            if line is not None:
-                thread_key = (path, line)
-            else:
-                thread_key = (path, None, c.get("id"))
-            threads.setdefault(thread_key, []).append(c)
+            for c in comments:
+                path = c.get("path", "unknown")
+                line = c.get("position")
+                comment_id = c.get("id") if line is None else None
+                thread_key = (review_id, path, line, comment_id)
+                threads.setdefault(thread_key, []).append(c)
 
         result = []
         for thread_key, thread_comments in threads.items():
@@ -324,8 +319,7 @@ class Gitea(HttpApiClient):
                     if not is_command_comment(c.get("body", ""))]
                 if not thread_comments:
                     continue
-            path = thread_key[0]
-            line = thread_key[1] if len(thread_key) == 2 else None
+            review_id, path, line, _ = thread_key
             has_trusted = any(
                 c.get("user", {}).get("login") in trusted_users
                 for c in thread_comments)
@@ -334,12 +328,11 @@ class Gitea(HttpApiClient):
 
             thread_comments.sort(key=lambda c: c.get("id", 0))
             combined_body = "\n\n".join(
-                f"[{c.get('user', {}).get('login', 'unknown')}]: {c.get('body', '')}"
-                for c in thread_comments)
+                c.get("body", "") for c in thread_comments)
             root_comment = thread_comments[0]
             result.append({
                 "id": root_comment.get("id"),
-                "review_id": root_comment.get("review_id"),
+                "review_id": review_id,
                 "path": path,
                 "line": line,
                 "body": combined_body,
@@ -348,13 +341,13 @@ class Gitea(HttpApiClient):
 
         return result
 
-    def get_pr_review_thread(self, repo, pr_number, path, line,
+    def get_pr_review_thread(self, repo, pr_number, review_id, path, line,
                              is_command_comment=None):
         """Fetch a SINGLE review-comment thread on a PR,
-        identified by its ``(path, line)`` anchor. Returns
-        a thread dict with the combined body of all
-        participants, or ``None`` if no such thread
-        exists (or all its comments are resolved).
+        identified by its ``(review_id, path, line)`` anchor.
+        Returns a thread dict with the combined body of all
+        participants, or ``None`` if no such thread exists
+        (or all its comments are resolved).
 
         Reply-only: the triggering ``/do`` comment must
         be a reply to a specific review comment (so the
@@ -374,22 +367,11 @@ class Gitea(HttpApiClient):
         comments via MCP reads; a function that returns
         ONE thread, by contract, cannot leak the rest.
 
-        The Gitea REST API does not expose a
-        "list review comments filtered by
-        ``(path, line)``" endpoint — the closest
-        endpoints are
-        ``GET /repos/{owner}/{repo}/pulls/{index}/reviews``
-        (list reviews) and
-        ``GET /repos/{owner}/{repo}/pulls/{index}/reviews/{id}/comments``
-        (list comments in a review). We therefore
-        enumerate all reviews, fetch each review's
-        comments, and filter to the requested
-        ``(path, line)`` pair. The returned thread
-        combines every matching comment (root +
-        replies, across all reviews — a user can
-        reply to their own review comment via a
-        follow-up review, which is a separate
-        Gitea review with its own comment).
+        The Gitea REST API exposes comments for one review via
+        ``GET /repos/{owner}/{repo}/pulls/{index}/reviews/{id}/comments``.
+        Replies retain the parent comment's review id, so fetching
+        that review and filtering to ``(path, line)`` returns exactly
+        the requested conversation.
 
         Returned thread dict shape (matches
         ``get_unresolved_review_comments`` so the
@@ -405,39 +387,28 @@ class Gitea(HttpApiClient):
             ``path`` arg)
           - ``line``: the line (always equal to the
             ``line`` arg)
-          - ``body``: combined body, format
-            ``[login1]: body1\\n\\n[login2]: body2\\n…``,
-            sorted by comment id ascending
+          - ``body``: combined comment bodies, format
+            ``body1\\n\\nbody2\\n…``, sorted by comment id
+            ascending
 
-        Returns ``None`` if the PR has no review
-        comments at the requested ``(path, line)``
-        pair, the thread is resolved (Gitea writes
-        the resolver onto the conversation's root
-        comment row only -- see
-        ``get_unresolved_review_comments`` -- so any
-        comment carrying a resolver closes the whole
-        thread), or every comment in it is a
-        slash-command invocation dropped by
+        Returns ``None`` if the PR has no review comments at
+        the requested ``(review_id, path, line)`` anchor, the
+        thread is resolved (Gitea writes the resolver onto the
+        conversation's root comment row only -- see
+        ``get_unresolved_review_comments`` -- so any comment
+        carrying a resolver closes the whole thread), or every
+        comment in it is a slash-command invocation dropped by
         ``is_command_comment``.
         """
-        all_reviews = self._paginate(lambda page, limit: self.get(
-            f"repos/{repo}/pulls/{pr_number}/reviews",
+        if review_id is None:
+            return None
+        comments = self._paginate(lambda page, limit: self.get(
+            f"repos/{repo}/pulls/{pr_number}/reviews/{review_id}/comments",
             params={"page": page, "limit": limit}))
-
-        thread_comments = []
-        for review in all_reviews:
-            review_id = review.get("id")
-            if review_id is None:
-                continue
-            comments = self._paginate(lambda page, limit: self.get(
-                f"repos/{repo}/pulls/{pr_number}/reviews/{review_id}/comments",
-                params={"page": page, "limit": limit}))
-            for c in comments:
-                if c.get("path") != path:
-                    continue
-                if c.get("position") != line:
-                    continue
-                thread_comments.append(c)
+        thread_comments = [
+            c for c in comments
+            if c.get("path") == path and c.get("position") == line
+        ]
 
         if any(c.get("resolver") for c in thread_comments):
             return None
@@ -452,12 +423,11 @@ class Gitea(HttpApiClient):
 
         thread_comments.sort(key=lambda c: c.get("id", 0))
         combined_body = "\n\n".join(
-            f"[{c.get('user', {}).get('login', 'unknown')}]: {c.get('body', '')}"
-            for c in thread_comments)
+            c.get("body", "") for c in thread_comments)
         root_comment = thread_comments[0]
         return {
             "id": root_comment.get("id"),
-            "review_id": root_comment.get("review_id"),
+            "review_id": review_id,
             "path": path,
             "line": line,
             "body": combined_body,
@@ -480,13 +450,11 @@ class Gitea(HttpApiClient):
         ``GET /repos/{o}/{r}/pulls/{n}/reviews/{id}/comments``,
         which requires the review id in the path. This method
         enumerates reviews and per-review comments looking for
-        a match, paying the same N+1 cost as
-        ``get_pr_review_thread`` (the follow-up thread fetch
-        after this lookup also enumerates). Single-shot match
-        by ``comment.id`` is the cheapest reliable signal; the
-        alternative — relying on a heuristic like "newest code
-        comment in this PR" — would race against pending agent
-        runs from a parallel trigger.
+        a match. Single-shot match by ``comment.id`` is the
+        cheapest reliable signal; the alternative — relying on
+        a heuristic like "newest code comment in this PR" —
+        would race against pending agent runs from a parallel
+        trigger.
 
         Returns ``None`` when:
           - ``comment_id`` is falsy (no id on the webhook, e.g.
@@ -660,6 +628,11 @@ class Gitea(HttpApiClient):
             "body": body,
             "event": event,
         })
+
+    def reply_to_pr_review_comment(self, repo, pr_number, comment_id, body):
+        return self.post(
+            f"repos/{repo}/pulls/{pr_number}/comments/{comment_id}/replies",
+            {"body": body})
 
     def post_pr_review_with_inline(self, repo, pr_number, body, event,
                                     comments, commit_id):

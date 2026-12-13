@@ -69,18 +69,20 @@
     # Render — on the control node
     # -----------------------------------------------------------------------
     # envsubst with an explicit variable list, not a bare `envsubst`: the
-    # module's own `${registryPort}` and `${domain}` are Nix antiquotations,
-    # and a bare run would substitute them away into empty strings. Only the
-    # SHOGGOTH_* names are listed, so every Nix expression survives verbatim.
+    # module's own `${registryPort}`, `${domain}` and `${k3sNodeIP}` are Nix
+    # antiquotations, and a bare run would substitute them away into empty
+    # strings. Only the SHOGGOTH_* names are listed, so every Nix expression
+    # survives verbatim.
     - name: Render the NixOS module
       ansible.builtin.shell:
         cmd: >-
-          envsubst '${SHOGGOTH_DOMAIN}${SHOGGOTH_DNS_IP}${SHOGGOTH_REGISTRY_PORT}'
+          envsubst '${SHOGGOTH_DOMAIN}${SHOGGOTH_DNS_IP}${SHOGGOTH_NODE_IP}${SHOGGOTH_REGISTRY_PORT}'
           < {{ shoggoth_source_dir }}/shoggoth.nix
           > {{ shoggoth_host_render_dir }}/shoggoth.nix
       environment:
         SHOGGOTH_DOMAIN: "{{ identity.domain }}"
         SHOGGOTH_DNS_IP: "{{ identity.dnsIp }}"
+        SHOGGOTH_NODE_IP: "{{ identity.k3sNodeIp }}"
         SHOGGOTH_REGISTRY_PORT: "{{ network.registry.hostPort }}"
       delegate_to: localhost
       check_mode: false

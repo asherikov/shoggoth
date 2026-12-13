@@ -2,23 +2,136 @@
 #
 # This file is MERGED with the bundled default config
 # (https://github.com/philippemerle/KubeDiagrams/blob/main/bin/kube-diagrams.yaml) —
-# keys not present here are inherited unchanged. Only `clusters:` is
-# overridden below; `edges:`, `nodes:`, `cluster-resources:`, and
+# keys not present here are inherited unchanged. `clusters:` and `nodes:`
+# are overridden below; `edges:`, `cluster-resources:`, and
 # `default_namespace:` continue to come from the bundled defaults.
 #
 # What this overlay adds:
-#   A project-level clustering key. The only meaningful project-wide
-#   label on shoggoth resources is `app.kubernetes.io/part-of` (values:
-#   "shoggoth" for the main project, "external-secrets" for the ESO
-#   sub-stack). With this mapping the full cluster diagram groups
-#   resources by sub-project, which dramatically improves readability
-#   compared to the unbucketed default layout.
+#   Project, Helm chart, exposure, and functional group clustering. The
+#   exposure rule follows the bundled Helm chart rule so the generated scopes
+#   stay organized from coarse to fine.
+#   ExternalSecret and PushSecret references to SecretStores and Secrets,
+#   synthesizing target or source Secrets absent from static Helm renders.
 #
 # Passed to kube-diagrams via `-c $(CLUSTERVIZ_CONFIG)` (make/kube-diagrams.yaml).
 
 clusters:
+  - label: app.kubernetes.io/instance
+    show: false
+  - label: app.kubernetes.io/name
+    show: false
   - label: app.kubernetes.io/part-of
     title: "Project: {}"
+    before: app.kubernetes.io/instance
     recommended: true
     graph_attr:
       bgcolor: "#FFF3E0"
+  - label: shoggoth.io/exposure
+    title: "Exposure: {}"
+    after: helm.sh/chart
+    recommended: true
+    graph_attr:
+      bgcolor: "#FDF7E3"
+  - label: shoggoth.io/group
+    title: "Group: {}"
+    group: true
+    after: shoggoth.io/exposure
+    recommended: true
+    graph_attr:
+      bgcolor: "#ECE8F6"
+
+nodes:
+  ExternalSecret/external-secrets.io/v1:
+    scope: Namespaced
+    custom_icon: make/kube-diagrams-icons/ExternalSecret.png
+    nodes: |
+      secret_name = query_path(resource, "spec.target.name")
+      if secret_name is not None:
+          namespace = get_namespace(resource)
+          resource_id = f"{secret_name}/{namespace}/Secret/v1"
+          if resource_id not in resources:
+              nodes.append({
+                  "kind": "Secret",
+                  "apiVersion": "v1",
+                  "metadata": {
+                      "name": secret_name,
+                      "namespace": namespace,
+                      "labels": query_path(resource, "metadata.labels"),
+                      "annotations": query_path(resource, "metadata.annotations")
+                  }
+              })
+    edges: |
+      secret_store_ref = query_path(resource, "spec.secretStoreRef")
+      if secret_store_ref is not None:
+          edges.add_edge_to(
+              "spec.secretStoreRef",
+              secret_store_ref.get("name"),
+              secret_store_ref.get("namespace", get_namespace(resource)),
+              secret_store_ref.get("kind", "SecretStore"),
+              "external-secrets.io/v1",
+              "REFERENCE",
+              data=secret_store_ref
+          )
+      secret_name = query_path(resource, "spec.target.name")
+      if secret_name is not None:
+          edges.add_edge_to(
+              "spec.target.name",
+              secret_name,
+              get_namespace(resource),
+              "Secret",
+              "v1",
+              "REFERENCE"
+          )
+  ExternalSecret/external-secrets.io/v1alpha1: ExternalSecret/external-secrets.io/v1
+  ExternalSecret/external-secrets.io/v1beta1: ExternalSecret/external-secrets.io/v1
+
+  PushSecret/external-secrets.io/v1alpha1:
+    scope: Namespaced
+    diagram_node_classname: diagrams.k8s.podconfig.Secret
+    nodes: |
+      secret_ref = query_path(resource, "spec.selector.secret")
+      if secret_ref is not None:
+          secret_name = secret_ref.get("name")
+          namespace = secret_ref.get("namespace", get_namespace(resource))
+          resource_id = f"{secret_name}/{namespace}/Secret/v1"
+          if secret_name is not None and resource_id not in resources:
+              nodes.append({
+                  "kind": "Secret",
+                  "apiVersion": "v1",
+                  "metadata": {
+                      "name": secret_name,
+                      "namespace": namespace,
+                      "labels": query_path(resource, "metadata.labels"),
+                      "annotations": query_path(resource, "metadata.annotations")
+                  }
+              })
+    edges: |
+      for idx, secret_store_ref in enumerate(query_path(resource, "spec.secretStoreRefs", [])):
+          edges.add_edge_to(
+              f"spec.secretStoreRefs[{idx}]",
+              secret_store_ref.get("name"),
+              secret_store_ref.get("namespace", get_namespace(resource)),
+              secret_store_ref.get("kind", "SecretStore"),
+              "external-secrets.io/v1",
+              "REFERENCE",
+              data=secret_store_ref
+          )
+      secret_ref = query_path(resource, "spec.selector.secret")
+      if secret_ref is not None:
+          edges.add_edge_to(
+              "spec.selector.secret",
+              secret_ref.get("name"),
+              secret_ref.get("namespace", get_namespace(resource)),
+              "Secret",
+              "v1",
+              "REFERENCE",
+              data=secret_ref
+          )
+  PushSecret/external-secrets.io/v1: PushSecret/external-secrets.io/v1alpha1
+  PushSecret/external-secrets.io/v1beta1: PushSecret/external-secrets.io/v1alpha1
+
+  SecretStore/external-secrets.io/v1:
+    scope: Namespaced
+    custom_icon: make/kube-diagrams-icons/SecretStore.png
+  SecretStore/external-secrets.io/v1alpha1: SecretStore/external-secrets.io/v1
+  SecretStore/external-secrets.io/v1beta1: SecretStore/external-secrets.io/v1

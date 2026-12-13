@@ -1,5 +1,5 @@
 ---
-# github-mirror-sync — mirrors GitHub repositories into the local Gitea.
+# github-mirror-sync — synchronizes GitHub repositories with the local Gitea.
 # Invoked manually via `argo submit` from a developer shell.
 #
 # Single-flight via a synchronization mutex: a new submission queues in
@@ -12,6 +12,10 @@ metadata:
   name: github-mirror-sync
   namespace: shoggoth
   labels:
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
+    shoggoth.io/group: workflow
+    shoggoth.io/exposure: vpn
     app.kubernetes.io/part-of: shoggoth-argo
 spec:
   entrypoint: sync
@@ -61,6 +65,12 @@ spec:
         value: "{{workflow.parameters.SHOGGOTH_DOMAIN}}"
       - name: SHOGGOTH_GITHUB_ORG
         value: "{{workflow.parameters.SHOGGOTH_GITHUB_ORG}}"
+      - name: GITHUB_TOKEN
+        valueFrom:
+          secretKeyRef:
+            name: github-token
+            key: token
+            optional: true
       volumeMounts:
       - name: workflow-scripts
         mountPath: /shoggoth/workflow/scripts

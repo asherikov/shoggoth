@@ -18,6 +18,9 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app.kubernetes.io/component: git-cred-bootstrap
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 data:
   bootstrap.sh: |
     #!/usr/bin/env bash

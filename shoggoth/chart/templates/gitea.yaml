@@ -1,14 +1,14 @@
 {{- /*
   templates/gitea.yaml — Gitea server + its act_runner.
 
-  `gitea` (the server Deployment) and `gitea-runner` (act_runner) carry
-  their own `app:` labels and their own values keys (`services.gitea.enabled`
+  `gitea` (the server Deployment) and `gitea-runner` (act_runner) share
+  the `app: gitea` diagram-grouping label and carry their own values keys (`services.gitea.enabled`
   and `services.gitea-runner.enabled`), so either can be toggled independently
   via its own values key.
 
   Each service's resources are gated on its OWN key. The Deployments
   share no PVC and no ConfigMap: gitea-runner mounts only
-  `gitea-runner-templates`, `shoggoth-render-config` and `shoggoth-shared-cache`
+  `gitea-runner-templates` and `shoggoth-shared-cache`
   — never `gitea-data` nor `gitea-init`. A union gate would mean nothing ever
   read `services.gitea.enabled`, so disabling that key would print success
   while Deployment/gitea and Service/git kept serving (the gitea
@@ -67,8 +67,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: gitea
     app.kubernetes.io/component: gitea
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
   annotations:
     helm.sh/resource-policy: keep
 spec:
@@ -88,8 +88,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: gitea
     app.kubernetes.io/component: gitea
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 data:
   init.sh: |
     #!/bin/sh
@@ -283,8 +283,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: gitea
     app.kubernetes.io/component: gitea
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: gitea
@@ -306,8 +306,8 @@ metadata:
     app: gitea
     kube-diagrams.io/icon: diagrams.onprem.vcs.Gitea
     app.kubernetes.io/component: gitea
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   selector:
@@ -317,8 +317,8 @@ spec:
     metadata:
       labels:
         app: gitea
-        shoggoth.io/group: workflow
-        shoggoth.io/exposure: internal
+        shoggoth.io/group: git-ci
+        shoggoth.io/exposure: vpn
       annotations:
         secret.reloader.stakater.com/reload: openldap-ldapauth-password,openldap-admin-password,authelia-secrets
     spec:
@@ -566,11 +566,11 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
-    app: gitea-runner
+    app: gitea
     kube-diagrams.io/icon: diagrams.onprem.ci.GithubActions
     app.kubernetes.io/component: gitea
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   selector:
@@ -580,41 +580,12 @@ spec:
     metadata:
       labels:
         app: gitea-runner
-        shoggoth.io/group: workflow
-        shoggoth.io/exposure: internal
+        shoggoth.io/group: git-ci
+        shoggoth.io/exposure: vpn
       annotations:
         secret.reloader.stakater.com/reload: gitea-runner-token
     spec:
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
-      initContainers:
-      - name: render-config
-        image: asherikov/shoggoth_tools:host
-        imagePullPolicy: IfNotPresent
-        env:
-        - name: SHOGGOTH_DOMAIN
-          value: {{ .Values.identity.domain }}
-        - name: RENDER_VARS
-          value: {{ .Values.identity.domain }}
-        command:
-        - bash
-        - -c
-        - exec /tmpl/render.sh
-        resources:
-          requests:
-            memory: 32Mi
-            cpu: 50m
-          limits:
-            memory: 64Mi
-            cpu: 200m
-        volumeMounts:
-        - name: templates
-          mountPath: /templates
-          readOnly: true
-        - name: rendered-config
-          mountPath: /rendered
-        - name: render-script
-          mountPath: /tmpl
-          readOnly: true
       containers:
       - name: runner
         image: gitea/runner:6.0.0
@@ -651,7 +622,7 @@ spec:
         volumeMounts:
         - name: data
           mountPath: /data
-        - name: rendered-config
+        - name: runner-config
           mountPath: /shoggoth/rendered
           readOnly: true
         - name: runner-token
@@ -673,8 +644,9 @@ spec:
         - name: shared-cache
           mountPath: /cache
       volumes:
-      - name: rendered-config
-        emptyDir: {}
+      - name: runner-config
+        configMap:
+          name: gitea-runner-templates
       - name: data
         hostPath:
           path: /var/lib/rancher/k3s/storage/{{ .Values.identity.instanceDir }}/gitea-runner-data
@@ -682,13 +654,6 @@ spec:
       - name: runner-token
         secret:
           secretName: gitea-runner-token
-      - name: templates
-        configMap:
-          name: gitea-runner-templates
-      - name: render-script
-        configMap:
-          name: shoggoth-render-config
-          defaultMode: 493
       # Same hostPath slave-dind's dind container writes the daemon socket
       # to (see the slave-dind chart template). DirectoryOrCreate so the
       # first start on a fresh node does not fail.
@@ -712,8 +677,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: gitea
     app.kubernetes.io/component: gitea
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 {{- end }}
 {{- if (include "shoggoth.isServiceEnabled" (list . "gitea-runner")) }}
 ---
@@ -724,10 +689,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
-    app: gitea-runner
+    app: gitea
     app.kubernetes.io/component: gitea
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 {{- end }}
 ---
 {{- if (include "shoggoth.isServiceEnabled" (list . "gitea-runner")) }}
@@ -740,8 +705,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: gitea
     app.kubernetes.io/component: gitea
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 data:
   config.yaml: |
     log:
@@ -781,7 +746,8 @@ data:
       github_mirror: ''
       default_image: ""
       labels:
-        - "ubuntu-latest:docker://registry.{{ .Values.identity.domain }}/slave:noble"
+        - "ubuntu-latest:docker://registry.{{ .Values.identity.domain }}/slave:resolute"
+        - "ubuntu-26.04:docker://registry.{{ .Values.identity.domain }}/slave:resolute"
         - "ubuntu-24.04:docker://registry.{{ .Values.identity.domain }}/slave:noble"
         - "ubuntu-22.04:docker://registry.{{ .Values.identity.domain }}/slave:jammy"
     cache:
@@ -827,6 +793,7 @@ data:
       # images via docker-in-docker go through slave-dind's dedicated DinD
       # path, not through the runner.
       privileged: false
+      options: --security-opt seccomp=unconfined
 {{- end }}
 ---
 {{- if (include "shoggoth.isServiceEnabled" (list . "gitea-runner")) }}
@@ -837,10 +804,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
-    app: gitea-runner
+    app: gitea
     app.kubernetes.io/component: gitea
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 spec:
   # Headless: job pods need to reach the runner's cache server by DNS name
   # (gitea-runner.{{ .Release.Namespace }}.svc.cluster.local). A headless Service

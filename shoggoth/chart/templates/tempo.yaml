@@ -17,7 +17,7 @@ metadata:
     app: tempo
     app.kubernetes.io/component: tempo
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 data:
   config.yaml: |
     stream_over_http_enabled: true
@@ -96,7 +96,7 @@ metadata:
     app: tempo
     app.kubernetes.io/component: tempo
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: tempo
@@ -118,7 +118,7 @@ metadata:
     app: tempo
     app.kubernetes.io/component: tempo
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
   annotations:
     helm.sh/resource-policy: keep
 spec:
@@ -140,7 +140,7 @@ metadata:
     kube-diagrams.io/icon: diagrams.onprem.tracing.Tempo
     app.kubernetes.io/component: tempo
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   serviceName: tempo
   replicas: 1
@@ -154,7 +154,7 @@ spec:
         app: tempo
         app.kubernetes.io/component: tempo
         shoggoth.io/group: telemetry
-        shoggoth.io/exposure: internal
+        shoggoth.io/exposure: vpn
     spec:
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
       terminationGracePeriodSeconds: 30
@@ -222,9 +222,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: tempo
     app.kubernetes.io/component: tempo
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   podSelector:
     matchLabels:

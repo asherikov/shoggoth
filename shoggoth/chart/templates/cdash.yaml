@@ -5,12 +5,10 @@
   `cdash-storage` (Laravel storage/uploads/logs, mounted by the cdash
   Deployment). Both use the `local-path` StorageClass.
 
-  The cdash-db Service, StatefulSet and ServiceAccount carry no `app:` label
-  on their metadata — only on their pods, where the Service and StatefulSet
-  selectors match on it. That label is what gives a workload its
-  `Application:` box in the applications view, and nothing functional moves,
-  because selectors read the pod template labels, not the controller's own
-  metadata.
+  The cdash-db Service, StatefulSet and ServiceAccount carry `app: cdash` on
+  their metadata so KubeDiagrams groups them with the CDash application. Their
+  pods keep `app: cdash-db`, which the Service and StatefulSet selectors match;
+  controller metadata labels do not affect those selectors.
 
   The `cdash-init` ConfigMap runs from the cdash container's postStart hook:
   it seeds the `slave` user and mints a FULL_ACCESS API token, then writes it
@@ -45,8 +43,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: cdash
     app.kubernetes.io/component: cdash
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
   annotations:
     helm.sh/resource-policy: keep
 spec:
@@ -66,8 +64,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: cdash
     app.kubernetes.io/component: cdash
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
   annotations:
     helm.sh/resource-policy: keep
 spec:
@@ -87,8 +85,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: cdash
     app.kubernetes.io/component: cdash
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 data:
   entrypoint-wrapper.sh: |
     #!/usr/bin/env bash
@@ -108,8 +106,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: cdash
     app.kubernetes.io/component: cdash
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 data:
   init.sh: |
     #!/usr/bin/env bash
@@ -248,7 +246,7 @@ data:
     SECRET_URL="${K8S_API}/api/v1/namespaces/${SHOGGOTH_NAMESPACE}/secrets/cdash-api-token"
     SECRETS_URL="${K8S_API}/api/v1/namespaces/${SHOGGOTH_NAMESPACE}/secrets"
     TOKEN_B64="$(printf '%s' "${RAW_TOKEN}" | base64 -w0)"
-    SECRET_MANIFEST="{\"apiVersion\":\"v1\",\"kind\":\"Secret\",\"metadata\":{\"name\":\"cdash-api-token\",\"namespace\":\"${SHOGGOTH_NAMESPACE}\"},\"type\":\"Opaque\",\"data\":{\"token\":\"${TOKEN_B64}\"}}"
+    SECRET_MANIFEST="{\"apiVersion\":\"v1\",\"kind\":\"Secret\",\"metadata\":{\"name\":\"cdash-api-token\",\"namespace\":\"${SHOGGOTH_NAMESPACE}\",\"labels\":{\"app.kubernetes.io/component\":\"cdash-api-token\",\"shoggoth.io/group\":\"git-ci\",\"shoggoth.io/exposure\":\"vpn\"}},\"type\":\"Opaque\",\"data\":{\"token\":\"${TOKEN_B64}\"}}"
     K8S_RESP="$(mktemp)"
     K8S_CODE="$(curl -sS --cacert "${SA_CA_PATH}" -w '%{http_code}' -o "${K8S_RESP}" \
         -X PUT \
@@ -282,9 +280,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: cdash
     app.kubernetes.io/component: cdash
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: cdash-db
@@ -302,9 +301,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: cdash
     app.kubernetes.io/component: cdash
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 spec:
   serviceName: cdash-db
   replicas: 1
@@ -317,8 +317,8 @@ spec:
         {{- include "shoggoth.selectorLabels" . | nindent 8 }}
         app: cdash-db
         app.kubernetes.io/component: cdash
-        shoggoth.io/group: workflow
-        shoggoth.io/exposure: internal
+        shoggoth.io/group: git-ci
+        shoggoth.io/exposure: vpn
     spec:
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
       containers:
@@ -391,8 +391,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: cdash
     app.kubernetes.io/component: cdash
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: cdash
@@ -411,8 +411,8 @@ metadata:
     app: cdash
     kube-diagrams.io/icon: diagrams.aws.management.TrustedAdvisorChecklist
     app.kubernetes.io/component: cdash
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   selector:
@@ -424,8 +424,8 @@ spec:
         {{- include "shoggoth.selectorLabels" . | nindent 8 }}
         app: cdash
         app.kubernetes.io/component: cdash
-        shoggoth.io/group: workflow
-        shoggoth.io/exposure: internal
+        shoggoth.io/group: git-ci
+        shoggoth.io/exposure: vpn
       annotations:
         secret.reloader.stakater.com/reload: cdash-db-password,cdash-app-key,openldap-ldapauth-password,openldap-slave-password,authelia-secrets
     spec:
@@ -726,9 +726,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: cdash
     app.kubernetes.io/component: cdash
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 {{- end }}
 ---
 {{- if (include "shoggoth.isServiceEnabled" (list . "cdash")) }}
@@ -741,7 +742,7 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: cdash
     app.kubernetes.io/component: cdash
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 {{- end }}
 {{- end }}

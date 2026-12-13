@@ -13,7 +13,7 @@ metadata:
     app: headroom
     app.kubernetes.io/component: headroom
     shoggoth.io/group: ai
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -25,7 +25,7 @@ metadata:
     app: headroom
     app.kubernetes.io/component: headroom
     shoggoth.io/group: ai
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
   annotations:
     helm.sh/resource-policy: keep
 spec:
@@ -46,7 +46,7 @@ metadata:
     app: headroom
     app.kubernetes.io/component: headroom
     shoggoth.io/group: ai
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: headroom
@@ -66,7 +66,7 @@ metadata:
     app: headroom
     app.kubernetes.io/component: headroom
     shoggoth.io/group: ai
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   revisionHistoryLimit: 2
@@ -80,7 +80,7 @@ spec:
         app: headroom
         app.kubernetes.io/component: headroom
         shoggoth.io/group: ai
-        shoggoth.io/exposure: internal
+        shoggoth.io/exposure: vpn
     spec:
       serviceAccountName: headroom
       automountServiceAccountToken: false

@@ -1,0 +1,280 @@
+edges:
+  - link: [hh_diagrams_node, hh_diagrams_node, shoggoth_service_dependency]
+    style: hh_diagrams_link
+    tags: []
+    graphviz:
+      color: darkgrey
+      style: dotted
+
+  - link: [hh_diagrams_node, hh_diagrams_node, shoggoth_cache]
+    style: hh_diagrams_link
+    tags: []
+    graphviz:
+      color: "#B45309"
+      style: dotted
+
+  - link: [hh_diagrams_node, hh_diagrams_node, shoggoth_telemetry]
+    style: hh_diagrams_link
+    tags: []
+    graphviz:
+      color: "#5F15BA"
+      style: dotted
+
+  - link: [hh_diagrams_node, hh_diagrams_node, shoggoth_proxy_service]
+    style: hh_diagrams_link
+    tags: []
+    graphviz:
+      color: "#0765D8"
+      style: dotted
+
+  - link: [hh_diagrams_node, hh_diagrams_node, shoggoth_api_call]
+    style: hh_diagrams_link
+    tags: []
+    graphviz:
+      color: "#2E7D32"
+      style: dotted
+
+  - link: [hh_diagrams_node, hh_diagrams_node, shoggoth_authentication]
+    style: hh_diagrams_link
+    tags: []
+    graphviz:
+      color: "#C2410C"
+      style: dotted
+
+  - link: [gitea-runner/shoggoth/Deployment/apps/v1, gitea/shoggoth/Deployment/apps/v1, shoggoth_gitea_gitea_runner]
+    style_notag: shoggoth_service_dependency
+  - link: [gitea-runner/shoggoth/Deployment/apps/v1, git-pages/shoggoth/Deployment/apps/v1, shoggoth_gitea_runner_git_pages]
+    style_notag: shoggoth_api_call
+  - link: [mcp-gitea/shoggoth/Deployment/apps/v1, gitea/shoggoth/Deployment/apps/v1, shoggoth_mcp_gitea_gitea]
+    style_notag: shoggoth_api_call
+  - link: [slave-term/shoggoth/Deployment/apps/v1, apt-cache/shoggoth/Deployment/apps/v1, shoggoth_slave_term_apt_cache]
+    style_notag: shoggoth_cache
+  - link: [slave-term/shoggoth/Deployment/apps/v1, gitea/shoggoth/Deployment/apps/v1, shoggoth_slave_term_gitea]
+    style_notag: shoggoth_api_call
+  - link: [slave-term/shoggoth/Deployment/apps/v1, web-internal/shoggoth/Deployment/apps/v1, shoggoth_slave_term_web_internal]
+    style_notag: shoggoth_service_dependency
+  - link: [slave-term/shoggoth/Deployment/apps/v1, git-pages/shoggoth/Deployment/apps/v1, shoggoth_slave_term_git_pages]
+    style_notag: shoggoth_api_call
+  - link: [slave-term/shoggoth/Deployment/apps/v1, litellm/shoggoth/Deployment/apps/v1, shoggoth_slave_term_litellm]
+    style_notag: shoggoth_api_call
+  - link: [slave-term/shoggoth/Deployment/apps/v1, cdash/shoggoth/Deployment/apps/v1, shoggoth_slave_term_cdash]
+    style_notag: shoggoth_api_call
+  - link: [gitea-runner/shoggoth/Deployment/apps/v1, slave-dind/shoggoth/Deployment/apps/v1, shoggoth_gitea_runner_slave_dind]
+    style_notag: shoggoth_api_call
+  - link: [slave-dind/shoggoth/Deployment/apps/v1, registry/shoggoth/Deployment/apps/v1, shoggoth_slave_dind_registry]
+    style_notag: shoggoth_api_call
+  - link: [slave-dind/shoggoth/Deployment/apps/v1, gitea/shoggoth/Deployment/apps/v1, shoggoth_slave_dind_gitea]
+    style_notag: shoggoth_service_dependency
+  - link: [litellm/shoggoth/Deployment/apps/v1, localai/shoggoth/Deployment/apps/v1, shoggoth_litellm_localai]
+    style_notag: shoggoth_proxy_service
+  - link: [web-external/shoggoth/Deployment/apps/v1, wireguard/shoggoth/Deployment/apps/v1, shoggoth_web_external_wireguard]
+    style_notag: shoggoth_proxy_service
+  - link: [openldap/shoggoth/Deployment/apps/v1, openbao/shoggoth/StatefulSet/apps/v1, shoggoth_openldap_openbao]
+    style_notag: shoggoth_service_dependency
+  - link: [phpldapadmin/shoggoth/Deployment/apps/v1, openldap/shoggoth/Deployment/apps/v1, shoggoth_phpldapadmin_openldap]
+    style_notag: shoggoth_authentication
+  - link: [gitea/shoggoth/Deployment/apps/v1, openldap/shoggoth/Deployment/apps/v1, shoggoth_gitea_openldap]
+    style_notag: shoggoth_authentication
+  - link: [redmine/shoggoth/Deployment/apps/v1, openldap/shoggoth/Deployment/apps/v1, shoggoth_redmine_openldap]
+    style_notag: shoggoth_authentication
+  - link: [cdash/shoggoth/Deployment/apps/v1, openldap/shoggoth/Deployment/apps/v1, shoggoth_cdash_openldap]
+    style_notag: shoggoth_authentication
+  - link: [cdash/shoggoth/Deployment/apps/v1, cdash-db/shoggoth/StatefulSet/apps/v1, shoggoth_cdash_cdash_db]
+    style_notag: shoggoth_service_dependency
+  - link: [redmine/shoggoth/Deployment/apps/v1, redmine-db/shoggoth/StatefulSet/apps/v1, shoggoth_redmine_redmine_db]
+    style_notag: shoggoth_service_dependency
+  - link: [gitea/shoggoth/Deployment/apps/v1, web-internal/shoggoth/Deployment/apps/v1, shoggoth_gitea_argo_workflow_controller]
+    style_notag: shoggoth_api_call
+  - link: [redmine/shoggoth/Deployment/apps/v1, web-internal/shoggoth/Deployment/apps/v1, shoggoth_redmine_argo_workflow_controller]
+    style_notag: shoggoth_api_call
+  - link: [basic-memory/shoggoth/Deployment/apps/v1, litellm/shoggoth/Deployment/apps/v1, shoggoth_basic_memory_litellm]
+    style_notag: shoggoth_api_call
+  - link: [litellm/shoggoth/Deployment/apps/v1, mcp-gitea/shoggoth/Deployment/apps/v1, shoggoth_litellm_mcp_gitea]
+    style_notag: shoggoth_proxy_service
+  - link: [litellm/shoggoth/Deployment/apps/v1, basic-memory/shoggoth/Deployment/apps/v1, shoggoth_litellm_basic_memory]
+    style_notag: shoggoth_proxy_service
+  - link: [gadget/shoggoth/DaemonSet/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_gadget_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [litellm/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_litellm_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [gitea/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_gitea_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [redmine/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_redmine_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [wireguard/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_wireguard_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [openbao/shoggoth/StatefulSet/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_openbao_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [otelcol/shoggoth/DaemonSet/apps/v1, victoria-metrics/shoggoth/Deployment/apps/v1, shoggoth_otelcol_victoria_metrics]
+    style_notag: shoggoth_telemetry
+  - link: [otelcol/shoggoth/DaemonSet/apps/v1, loki/shoggoth/Deployment/apps/v1, shoggoth_otelcol_loki]
+    style_notag: shoggoth_telemetry
+  - link: [otelcol/shoggoth/DaemonSet/apps/v1, tempo/shoggoth/StatefulSet/apps/v1, shoggoth_otelcol_tempo]
+    style_notag: shoggoth_telemetry
+  - link: [grafana/shoggoth/Deployment/apps/v1, victoria-metrics/shoggoth/Deployment/apps/v1, shoggoth_grafana_victoria_metrics]
+    style_notag: shoggoth_telemetry
+  - link: [grafana/shoggoth/Deployment/apps/v1, loki/shoggoth/Deployment/apps/v1, shoggoth_grafana_loki]
+    style_notag: shoggoth_telemetry
+  - link: [grafana/shoggoth/Deployment/apps/v1, tempo/shoggoth/StatefulSet/apps/v1, shoggoth_grafana_tempo]
+    style_notag: shoggoth_telemetry
+  - link: [tempo/shoggoth/StatefulSet/apps/v1, victoria-metrics/shoggoth/Deployment/apps/v1, shoggoth_tempo_victoria_metrics]
+    style_notag: shoggoth_telemetry
+
+  - link: [basic-memory-ui/shoggoth/Deployment/apps/v1, basic-memory/shoggoth/Deployment/apps/v1, shoggoth_basic_memory_ui_basic_memory]
+    style_notag: shoggoth_service_dependency
+  - link: [litellm/shoggoth/Deployment/apps/v1, crawl4ai/shoggoth/Deployment/apps/v1, shoggoth_litellm_crawl4ai]
+    style_notag: shoggoth_proxy_service
+  - link: [litellm/shoggoth/Deployment/apps/v1, headroom/shoggoth/Deployment/apps/v1, shoggoth_litellm_headroom]
+    style_notag: shoggoth_api_call
+
+  - link: [authelia/shoggoth/Deployment/apps/v1, openldap/shoggoth/Deployment/apps/v1, shoggoth_authelia_openldap]
+    style_notag: shoggoth_authentication
+  - link: [gitea/shoggoth/Deployment/apps/v1, authelia/shoggoth/Deployment/apps/v1, shoggoth_gitea_authelia]
+    style_notag: shoggoth_authentication
+  - link: [grafana/shoggoth/Deployment/apps/v1, authelia/shoggoth/Deployment/apps/v1, shoggoth_grafana_authelia]
+    style_notag: shoggoth_authentication
+  - link: [redmine/shoggoth/Deployment/apps/v1, authelia/shoggoth/Deployment/apps/v1, shoggoth_redmine_authelia]
+    style_notag: shoggoth_authentication
+  - link: [cdash/shoggoth/Deployment/apps/v1, authelia/shoggoth/Deployment/apps/v1, shoggoth_cdash_authelia]
+    style_notag: shoggoth_authentication
+  - link: [openbao/shoggoth/StatefulSet/apps/v1, authelia/shoggoth/Deployment/apps/v1, shoggoth_openbao_authelia]
+    style_notag: shoggoth_authentication
+
+  - link: [web-internal/shoggoth/Deployment/apps/v1, gitea/shoggoth/Deployment/apps/v1, shoggoth_web_internal_gitea]
+    style_notag: shoggoth_proxy_service
+  - link: [web-internal/shoggoth/Deployment/apps/v1, redmine/shoggoth/Deployment/apps/v1, shoggoth_web_internal_redmine]
+    style_notag: shoggoth_proxy_service
+  - link: [web-internal/shoggoth/Deployment/apps/v1, cdash/shoggoth/Deployment/apps/v1, shoggoth_web_internal_cdash]
+    style_notag: shoggoth_proxy_service
+  - link: [web-internal/shoggoth/Deployment/apps/v1, argo-server/shoggoth/Deployment/apps/v1, shoggoth_web_internal_argo_server]
+    style_notag: shoggoth_proxy_service
+  - link: [slave-term/shoggoth/Deployment/apps/v1, redmine/shoggoth/Deployment/apps/v1, shoggoth_slave_term_redmine]
+    style_notag: shoggoth_api_call
+
+  - link: [basic-memory/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_basic_memory_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [crawl4ai/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_crawl4ai_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [localai/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_localai_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [mcp-gitea/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_mcp_gitea_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [gitea-runner/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_gitea_runner_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [apt-cache/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_apt_cache_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [argo-server/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_argo_server_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [argo-workflow-controller/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_argo_workflow_controller_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [cdash/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_cdash_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [cdash-db/shoggoth/StatefulSet/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_cdash_db_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [git-pages/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_git_pages_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [grafana/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_grafana_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [loki/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_loki_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [openldap/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_openldap_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [phpldapadmin/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_phpldapadmin_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [redmine-db/shoggoth/StatefulSet/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_redmine_db_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [tempo/shoggoth/StatefulSet/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_tempo_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [victoria-metrics/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_victoria_metrics_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [web-internal/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_web_internal_otelcol]
+    style_notag: shoggoth_telemetry
+  - link: [web-external/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_web_external_otelcol]
+    style_notag: shoggoth_telemetry
+
+  - link: [client_apt, apt-cache/shoggoth/Deployment/apps/v1, shoggoth_client_apt_apt_cache]
+    style_notag: shoggoth_cache
+    graphviz:
+      constraint: false
+  - link: [client_ccache, web-internal/shoggoth/Deployment/apps/v1, shoggoth_client_ccache_web_internal]
+    style_notag: shoggoth_cache
+    graphviz:
+      constraint: false
+  - link: [client_git, gitea/shoggoth/Deployment/apps/v1, shoggoth_client_git_gitea]
+    style_notag: shoggoth_api_call
+    graphviz:
+      constraint: false
+  - link: [ai_agent, litellm/shoggoth/Deployment/apps/v1, shoggoth_ai_agent_litellm]
+    style_notag: shoggoth_api_call
+    graphviz:
+      constraint: false
+  - link: [client_browser, git-pages/shoggoth/Deployment/apps/v1, shoggoth_client_browser_git_pages]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      constraint: false
+  - link: [client_browser, gitea/shoggoth/Deployment/apps/v1, shoggoth_client_browser_gitea]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      constraint: false
+  - link: [client_browser, dns/shoggoth/Deployment/apps/v1, shoggoth_client_browser_dns]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      constraint: false
+  - link: [client_browser, web-internal/shoggoth/Deployment/apps/v1, shoggoth_client_browser_web_internal]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      constraint: false
+  - link: [client_browser, redmine/shoggoth/Deployment/apps/v1, shoggoth_client_browser_redmine]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      constraint: false
+  - link: [client_pip, web-internal/shoggoth/Deployment/apps/v1, shoggoth_client_pip_web_internal]
+    style_notag: shoggoth_cache
+    graphviz:
+      constraint: false
+  - link: [host_containerd, registry/shoggoth/Deployment/apps/v1, shoggoth_host_containerd_registry]
+    style_notag: shoggoth_api_call
+    graphviz:
+      constraint: false
+  - link: [client_browser, grafana/shoggoth/Deployment/apps/v1, shoggoth_client_browser_grafana]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      constraint: false
+  - link: [client_browser, cdash/shoggoth/Deployment/apps/v1, shoggoth_client_browser_cdash]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      constraint: false
+  - link: [client_browser, phpldapadmin/shoggoth/Deployment/apps/v1, shoggoth_client_browser_phpldapadmin]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      constraint: false
+  - link: [client_browser, web-external/shoggoth/Deployment/apps/v1, shoggoth_client_browser_web_external]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      constraint: false
+  - link: [client_vpn, wireguard/shoggoth/Deployment/apps/v1, shoggoth_client_vpn_wireguard]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      constraint: false
+  - link: [ai_agent, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_ai_agent_otelcol]
+    style_notag: shoggoth_telemetry
+    graphviz:
+      constraint: false
+  - link: [client_host, Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn, shoggoth_client_vpn]
+    tags: [shoggoth_layout_external]
+    style_notag: kube_diagrams_link_invisible
+    graphviz:
+      dir: forward
+      constraint: true
+  - link: [client_host, Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_public, shoggoth_client_public]
+    tags: [shoggoth_layout_external]
+    style_notag: kube_diagrams_link_invisible
+    graphviz:
+      dir: forward
+      constraint: true
+  - link: [host, Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_host, shoggoth_host_exposure]
+    tags: [shoggoth_layout_external]
+    style_notag: kube_diagrams_link_invisible
+    graphviz:
+      dir: forward
+      constraint: true

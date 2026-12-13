@@ -18,7 +18,7 @@ metadata:
     app: otelcol
     app.kubernetes.io/component: otelcol
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 data:
   config.yaml: |
     receivers:

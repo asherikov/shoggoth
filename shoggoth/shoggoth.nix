@@ -16,41 +16,41 @@ let
   registryPort = "${SHOGGOTH_REGISTRY_PORT}";
   # Pinned k3s node IP. Assigned to `lo` further down, which is what makes it
   # survive a network change — see the comment there for why loopback.
-  k3sNodeIP = "10.99.0.1";
+  k3sNodeIP = "${SHOGGOTH_NODE_IP}";
   k3sRegistries = pkgs.writeText "registries.yaml" ''
     mirrors:
       docker.io:
         endpoint:
-          - "http://localhost:${registryPort}"
+          - "http://${k3sNodeIP}:${registryPort}"
       ghcr.io:
         endpoint:
-          - "http://localhost:${registryPort}"
+          - "http://${k3sNodeIP}:${registryPort}"
       gcr.io:
         endpoint:
-          - "http://localhost:${registryPort}"
+          - "http://${k3sNodeIP}:${registryPort}"
       quay.io:
         endpoint:
-          - "http://localhost:${registryPort}"
+          - "http://${k3sNodeIP}:${registryPort}"
       mcr.microsoft.com:
         endpoint:
-          - "http://localhost:${registryPort}"
+          - "http://${k3sNodeIP}:${registryPort}"
       codeberg.org:
         endpoint:
-          - "http://localhost:${registryPort}"
+          - "http://${k3sNodeIP}:${registryPort}"
       docker.gitea.com:
         endpoint:
-          - "http://localhost:${registryPort}"
+          - "http://${k3sNodeIP}:${registryPort}"
       docker.angie.software:
         endpoint:
-          - "http://localhost:${registryPort}"
+          - "http://${k3sNodeIP}:${registryPort}"
       public.ecr.aws:
         endpoint:
-          - "http://localhost:${registryPort}"
+          - "http://${k3sNodeIP}:${registryPort}"
       registry.${domain}:
         endpoint:
-          - "http://localhost:${registryPort}"
+          - "http://${k3sNodeIP}:${registryPort}"
     configs:
-      "localhost:${registryPort}":
+      "${k3sNodeIP}:${registryPort}":
         tls:
           insecure_skip_verify: true
       registry.${domain}:
@@ -76,9 +76,9 @@ in {
     #   is the default `lease` ("cannot use public IP 127.0.0.1 with endpoint
     #   reconciler").
     #
-    #   The design is the pin: --node-ip=10.99.0.1, set below. One flag feeds
-    #   the apiserver's advertise address, the kubelet's --node-ip, etcd's
-    #   advertise address and the cert SANs, so nothing drifts and no network
+    #   The design is the pin: --node-ip=<identity.k3sNodeIp>, set below. One
+    #   flag feeds the apiserver's advertise address, the kubelet's --node-ip,
+    #   etcd's advertise address and the cert SANs, so nothing drifts and no network
     #   change can move the endpoint. A pinned address that disappears is
     #   unrecoverable until somebody edits the flag, which is why the pin sits
     #   on `lo` and not on a NIC — `lo` is the only interface guaranteed to be
@@ -105,7 +105,7 @@ in {
   # boot. `lo` is the one interface that is always there, which is what makes
   # the pin survive the host changing networks.
   #
-  # 10.99.0.1 is outside every range this tree already uses — 10.42.0.0/16
+  # The default node IP is outside every range this tree already uses — 10.42.0.0/16
   # (pods), 10.43.0.0/16 (services), 10.8.0.0/24 (wireguard) and the docker
   # bridges — and 127.0.0.0/8 and 169.254.0.0/16 are refused outright.
   networking.interfaces.lo.ipv4.addresses = [
@@ -140,8 +140,8 @@ in {
 
   virtualisation.docker.enable = true;
   virtualisation.docker.daemon.settings = {
-    insecure-registries = [ "localhost" "localhost:${registryPort}" "registry.${domain}" ];
-    registry-mirrors = [ "http://localhost:${registryPort}" ];
+    insecure-registries = [ "${k3sNodeIP}" "${k3sNodeIP}:${registryPort}" "registry.${domain}" ];
+    registry-mirrors = [ "http://${k3sNodeIP}:${registryPort}" ];
   };
 
   networking.firewall.trustedInterfaces = [ "cni0" ];

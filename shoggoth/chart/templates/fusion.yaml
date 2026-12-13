@@ -29,7 +29,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: fusion
     app.kubernetes.io/component: fusion
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: user-tools
+    shoggoth.io/exposure: vpn
 ---
 apiVersion: v1
 kind: Service
@@ -40,7 +41,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: fusion
     app.kubernetes.io/component: fusion
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: user-tools
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: fusion
@@ -58,7 +60,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: fusion
     app.kubernetes.io/component: fusion
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: user-tools
+    shoggoth.io/exposure: vpn
   annotations:
     helm.sh/resource-policy: keep
 spec:
@@ -78,7 +81,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: fusion
     app.kubernetes.io/component: fusion
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: user-tools
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   selector:
@@ -90,7 +94,8 @@ spec:
         {{- include "shoggoth.selectorLabels" . | nindent 8 }}
         app: fusion
         app.kubernetes.io/component: fusion
-        shoggoth.io/exposure: internal
+        shoggoth.io/group: user-tools
+        shoggoth.io/exposure: vpn
     spec:
       serviceAccountName: fusion
       # Fusion fetches feeds and serves its own UI; it talks to no

@@ -4,10 +4,10 @@
 
   Uses identity.namespace for service-account set-up. The pod is
   hostNetwork and binds .Values.network.registry.hostPort on the host
-  (the embedded zot config.json listens there); the Service publishes
-  the fixed in-cluster port from shoggoth.registryServicePort and
-  targets that host port. The init-container `cleanup-sync-staging`
-  scrubs zot's sync staging dirs on every pod start.
+  at identity.k3sNodeIp (the embedded zot config.json listens there);
+  the Service publishes the fixed in-cluster port from
+  shoggoth.registryServicePort and targets that host port. The init-container
+  `cleanup-sync-staging` scrubs zot's sync staging dirs on every pod start.
 */}}
 {{- if (include "shoggoth.isServiceEnabled" (list . "registry")) }}
 apiVersion: v1
@@ -19,7 +19,7 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: registry
     app.kubernetes.io/component: registry
-    shoggoth.io/exposure: external
+    shoggoth.io/exposure: host
   annotations:
     helm.sh/resource-policy: keep
 spec:
@@ -39,7 +39,7 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: registry
     app.kubernetes.io/component: registry
-    shoggoth.io/exposure: external
+    shoggoth.io/exposure: host
 spec:
   selector:
     app: registry
@@ -61,7 +61,7 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: registry
     app.kubernetes.io/component: registry
-    shoggoth.io/exposure: external
+    shoggoth.io/exposure: host
 data:
   config.json: |
     {
@@ -78,7 +78,7 @@ data:
         }
       },
       "http": {
-        "address": "0.0.0.0",
+        "address": "{{ .Values.identity.k3sNodeIp }}",
         "port": "{{ .Values.network.registry.hostPort }}",
         "readTimeout": "0s",
         "writeTimeout": "0s",
@@ -138,7 +138,12 @@ data:
               "manifestCheckInterval": "2562047h",
               "content": [{ "prefix": "**", "destination": "public.ecr.aws" }]
             },
-            { "urls": ["https://registry-1.docker.io"], "onDemand": true, "manifestCheckInterval": "2562047h" }
+            {
+              "urls": ["https://registry-1.docker.io"],
+              "onDemand": true,
+              "manifestCheckInterval": "2562047h",
+              "exclude": ["slave"]
+            }
           ]
         },
         "ui": {
@@ -160,7 +165,7 @@ metadata:
     app: registry
     kube-diagrams.io/icon: diagrams.alibabacloud.compute.ContainerService
     app.kubernetes.io/component: registry
-    shoggoth.io/exposure: external
+    shoggoth.io/exposure: host
 spec:
   replicas: 1
   # Recreate, not the default RollingUpdate, because this pod is on the host
@@ -186,7 +191,7 @@ spec:
         {{- include "shoggoth.selectorLabels" . | nindent 8 }}
         app: registry
         app.kubernetes.io/component: registry
-        shoggoth.io/exposure: external
+        shoggoth.io/exposure: host
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
@@ -222,7 +227,7 @@ spec:
           mountPath: /var/lib/zot
       containers:
       - name: registry
-        image: ghcr.io/project-zot/zot:v2.1.23
+        image: ghcr.io/project-zot/zot:v2.1.24
         imagePullPolicy: IfNotPresent
         args:
         - serve

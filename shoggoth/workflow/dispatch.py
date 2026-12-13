@@ -27,6 +27,9 @@ from shoggoth.redmine import Redmine  # noqa: E402
 
 
 def main():
+    from shoggoth.util import install_timestamped_logs
+
+    install_timestamped_logs()
     # Both dispatcher inputs are positionals, so each arrives as one
     # argv element (see the invocation contract in the module
     # docstring). The ``command`` attribute is set to the

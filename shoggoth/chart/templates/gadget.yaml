@@ -97,7 +97,7 @@ metadata:
     app: gadget
     app.kubernetes.io/component: gadget
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -109,7 +109,7 @@ metadata:
     app: gadget
     app.kubernetes.io/component: gadget
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 data:
   # The daemon's own configuration, mounted read-only at /etc/ig. Shape and
   # defaults are upstream's (charts/gadget/templates/configmap.yaml and
@@ -164,7 +164,7 @@ metadata:
     app: gadget
     app.kubernetes.io/component: gadget
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   # `app: gadget`, the same label the DaemonSet's pods carry. Namespace-scoped,
   # so the instances' Services do not collide the way upstream's
@@ -187,7 +187,7 @@ metadata:
     app: gadget
     app.kubernetes.io/component: gadget
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     matchLabels:
@@ -199,7 +199,7 @@ spec:
         app: gadget
         app.kubernetes.io/component: gadget
         shoggoth.io/group: telemetry
-        shoggoth.io/exposure: internal
+        shoggoth.io/exposure: vpn
       annotations:
         # Unconfined, so the container can write /sys/fs/bpf and
         # /sys/kernel/debug/tracing. Without it the daemon fails with
@@ -414,7 +414,7 @@ metadata:
     app: gadget
     app.kubernetes.io/component: gadget
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 rules:
   - apiGroups: [""]
     resources: ["nodes/configz"]
@@ -455,7 +455,7 @@ metadata:
     app: gadget
     app.kubernetes.io/component: gadget
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 # roleRef is immutable server-side, so this must name the ClusterRole above
 # exactly.
 roleRef:
@@ -477,7 +477,7 @@ metadata:
     app: gadget
     app.kubernetes.io/component: gadget
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 rules:
   - apiGroups: [ "" ]
     resources: [ "secrets" ]
@@ -499,7 +499,7 @@ metadata:
     app: gadget
     app.kubernetes.io/component: gadget
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -519,9 +519,9 @@ metadata:
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: gadget
-    app.kubernetes.io/component: gadget-instance
+    app.kubernetes.io/component: gadget
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
     # The selector pkg/gadget-service/store/k8s-configmap-store watches, and
     # the `name` label is the entry name — the same string the otelcol
     # keep-regex in templates/otelcol.yaml matches.

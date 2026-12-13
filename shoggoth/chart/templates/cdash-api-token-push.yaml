@@ -28,8 +28,8 @@ metadata:
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app.kubernetes.io/component: cdash-api-token
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 spec:
   secretStoreRefs:
     - name: shoggoth-openbao-write

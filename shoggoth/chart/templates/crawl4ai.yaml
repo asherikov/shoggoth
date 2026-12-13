@@ -26,7 +26,7 @@ metadata:
     app: crawl4ai
     app.kubernetes.io/component: crawl4ai
     shoggoth.io/group: ai
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: crawl4ai
@@ -45,7 +45,7 @@ metadata:
     app: crawl4ai
     app.kubernetes.io/component: crawl4ai
     shoggoth.io/group: ai
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   selector:
@@ -58,7 +58,7 @@ spec:
         app: crawl4ai
         app.kubernetes.io/component: crawl4ai
         shoggoth.io/group: ai
-        shoggoth.io/exposure: internal
+        shoggoth.io/exposure: vpn
     spec:
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
       initContainers: []

@@ -1,5 +1,6 @@
 """Part of the shoggoth workflow package; see the package __init__ for the module map."""
 import argparse
+import os
 import sys
 
 from .agent import Agent
@@ -34,7 +35,7 @@ from .state import (
     params,
     secrets_store,
 )
-from .util import die
+from .util import die, install_timestamped_logs
 
 # Commands that consume trailing positionals. Every other command
 # ignores ``args`` — including the empty ``""`` always forwarded as
@@ -154,6 +155,8 @@ def _run(args):
         cmd = SetupRedmineArgoWebhooks(redmine)
         cmd.execute()
     elif args.command == "github-mirror-sync":
+        if not os.environ.get("GITHUB_TOKEN", "").strip():
+            return
         # Resolve the org list from the env var only. ``.split()`` (no
         # arg) splits on any whitespace and discards empty strings, so
         # both ``"myOrg"`` and ``"orgA orgB orgC"`` work — the latter
@@ -234,6 +237,7 @@ def _run(args):
 
 
 def main():
+    install_timestamped_logs()
     parser = argparse.ArgumentParser(
         prog="shoggoth.py",
         description="Shoggoth workflow + maintenance: dispatch webhook-driven "

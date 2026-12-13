@@ -67,7 +67,7 @@ metadata:
     app: authelia
     app.kubernetes.io/component: authelia
     shoggoth.io/group: auth
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 data:
   configuration.yml: |
     ---

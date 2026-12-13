@@ -17,6 +17,8 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    shoggoth.io/exposure: vpn
+    shoggoth.io/group: cache
     app.kubernetes.io/component: shared-cache
   annotations:
     helm.sh/resource-policy: keep

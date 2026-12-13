@@ -14,8 +14,9 @@
 #                          hostNetwork, so their container ports bind the host
 #                          directly and contend across instances
 #
-# Only identity.domain is shared, deliberately: both instances answer for
-# s.local and are told apart by port. These are the values the pre-Helm
+# Only identity.domain and identity.k3sNodeIp are shared, deliberately: both
+# instances answer for s.local and use the host's k3s node address. They are
+# told apart by port. These are the values the pre-Helm
 # shoggoth-test.env carried; the Helm migration dropped them and left this file
 # identical to the primary apart from instanceDir.
 
@@ -23,6 +24,7 @@ identity:
   domain: s.local
   githubOrg: asherikov
   dnsIp: 10.43.0.54
+  k3sNodeIp: 10.99.0.1
   instanceDir: shoggoth-test
 
 network:

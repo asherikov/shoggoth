@@ -4,7 +4,7 @@ Implementation of the shoggoth deployment.
 
 Requirements: docker. ansible-core, the collections in `requirements.yml`
 and the `kubernetes` Python client their modules import are baked into the
-`client` stage of `shoggoth/dockerfiles/tools`, and every make target runs
+`client` stage of `shoggoth/data/dockerfiles/tools`, and every make target runs
 `ansible-playbook` inside that image — see "By hand" below for the
 `docker run` the make targets spell out, and `$(ANSIBLE)` in the Makefile
 for the single definition they all share.

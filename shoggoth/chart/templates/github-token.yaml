@@ -1,0 +1,34 @@
+{{- if (include "shoggoth.isServiceEnabled" (list . "secret-store")) }}
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: github-token-pull
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
+    shoggoth.io/group: workflow
+    shoggoth.io/exposure: vpn
+spec:
+  secretStoreRef:
+    name: shoggoth-openbao
+    kind: SecretStore
+  target:
+    name: github-token
+    creationPolicy: Orphan
+    template:
+      metadata:
+        labels:
+          {{- include "shoggoth.labels" . | nindent 10 }}
+          app: argo-workflows
+          app.kubernetes.io/component: argo-workflows
+          shoggoth.io/group: workflow
+          shoggoth.io/exposure: vpn
+  data:
+    - secretKey: token
+      remoteRef:
+        key: github/token
+        property: value
+  refreshInterval: 5m
+{{- end }}

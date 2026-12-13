@@ -19,7 +19,7 @@ metadata:
     app: basic-memory
     app.kubernetes.io/component: basic-memory
     shoggoth.io/group: ai
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
   annotations:
     helm.sh/resource-policy: keep
 spec:
@@ -41,7 +41,7 @@ metadata:
     app: basic-memory
     app.kubernetes.io/component: basic-memory
     shoggoth.io/group: ai
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: basic-memory
@@ -61,7 +61,7 @@ metadata:
     kube-diagrams.io/icon: diagrams.azure.aimachinelearning.CognitiveServices
     app.kubernetes.io/component: basic-memory
     shoggoth.io/group: ai
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   selector:
@@ -74,7 +74,7 @@ spec:
         app: basic-memory
         app.kubernetes.io/component: basic-memory
         shoggoth.io/group: ai
-        shoggoth.io/exposure: internal
+        shoggoth.io/exposure: vpn
     spec:
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
       initContainers: []
@@ -156,7 +156,7 @@ metadata:
     app: basic-memory-ui
     app.kubernetes.io/component: basic-memory-ui
     shoggoth.io/group: ai
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: basic-memory-ui
@@ -176,7 +176,7 @@ metadata:
     kube-diagrams.io/icon: diagrams.azure.aimachinelearning.CognitiveServices
     app.kubernetes.io/component: basic-memory-ui
     shoggoth.io/group: ai
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   selector:
@@ -189,7 +189,7 @@ spec:
         app: basic-memory-ui
         app.kubernetes.io/component: basic-memory-ui
         shoggoth.io/group: ai
-        shoggoth.io/exposure: internal
+        shoggoth.io/exposure: vpn
     spec:
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
       initContainers: []

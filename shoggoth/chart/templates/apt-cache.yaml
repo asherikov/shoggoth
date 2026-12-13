@@ -15,7 +15,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: apt-cache
     app.kubernetes.io/component: apt-cache
-    shoggoth.io/exposure: external
+    shoggoth.io/group: cache
+    shoggoth.io/exposure: vpn
   annotations:
     helm.sh/resource-policy: keep
 spec:
@@ -35,7 +36,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: apt-cache
     app.kubernetes.io/component: apt-cache
-    shoggoth.io/exposure: external
+    shoggoth.io/group: cache
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: apt-cache
@@ -53,7 +55,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: apt-cache
     app.kubernetes.io/component: apt-cache
-    shoggoth.io/exposure: external
+    shoggoth.io/group: cache
+    shoggoth.io/exposure: vpn
 data:
   # apt-cacher-ng has no severity levels; VerboseLog is its only verbosity
   # knob (0 keeps activity type, time and transfer sizes, drops the extended
@@ -73,7 +76,8 @@ metadata:
     app: apt-cache
     kube-diagrams.io/icon: diagrams.generic.os.Ubuntu
     app.kubernetes.io/component: apt-cache
-    shoggoth.io/exposure: external
+    shoggoth.io/group: cache
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   selector:
@@ -85,7 +89,8 @@ spec:
         {{- include "shoggoth.selectorLabels" . | nindent 8 }}
         app: apt-cache
         app.kubernetes.io/component: apt-cache
-        shoggoth.io/exposure: external
+        shoggoth.io/group: cache
+        shoggoth.io/exposure: vpn
     spec:
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
       initContainers: []

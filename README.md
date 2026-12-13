@@ -7,6 +7,7 @@
   - [Comparison](#comparison)
 - [Features](#features)
 - [Architecture](#architecture)
+  - [Cluster diagrams](#cluster-diagrams)
   - [Services outside of VPN](#services-outside-of-vpn)
   - [Service interaction diagram](#service-interaction-diagram)
   - [Interaction with the client and external
@@ -124,7 +125,8 @@ configurable domain, set to `s.local` by default.
   - `apt-cache.` — Debian/Ubuntu package caching proxy
     <https://github.com/sameersbn/docker-apt-cacher-ng>.
   - `registry.` — Container image registry with pull-through caching (zot)
-    <https://zotregistry.dev/>.
+    <https://zotregistry.dev/>. Available from VPN clients and the host;
+    listens on the k3s node IP assigned to loopback.
   - `python-cache.` — Python package caching proxy, served by
     <https://en.angie.software/angie/> (proxy_cache to pypi.org).
   - `build-cache.` — build cache server for ccache/sccache, served by
@@ -160,7 +162,7 @@ configurable domain, set to `s.local` by default.
     - `basic-memory.` — Basic Memory MCP server <https://basicmemory.com>.
     - `crawl4ai.` — Crawl4AI web page fetcher <https://crawl4ai.com/> with a
       built-in MCP server, exposed to agents through the litellm gateway;
-      cluster-internal only, no VPN ingress.
+      cluster-only, no VPN ingress.
 - Grafana monitoring suite:
   - `grafana.` — observability dashboard (traces, metrics, logs)
     <https://grafana.com/>.
@@ -203,6 +205,16 @@ or control them from multiple client computers.
 
 Most services are available only when connected to VPN.
 
+Cluster diagrams
+----------------
+
+![Cluster public](docs/shoggoth_public.svg)
+
+![Cluster host](docs/shoggoth_host.svg)
+
+![Cluster legend](docs/shoggoth_legend.svg)
+
+
 Monitoring
 ----------
 
@@ -226,13 +238,29 @@ Shoggoth slave container includes main layers:
 - <https://github.com/QwenLM/qwen-code> terminal coding agent, see
   <https://github.com/asherikov/ccws/blob/master/ccws/examples/Dockerfile.qwen>.
 - `shoggoth`-sepecific set of utilities, docker file is located in
-  `shoggoth/dockerfiles/slave`.
+  `shoggoth/data/dockerfiles/slave`.
 
 The slave container is intended to be used in different ways:
 
 - plain CI/CD;
 - non-interactive agentic flows, e.g., coding or reviews;
 - interactive development with or without a coding agent.
+
+Build and push the slave images with the `slave-build` Argo WorkflowTemplate:
+
+``` bash
+argo submit -n shoggoth --from workflowtemplate/slave-build
+```
+
+The workflow builds `jammy`, `noble`, and `resolute` from the deployed
+`data/dockerfiles/slave` and pushes them to `registry.<domain>/slave:<distro>`.
+Use `-p distros="noble"` to build a subset. The host-state deployment step
+syncs `data/dockerfiles` to the node before the workflow reads it. Each
+distribution builds in a separate temporary privileged DinD pod with its own
+30Gi `emptyDir`; BuildKit cache is pod-local and discarded with the pod. Builds
+run sequentially, and a workflow mutex serializes submissions so concurrent
+workflows cannot replace the same tags mid-build. The shared `slave-dind`
+daemon serves Gitea and SSH workloads.
 
 Authentication
 --------------
@@ -497,6 +525,18 @@ git clone ssh://git@git.s.local/admin/repo.git
 # HTTP
 git clone http://git.s.local/admin/repo.git
 ```
+
+### GitHub Synchronization
+
+Place a GitHub token in `shoggoth/data/private/github-token.txt`. On startup,
+`openbao-bootstrap` mirrors it into OpenBao at `github/token`, and the
+`github-mirror-sync` workflow reads the projected Kubernetes Secret.
+
+The workflow fast-forwards branches and copies tags in both directions. Only
+the Gitea default branch is pushed to GitHub; other branches are pulled from
+GitHub when needed. Diverged branches and conflicting tags require manual
+reconciliation. Without the token, the workflow exits successfully without
+output.
 
 ### Gitea MCP Server (AI Agent Integration)
 

@@ -39,34 +39,6 @@ app.kubernetes.io/part-of: shoggoth
 {{- end -}}
 
 {{/*
-Same labels as shoggoth.labels, but with a dict of per-key overrides merged on
-top. Use this from templates that need a non-default value (e.g.
-app.kubernetes.io/part-of: external-secrets for resources the upstream ESO
-chart owns) instead of emitting a literal key after the helper — that pattern
-silently duplicates the helper's key in the rendered YAML and breaks
-`kubeconform -strict` plus every YAML 1.2 spec-compliant parser.
-
-Accepted override keys today:
-  partOf — replaces `app.kubernetes.io/part-of` (default `shoggoth`)
-
-Example:
-  labels:
-    {{- include "shoggoth.labelsWithMap" (list . (dict "partOf" "external-secrets")) | nindent 4 }}
-*/}}
-{{- define "shoggoth.labelsWithMap" -}}
-{{- $root := index . 0 -}}
-{{- $overrides := index . 1 -}}
-helm.sh/chart: {{ printf "%s-%s" $root.Chart.Name $root.Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
-app.kubernetes.io/name: {{ include "shoggoth.name" $root }}
-app.kubernetes.io/instance: {{ $root.Release.Name }}
-{{- if $root.Chart.AppVersion }}
-app.kubernetes.io/version: {{ $root.Chart.AppVersion | quote }}
-{{- end }}
-app.kubernetes.io/managed-by: {{ $root.Release.Service }}
-app.kubernetes.io/part-of: {{ dig "partOf" "shoggoth" $overrides }}
-{{- end -}}
-
-{{/*
 Selector labels — used by Deployments, StatefulSets, etc. for their
 spec.selector.matchLabels. Stable per release.
 */}}

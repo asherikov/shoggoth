@@ -19,6 +19,7 @@ class Shoggoth:
         self.type = None
         self.working_repo = None
         self.working_branch = None
+        self.checkout_branch = None
         self.project_repo = None
         self.clone_url = None
         self.repo_dir = None
@@ -46,6 +47,9 @@ class Shoggoth:
             self.working_branch = gitea.get_ci_branch()
         else:
             self.working_branch = gitea.get_pr_branch()
+        self.checkout_branch = self.working_branch
+        if args.command == "pr-merged":
+            self.checkout_branch = None
         self.task_subject = ""
         if "/" in self.working_branch:
             self.task_subject = self.working_branch.split("/", 1)[1]
@@ -97,8 +101,8 @@ class Shoggoth:
             f"s|git+ssh://git@github.com/{org_re}|ssh://git@git.{self.domain}/{org_re}|g",
         ]
         materialize(self.clone_url, workspace_dir, repo_type=self.type,
-                    branch=self.working_branch, url_rewrites=url_rewrites,
-                    prefer_version=(self.working_branch
+                    branch=self.checkout_branch, url_rewrites=url_rewrites,
+                    prefer_version=(self.checkout_branch
                                     if self.type == REPO_TYPE_WORKSPACE
                                     else None),
                     label="checkout")

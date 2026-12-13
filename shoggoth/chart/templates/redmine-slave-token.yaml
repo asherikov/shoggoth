@@ -19,7 +19,7 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app.kubernetes.io/component: redmine-slave-token
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   secretStoreRef:
     name: shoggoth-openbao
@@ -27,6 +27,13 @@ spec:
   target:
     name: redmine-slave-token
     creationPolicy: Orphan
+    template:
+      metadata:
+        labels:
+          {{- include "shoggoth.labels" . | nindent 10 }}
+          app.kubernetes.io/component: redmine-slave-token
+          shoggoth.io/group: workflow
+          shoggoth.io/exposure: vpn
   data:
     - secretKey: token
       remoteRef:

@@ -55,8 +55,8 @@ ENV PYTHONUNBUFFERED="1"
 # client — the host-side toolchain.
 #
 # Everything the Makefile would otherwise expect installed on the client
-# host: kube-linter, updatecli, KubeDiagrams (with the graphviz `dot` it
-# shells out to), ansible-core with its two collections and the `kubernetes`
+# host: kube-linter, updatecli, KubeDiagrams with hiearch (and the graphviz
+# `dot` they shell out to), ansible-core with its two collections and the `kubernetes`
 # client its modules import, kubectl, helm, yq, yamlfmt and yamllint for the
 # plays that run them on the control node and for the Makefile's own lint,
 # render and operator targets, and rsync for ansible.posix's `synchronize`.
@@ -78,10 +78,12 @@ ARG UPDATECLI_VERSION=v0.123.0
 ARG ANSIBLE_CORE_VERSION=2.22.0
 ARG KUBEDIAGRAMS_VERSION=0.9.0
 ARG DIAGRAMS_VERSION=0.25.1
+ARG HIERARCH_VERSION=0.12.1
 
-# graphviz is the runtime half of KubeDiagrams — `make clusterviz` pipes its
-# DOT into `dot -Tsvg:cairo`, which needs the cairo/pango plugins the package
-# pulls. rsync is what ansible.posix's `synchronize` runs on BOTH ends.
+# graphviz is the runtime half of KubeDiagrams/hiearch — `make clusterviz`
+# renders through hiearch, which invokes `dot -Tsvg:cairo` and needs the
+# cairo/pango plugins the package pulls. rsync is what ansible.posix's
+# `synchronize` task runs on BOTH ends.
 # openssh-client is the control node's transport; ansible itself never
 # reaches a host any other way. `bash` is here for the interactive
 # `docker run -it ... bash` case, which is the point of the image.
@@ -150,6 +152,7 @@ RUN apk add --no-cache \
         py3-pip \
         py3-puremagic \
         py3-pygraphviz \
+        py3-pyparsing \
         py3-resolvelib \
         py3-yaml \
         python3 \
@@ -173,35 +176,12 @@ RUN curl -fsSL "https://github.com/stackrox/kube-linter/releases/download/${KUBE
         | tar -xz -C /usr/local/bin updatecli \
     && chmod 0755 /usr/local/bin/kube-linter /usr/local/bin/updatecli
 
-# `diagrams` is installed first and with --no-deps, its two real imports
-# spelled out. Upstream declares `pre-commit` as an unconditional
-# install_requires — a packaging bug, not a runtime need — and honouring it
-# drags nodeenv, virtualenv and cmd2 into a diagram tool. Installing it
-# before KubeDiagrams is what makes the trick work: pip does not recurse
-# into the dependencies of a package it finds already satisfied, so
-# KubeDiagrams sees diagrams present and never reads its metadata. Reversing
-# the two commands pulls pre-commit back in.
-#
-# What is left for pip is three packages, and each one is here because apk
-# cannot supply it:
-#
-#   * diagrams — no py3-diagrams package exists. It still needs --no-deps:
-#     upstream declares `pre-commit` as an unconditional
-#     install_requires, a packaging bug rather than a runtime need, and
-#     honouring it drags nodeenv, virtualenv and cmd2 into a diagram tool.
-#     Its real imports — graphviz, jinja2, PyYAML — are already present from
-#     the apk list above, so --no-deps leaves nothing missing.
-#   * ansible-core — pinned, and the pin is load-bearing. Alpine's community
-#     repo ships a version whose requires_python bound is below the stage's
-#     need (>=3.13), and its python is below the bound as well. A python
-#     below the bound cannot run a module against a host whose python3 is
-#     newer, so the apk package is not usable here, and the version is
-#     bumped by make/updatecli-images.yaml instead of being followed from
-#     the repo.
-#   * KubeDiagrams — no py3-kubediagrams package exists. Its dependencies
-#     resolve against the apk list above (py3-yaml, py3-puremagic,
-#     py3-pygraphviz) plus graphviz2drawio and svg-path, both pure-python
-#     wheels.
+# Direct Python packages are installed without dependency resolution. The apk
+# list supplies their runtime dependencies; diagrams declares pre-commit as an
+# unconditional requirement even though the diagram tools do not use it.
+# KubeDiagrams additionally needs graphviz2drawio and svg-path, while hiearch
+# needs pydot and importlib-resources, so those pure-Python packages are listed
+# explicitly.
 #
 # --break-system-packages because alpine's python3 ships PEP 668's
 # EXTERNALLY-MANAGED marker, and this is a deliberate system install: no venv
@@ -218,9 +198,13 @@ RUN curl -fsSL "https://github.com/stackrox/kube-linter/releases/download/${KUBE
 # installs and cannot run before it.
 RUN pip install --no-cache-dir --break-system-packages --no-deps \
         diagrams==${DIAGRAMS_VERSION} \
-    && pip install --no-cache-dir --break-system-packages \
         ansible-core==${ANSIBLE_CORE_VERSION} \
-        KubeDiagrams==${KUBEDIAGRAMS_VERSION}
+        KubeDiagrams==${KUBEDIAGRAMS_VERSION} \
+        hiearch==${HIERARCH_VERSION} \
+        graphviz2drawio \
+        svg-path \
+        pydot \
+        importlib-resources
 
 # The collections come from the repo's own requirements file rather than
 # from a second spelling of the versions: `make update` rewrites

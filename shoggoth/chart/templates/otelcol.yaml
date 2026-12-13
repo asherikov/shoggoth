@@ -30,7 +30,7 @@ metadata:
     app: otelcol
     app.kubernetes.io/component: otelcol
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: otelcol
@@ -56,7 +56,7 @@ metadata:
     kube-diagrams.io/icon: diagrams.onprem.aggregator.Fluentd
     app.kubernetes.io/component: otelcol
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     matchLabels:
@@ -79,7 +79,7 @@ spec:
         app: otelcol
         app.kubernetes.io/component: otelcol
         shoggoth.io/group: telemetry
-        shoggoth.io/exposure: internal
+        shoggoth.io/exposure: vpn
     spec:
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
       serviceAccountName: otelcol
@@ -211,7 +211,7 @@ metadata:
     app: otelcol
     app.kubernetes.io/component: otelcol
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -222,7 +222,7 @@ metadata:
     app: otelcol
     app.kubernetes.io/component: otelcol
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 rules:
 - apiGroups:
   - ''
@@ -276,7 +276,7 @@ metadata:
     app: otelcol
     app.kubernetes.io/component: otelcol
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole

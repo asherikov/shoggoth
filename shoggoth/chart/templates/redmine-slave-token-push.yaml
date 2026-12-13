@@ -23,7 +23,7 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app.kubernetes.io/component: redmine-slave-token
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   secretStoreRefs:
     - name: shoggoth-openbao-write

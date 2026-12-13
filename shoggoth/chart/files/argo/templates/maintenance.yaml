@@ -21,6 +21,10 @@ metadata:
   name: maintenance
   namespace: shoggoth
   labels:
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
+    shoggoth.io/group: workflow
+    shoggoth.io/exposure: vpn
     app.kubernetes.io/part-of: shoggoth-argo
 spec:
   entrypoint: run

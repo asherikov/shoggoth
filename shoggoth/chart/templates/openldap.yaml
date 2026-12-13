@@ -39,7 +39,7 @@ metadata:
     app: openldap
     app.kubernetes.io/component: openldap
     shoggoth.io/group: auth
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
   annotations:
     helm.sh/resource-policy: keep
 spec:
@@ -60,7 +60,7 @@ metadata:
     app: openldap
     app.kubernetes.io/component: openldap
     shoggoth.io/group: auth
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
   annotations:
     helm.sh/resource-policy: keep
 spec:
@@ -81,7 +81,7 @@ metadata:
     app: openldap
     app.kubernetes.io/component: openldap
     shoggoth.io/group: auth
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 data:
   init.sh: |
     #!/usr/bin/env bash
@@ -235,7 +235,7 @@ metadata:
     app: openldap
     app.kubernetes.io/component: openldap
     shoggoth.io/group: auth
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 data:
   config.ldif: |
     dn: olcDatabase={1}mdb,cn=config
@@ -372,7 +372,7 @@ metadata:
     app: openldap
     app.kubernetes.io/component: openldap
     shoggoth.io/group: auth
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 data:
   render.sh: |
     #!/usr/bin/env bash
@@ -412,7 +412,7 @@ metadata:
     app: openldap
     app.kubernetes.io/component: openldap
     shoggoth.io/group: auth
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: openldap
@@ -435,7 +435,7 @@ metadata:
     kube-diagrams.io/icon: diagrams.aws.security.DirectoryService
     app.kubernetes.io/component: openldap
     shoggoth.io/group: auth
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   selector:
@@ -446,7 +446,7 @@ spec:
       labels:
         app: openldap
         shoggoth.io/group: auth
-        shoggoth.io/exposure: internal
+        shoggoth.io/exposure: vpn
       annotations:
         secret.reloader.stakater.com/reload: openldap-admin-password,openldap-config-admin-password,openldap-ldapauth-password,openldap-slave-password
     spec:
@@ -636,5 +636,5 @@ metadata:
     app: openldap
     app.kubernetes.io/component: openldap
     shoggoth.io/group: auth
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 {{- end }}

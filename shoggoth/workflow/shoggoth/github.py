@@ -1,5 +1,6 @@
 """Part of the shoggoth workflow package; see the package __init__ for the module map."""
 import json
+import os
 import sys
 import time
 from urllib.parse import urlencode
@@ -11,17 +12,12 @@ from .util import log
 from .state import params
 
 class Github(HttpApiClient):
-    """Unauthenticated GitHub REST client.
+    """GitHub REST client with optional token authentication.
 
     Inherits the JSON REST plumbing from ``HttpApiClient``; only the
-    rate-limit retry loop (specific to GitHub's 60-req/hour
-    unauthenticated quota) and the unauthenticated accept header
-    override ``get``. Future endpoints that don't need rate-limit
-    handling (e.g. authenticated POSTs) can use the inherited
-    ``post`` / ``put_json`` / ``delete`` directly.
-
-    Per-repo branch/tag listing is done via ``git ls-remote``, which
-    does not count against the REST quota.
+    rate-limit retry loop and the accept header override ``get``
+    live here. Per-repo branch/tag listing is done via
+    ``git ls-remote``, which does not count against the REST quota.
     """
 
     RATE_LIMIT_MAX_WAIT = 900
@@ -29,6 +25,12 @@ class Github(HttpApiClient):
     def __init__(self):
         self.api_url = "https://api.github.com"
         self.api_delay = params.shoggoth_github_api_delay
+        self.token = os.environ.get("GITHUB_TOKEN", "").strip()
+
+    def _auth_header(self):
+        if not self.token:
+            return {}
+        return {"Authorization": f"Bearer {self.token}"}
 
     def get(self, path, params=None):
         # Override the base ``get`` because GitHub's quota policy
@@ -45,7 +47,10 @@ class Github(HttpApiClient):
         for attempt in (1, 2):
             time.sleep(self.api_delay)
             log(f"GET {url}")
-            req = Request(url, headers={"accept": "application/json"})
+            req = Request(url, headers={
+                "accept": "application/json",
+                **self._auth_header(),
+            })
             try:
                 with urlopen(req, timeout=HttpApiClient.HTTP_TIMEOUT) as resp:
                     data = json.loads(resp.read().decode())

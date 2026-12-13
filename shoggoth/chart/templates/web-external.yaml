@@ -16,7 +16,7 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: web-external
     app.kubernetes.io/component: web-external
-    shoggoth.io/exposure: external
+    shoggoth.io/exposure: public
 spec:
   selector:
     app: web-external
@@ -35,7 +35,7 @@ metadata:
     app: web-external
     kube-diagrams.io/icon: diagrams.onprem.network.Nginx
     app.kubernetes.io/component: web-external
-    shoggoth.io/exposure: external
+    shoggoth.io/exposure: public
 spec:
   replicas: 1
   strategy:
@@ -65,7 +65,7 @@ spec:
         {{- include "shoggoth.selectorLabels" . | nindent 8 }}
         app: web-external
         app.kubernetes.io/component: web-external
-        shoggoth.io/exposure: external
+        shoggoth.io/exposure: public
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
@@ -154,5 +154,5 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: web-external
     app.kubernetes.io/component: web-external
-    shoggoth.io/exposure: external
+    shoggoth.io/exposure: public
 {{- end }}

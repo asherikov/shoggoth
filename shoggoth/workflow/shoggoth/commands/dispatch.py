@@ -30,7 +30,7 @@ from . import slash_commands
 # user with write access on the base repo) is closed by
 # construction: the containers invoke python3 directly and no
 # shell is involved. Neither image carries the workflow scripts
-# (dockerfiles/slave and dockerfiles/tools have no COPY/ADD
+# (data/dockerfiles/slave and data/dockerfiles/tools have no COPY/ADD
 # for them), so the hostPath mount is the only way any
 # container -- init, main, or sidecar -- reaches this module.
 SANDBOX_PATH = "/shoggoth/workflow-scripts/sandbox.py"
@@ -569,7 +569,7 @@ class DispatchCommand(CommandBase):
                 f"sub_repo={sub_repo or '-'}")
 
             # No per-sandbox credential is generated: the
-            # slave image (shoggoth/dockerfiles/slave) sets
+            # slave image (shoggoth/data/dockerfiles/slave) sets
             # the ccws account's password, and the PR comment
             # does not carry it -- a PR comment is no place for
             # a credential. The sandbox's SSH daemon runs
@@ -754,7 +754,7 @@ class DispatchCommand(CommandBase):
     # one, so the user's ``ssh ccws@<sandbox-host>`` is unchanged.
     #
     # This must match the port the slave image's sshd_config binds
-    # (shoggoth/dockerfiles/slave); sandbox.py passes it to the
+    # (shoggoth/data/dockerfiles/slave); sandbox.py passes it to the
     # daemon as ``-o Port=...``, so the image's value is only the
     # default.
     SANDBOX_SSHD_PORT = 2222
@@ -1553,8 +1553,8 @@ class DispatchCommand(CommandBase):
                     # path is visible to every container in the
                     # pod.
                     # Neither image bakes the workflow scripts
-                    # in (dockerfiles/slave and
-                    # dockerfiles/tools carry no COPY/ADD for
+                    # in (data/dockerfiles/slave and
+                    # data/dockerfiles/tools carry no COPY/ADD for
                     # them), so this mount is the only way any
                     # container -- init, main, or sidecar --
                     # reaches SANDBOX_PATH.

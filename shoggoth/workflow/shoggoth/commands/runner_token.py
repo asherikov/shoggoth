@@ -33,7 +33,15 @@ class RunnerToken(GiteaCommand):
             else:
                 token_value = result["token"]
                 print(f"Storing token in K8s Secret '{self.K8S_SECRET_NAME}' in namespace '{self.namespace}'")
-                if not K8s(self.namespace).upsert_secret(self.K8S_SECRET_NAME, {"token": token_value}):
+                if not K8s(self.namespace).upsert_secret(
+                    self.K8S_SECRET_NAME,
+                    {"token": token_value},
+                    labels={
+                        "app.kubernetes.io/component": "gitea-runner-token",
+                        "shoggoth.io/group": "workflow",
+                        "shoggoth.io/exposure": "vpn",
+                    },
+                ):
                     print(f"ERROR: Failed to write K8s Secret '{self.K8S_SECRET_NAME}'", file=sys.stderr)
                     self.errors += 1
         if self.errors:

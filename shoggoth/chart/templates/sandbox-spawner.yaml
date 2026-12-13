@@ -11,7 +11,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
-    app.kubernetes.io/component: shoggoth-sandbox-spawner
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
+    shoggoth.io/group: workflow
+    shoggoth.io/exposure: vpn
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -20,7 +23,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
-    app.kubernetes.io/component: shoggoth-sandbox-spawner
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
+    shoggoth.io/group: workflow
+    shoggoth.io/exposure: vpn
 rules:
 - apiGroups:
   - ''
@@ -48,7 +54,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
-    app.kubernetes.io/component: shoggoth-sandbox-spawner
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
+    shoggoth.io/group: workflow
+    shoggoth.io/exposure: vpn
 subjects:
 - kind: ServiceAccount
   name: shoggoth-sandbox-spawner
@@ -65,7 +74,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
-    app.kubernetes.io/component: shoggoth-sandbox-spawner
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
+    shoggoth.io/group: workflow
+    shoggoth.io/exposure: vpn
 subjects:
 - kind: ServiceAccount
   name: shoggoth-sandbox-spawner
@@ -82,7 +94,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
-    app.kubernetes.io/component: shoggoth-sandbox-spawner
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
+    shoggoth.io/group: workflow
+    shoggoth.io/exposure: vpn
 subjects:
 - kind: ServiceAccount
   name: shoggoth-sandbox-spawner

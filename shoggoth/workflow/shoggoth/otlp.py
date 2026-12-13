@@ -13,6 +13,7 @@ class OtlpLogger:
         self.service_name = None
         self.last_result = None
         self.last_error = None
+        self.structured_result = None
         self.assistant_text = []
         self._pushed_count = 0
         self._failed_count = 0
@@ -70,6 +71,7 @@ class OtlpLogger:
     def reset(self):
         self.last_result = None
         self.last_error = None
+        self.structured_result = None
         self.assistant_text = []
         # NOTE: do not clear ``session_id`` here. The session id is the
         # qwen conversation identity and must persist across prompt()
@@ -95,6 +97,7 @@ class OtlpLogger:
                         self.assistant_text.append(text)
         elif etype == "result":
             result_text = event.get("result", "") or ""
+            self.structured_result = event.get("structured_result")
             if event.get("is_error"):
                 self.last_error = result_text
                 self.last_result = None

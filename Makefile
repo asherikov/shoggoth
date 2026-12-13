@@ -64,11 +64,11 @@ TOOLS_CLIENT_SSH_SOCK = $(if $(TOOLS_CLIENT_AGENT_PROBE),$(TOOLS_CLIENT_AGENT_PR
 
 SSH_COMMON_ARGS=-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o IdentityAgent=$(TOOLS_CLIENT_SSH_SOCK)
 
-# The client-side toolchain image, built from shoggoth/dockerfiles/tools with
+# The client-side toolchain image, built from shoggoth/data/dockerfiles/tools with
 # `--target client` — see that file's header for why the host-side tools are a
 # second image rather than part of `:host`. It carries kube-linter,
-# updatecli, KubeDiagrams with the graphviz `dot` it shells out to,
-# ansible-core with the collections and the `kubernetes` client its
+# updatecli, KubeDiagrams with hiearch and the graphviz `dot` they shell out
+# to, ansible-core with the collections and the `kubernetes` client its
 # modules import, kubectl, helm, yq, jq, yamlfmt, yamllint and rsync, so every
 # target that would otherwise need one of those on the host needs only docker.
 TOOLS_IMAGE_CLIENT?=asherikov/shoggoth_tools:client
@@ -76,7 +76,7 @@ TOOLS_IMAGE_CLIENT?=asherikov/shoggoth_tools:client
 # Where the repo is mounted inside the container. Every path these fragments
 # pass is repo-relative, so a fixed root is what makes them resolve with no
 # rewriting — the working directory itself is baked into the image
-# (WORKDIR in the client stage of shoggoth/dockerfiles/tools), not passed
+# (WORKDIR in the client stage of shoggoth/data/dockerfiles/tools), not passed
 # per call site; the one exception, the kube-linter targets in make/lint.mk,
 # keep their own read-only mount at $(KUBE_LINTER_WORKDIR).
 TOOLS_CLIENT_WORKDIR?=/work
@@ -145,7 +145,7 @@ TOOLS_CLIENT_YQ = $(TOOLS_CLIENT_RUN) $(TOOLS_CLIENT_REPO) $(TOOLS_IMAGE_CLIENT)
 # `curl ... | jq` — that touches no repo file. And `-i`: docker otherwise
 # hands the container a closed stdin, and a jq with no file argument filters
 # an empty stream. No new
-# image content either — the `tools` stage of shoggoth/dockerfiles/tools
+# image content either — the `tools` stage of shoggoth/data/dockerfiles/tools
 # installs jq for the in-cluster scripts (openbao.yaml's bootstrap, the
 # Secret-reading convention the README documents) and `client` is built FROM
 # it, so the binary is already there.
@@ -164,7 +164,7 @@ TOOLS_CLIENT_SSH_ENV = -e USER=$(or $(USER),$(shell id -un)) -e HOST_IP=$(HOST_I
 
 # kubectl as a `docker run` prefix for the operator targets in make/k3s.mk and
 # make/repair.mk. KUBECONFIG is baked into
-# the image (ENV in shoggoth/dockerfiles/tools) at the repo-relative
+# the image (ENV in shoggoth/data/dockerfiles/tools) at the repo-relative
 # private/kubeconfig `make control_setup` fetches.
 #
 # The container opens no connection of its own: it shares the operator
@@ -175,7 +175,7 @@ TOOLS_CLIENT_SSH_ENV = -e USER=$(or $(USER),$(shell id -un)) -e HOST_IP=$(HOST_I
 # no ssh at all — the ssh lives on the host, and every kubectl target
 # names `tunnel_up` as its prerequisite. One forward serves every
 # container, where an ssh per container paid for the forward on each call.
-# `HOME` is baked into the image (ENV in shoggoth/dockerfiles/tools): the
+# `HOME` is baked into the image (ENV in shoggoth/data/dockerfiles/tools): the
 # invoking uid has no home there, and kubectl's discovery cache needs a
 # writable one.
 #
@@ -207,7 +207,7 @@ DOMAIN ?= $(SHOGGOTH_DOMAIN)
 # controller's staging dir is pinned to the container's /tmp by
 # ansible.cfg's local_tmp, which is fresh for every play because the
 # container is `docker run --rm`. HOME is baked into the image at that
-# same /tmp (ENV in shoggoth/dockerfiles/tools) so a tool that writes
+# same /tmp (ENV in shoggoth/data/dockerfiles/tools) so a tool that writes
 # "home" files (kubectl's discovery cache) has a writable target instead
 # of a host path that does not exist inside the image.
 #
@@ -229,7 +229,7 @@ TOOLS_CLIENT_IDENT = -v /etc/passwd:/etc/passwd:ro \
 
 # Where the agent socket is mounted INSIDE the container. A fixed path,
 # and it is part of the image's contract rather than a value of its own:
-# the client stage of shoggoth/dockerfiles/tools bakes `ENV SSH_AUTH_SOCK`
+# the client stage of shoggoth/data/dockerfiles/tools bakes `ENV SSH_AUTH_SOCK`
 # at it, so ssh, ssh-add, the plays' own ssh and rsync all find the
 # forwarded agent with no `-e` at any call site — the mount alone is the
 # whole host side. The HOST side of the mount stays
@@ -261,7 +261,7 @@ TOOLS_CLIENT_IDENT_SOCK = $(TOOLS_CLIENT_IDENT) \
 #     ssh user becomes "1000" and the connection fails on an empty host.
 #     They come from $(TOOLS_CLIENT_SSH_ENV) — the tunnel in front of every
 #     live play authenticates with the same pair.
-#   * KUBECONFIG, baked into the image (ENV in shoggoth/dockerfiles/tools)
+#   * KUBECONFIG, baked into the image (ENV in shoggoth/data/dockerfiles/tools)
 #     at the repo-relative private/kubeconfig the plays read.
 #   * ANSIBLE_CONFIG, because ansible searches ./ansible.cfg, then
 #     ~/.ansible.cfg, then /etc/ansible/ansible.cfg — and this repo keeps its

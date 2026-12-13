@@ -6,11 +6,11 @@
 #
 # Mechanism (Docker Registry HTTP API V2 calls against the in-cluster
 # `registry` Service on its fixed port 80 and the selected upstream):
-#   refresh — for each image in order, HEAD the local and upstream
-#             manifests and compare Docker-Content-Digest. Equal
-#             single-arch digests skip the image; equal index digests
-#             keep the root but GET its children to repair partial
-#             caches. A different digest or local miss triggers DELETE
+#   refresh — for each image in order, HEAD the upstream manifest first,
+#             then the local manifest, and compare Docker-Content-Digest.
+#             Equal single-arch digests skip the image; equal index digests
+#             keep the root but GET its children to repair partial caches.
+#             A different digest or local miss triggers DELETE
 #             /v2/<repo>/manifests/<tag>, then GET the same path before
 #             moving to the next image. 404 counts as success; a failed
 #             DELETE skips that image's GET. Upstream HEAD uses anonymous
@@ -21,7 +21,9 @@
 #         it. The sync runs on a context detached from the
 #         request (3h budget), so it commits even after the client gives
 #         up: a client timeout is not a sync failure, and the script
-#         waits it out instead of failing the step. A single-arch image
+#         waits it out instead of failing the step. A 503 is zot's
+#         opaque sync-failure response and is retried once per minute
+#         for up to 30 minutes because it may be transient. A single-arch image
 #         manifest is answered only once the whole image has been copied;
 #         an index/list (multi-arch) is answered as soon as its root
 #         manifest is cached, with the per-arch children left uncached —
@@ -58,6 +60,10 @@ metadata:
   name: container-pull
   namespace: shoggoth
   labels:
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
+    shoggoth.io/group: workflow
+    shoggoth.io/exposure: vpn
     app.kubernetes.io/part-of: shoggoth-argo
 spec:
   entrypoint: run

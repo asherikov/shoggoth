@@ -1,0 +1,53 @@
+views:
+  - id: shoggoth_public
+    style: hh_diagrams_view
+    tags:
+      - kube_diagrams:label:shoggoth.io/exposure=public
+    neighbours: direct_with_parents
+    edge_tags:
+      - default
+      - shoggoth_layout_external
+    graphviz:
+      rankdir: LR
+  - id: shoggoth_host
+    style: hh_diagrams_view
+    tags:
+      - kube_diagrams:label:shoggoth.io/exposure=host
+    neighbours: direct_with_parents
+    edge_tags:
+      - default
+      - shoggoth_layout_external
+    graphviz:
+      rankdir: LR
+  - id: shoggoth_vpn
+    style: hh_diagrams_view
+    nodes:
+      - client_apt
+      - client_ccache
+      - client_git
+      - ai_agent
+      - client_browser
+      - client_pip
+      - Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn/Group_ai
+      - Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn/Group_auth
+      - Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn/Group_cache
+      - Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn/Group_git_and_CI
+      - Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn/Group_helpers
+      - Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn/Group_secret_management
+      - Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn/Group_telemetry
+      - Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn/Group_user_tools
+      - Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn/Group_workflow
+    neighbours: direct_with_parents
+    edge_tags:
+      - default
+      - shoggoth_layout_compact
+    graphviz:
+      rankdir: LR
+  - id: shoggoth_legend
+    style: hh_diagrams_view
+    tags:
+      - shoggoth_legend
+    edge_tags:
+      - shoggoth_legend_lr
+    graphviz:
+      rankdir: LR

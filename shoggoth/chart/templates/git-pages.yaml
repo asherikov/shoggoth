@@ -12,8 +12,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: git-pages
     app.kubernetes.io/component: git-pages
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
   annotations:
     helm.sh/resource-policy: keep
 spec:
@@ -33,8 +33,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: git-pages
     app.kubernetes.io/component: git-pages
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 data:
   config.toml: |
     log-format = "text"
@@ -70,8 +70,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: git-pages
     app.kubernetes.io/component: git-pages
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: git-pages
@@ -93,8 +93,8 @@ metadata:
     app: git-pages
     kube-diagrams.io/icon: diagrams.azure.web.StaticApps
     app.kubernetes.io/component: git-pages
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   selector:
@@ -106,8 +106,8 @@ spec:
         {{- include "shoggoth.selectorLabels" . | nindent 8 }}
         app: git-pages
         app.kubernetes.io/component: git-pages
-        shoggoth.io/group: workflow
-        shoggoth.io/exposure: internal
+        shoggoth.io/group: git-ci
+        shoggoth.io/exposure: vpn
     spec:
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
       initContainers: []

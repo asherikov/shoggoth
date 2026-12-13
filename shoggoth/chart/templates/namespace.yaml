@@ -10,5 +10,6 @@ metadata:
     helm.sh/resource-policy: keep
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app.kubernetes.io/component: namespace
     # PodSecurity labels come from _helpers.tpl (shoggoth.podSecurityLabels).
     {{- include "shoggoth.podSecurityLabels" . | nindent 4 }}

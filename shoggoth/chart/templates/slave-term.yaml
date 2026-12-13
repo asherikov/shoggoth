@@ -16,8 +16,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: slave-term
     app.kubernetes.io/component: slave-term
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: user-tools
+    shoggoth.io/exposure: vpn
 ---
 # /cache is the shared PVC; see templates/shared-cache.yaml.
 apiVersion: v1
@@ -29,8 +29,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: slave-term
     app.kubernetes.io/component: slave-term
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: user-tools
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: slave-term
@@ -75,8 +75,8 @@ metadata:
     app: slave-term
     kube-diagrams.io/icon: diagrams.onprem.ci.GithubActions
     app.kubernetes.io/component: slave-term
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: user-tools
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   selector:
@@ -88,8 +88,8 @@ spec:
         {{- include "shoggoth.selectorLabels" . | nindent 8 }}
         app: slave-term
         app.kubernetes.io/component: slave-term
-        shoggoth.io/group: workflow
-        shoggoth.io/exposure: internal
+        shoggoth.io/group: user-tools
+        shoggoth.io/exposure: vpn
       annotations:
         secret.reloader.stakater.com/reload: gitea-slave-token,ssh-slave-private-key
     spec:

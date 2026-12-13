@@ -14,7 +14,7 @@ metadata:
     app: victoria-metrics
     app.kubernetes.io/component: victoria-metrics
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: victoria-metrics
@@ -33,7 +33,7 @@ metadata:
     app: victoria-metrics
     app.kubernetes.io/component: victoria-metrics
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
   annotations:
     helm.sh/resource-policy: keep
 spec:
@@ -55,7 +55,7 @@ metadata:
     kube-diagrams.io/icon: diagrams.onprem.monitoring.Prometheus
     app.kubernetes.io/component: victoria-metrics
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   selector:
@@ -68,7 +68,7 @@ spec:
         app: victoria-metrics
         app.kubernetes.io/component: victoria-metrics
         shoggoth.io/group: telemetry
-        shoggoth.io/exposure: internal
+        shoggoth.io/exposure: vpn
     spec:
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
       initContainers: []
@@ -127,9 +127,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: victoria-metrics
     app.kubernetes.io/component: victoria-metrics
     shoggoth.io/group: telemetry
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   podSelector:
     matchLabels:

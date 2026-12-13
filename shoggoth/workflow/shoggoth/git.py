@@ -180,8 +180,31 @@ class Git:
         return self._invoke("diff", "--name-only",
                              "--diff-filter", filter_flag, check=check)
 
+    _PYTHON_CACHE_PATHSPECS = (
+        "__pycache__",
+        "__pycache__/**",
+        "**/__pycache__",
+        "**/__pycache__/**",
+    )
+    _PYTHON_CACHE_EXCLUDES = tuple(
+        f":(exclude){pathspec}" for pathspec in _PYTHON_CACHE_PATHSPECS)
+
+    def _unstage_python_cache(self, check=None):
+        return self._invoke(
+            "reset", "-q", "--", *self._PYTHON_CACHE_PATHSPECS,
+            check=check)
+
     def add_all(self, check=None):
-        return self._invoke("add", "-A", check=check)
+        self._unstage_python_cache(check=check)
+        return self._invoke(
+            "add", "-A", "--", ".", *self._PYTHON_CACHE_EXCLUDES,
+            check=check)
+
+    def add_tracked(self, check=None):
+        self._unstage_python_cache(check=check)
+        return self._invoke(
+            "add", "-u", "--", ".", *self._PYTHON_CACHE_EXCLUDES,
+            check=check)
 
     def add(self, *paths, check=None):
         return self._invoke("add", *paths, check=check)
@@ -348,7 +371,7 @@ class Git:
 
     # ----- ls-remote (no -C, runs against a URL) -------------------
 
-    def ls_remote(self, url, *refs, env=None, check=None):
+    def ls_remote(self, url, *refs, credential_helper=None, env=None, check=None):
         """``git ls-remote [<env SSH vars>] <url> [<refs>…]``.
 
         ``ls-remote`` does not take ``-C`` (it operates against a
@@ -357,6 +380,9 @@ class Git:
         (``SSH_AUTH_SOCK``, ``GIT_SSH_COMMAND``) for the ssh
         clone path.
         """
+        if credential_helper:
+            return self._invoke("-c", f"credential.helper={credential_helper}",
+                                "ls-remote", url, *refs, env=env, check=check)
         return self._invoke("ls-remote", url, *refs, env=env, check=check)
 class GitCredentials:
     """Readiness probe + diagnostics for the git-cred credential

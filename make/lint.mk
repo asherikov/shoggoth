@@ -11,7 +11,7 @@
 KUBE_LINTER_CONFIG?=make/kube-linter.yaml
 
 # kube-linter runs from the client toolchain image (`--target client` in
-# shoggoth/dockerfiles/tools), so docker is the only prerequisite and the
+# shoggoth/data/dockerfiles/tools), so docker is the only prerequisite and the
 # version is pinned in that file's ARGs.
 #
 # The binary is spelled out on the command line because that image has no

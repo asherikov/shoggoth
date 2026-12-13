@@ -3,6 +3,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import time
 import uuid
 
@@ -12,6 +13,33 @@ from ..memory import memory_load_prompt, memory_update_prompt
 from ..util import die, log
 from .base import CommandBase
 from ..state import params
+
+
+SQUASH_MESSAGE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "subject": {"type": "string", "minLength": 1, "maxLength": 72},
+        "body": {"type": "string"},
+    },
+    "required": ["subject", "body"],
+    "additionalProperties": False,
+}
+
+REBASE_AGENT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "status": {
+            "type": "string",
+            "enum": ["learned", "resolved", "blocked", "ok", "fixed"],
+        },
+        "summary": {"type": "string"},
+    },
+    "required": ["status", "summary"],
+    "additionalProperties": False,
+}
+
+REVIEW_LINE_CONTEXT_MAX_BYTES = 4096
+
 
 class PrUpdateCommand(CommandBase):
     # Slash command regex: a comment whose body is exactly
@@ -447,12 +475,13 @@ class PrUpdateCommand(CommandBase):
         # The payload's comment struct carries only the id (no
         # path/position -- see Gitea.find_review_comment_by_id), so
         # the anchor is recovered by id-lookup and the thread is
-        # then fetched by (path, position): the same two-step path
-        # the /do dispatcher uses. Returns None whenever the
-        # trigger cannot be scoped to a single unresolved thread
-        # (no comment on the payload, top-level PR comment,
-        # deleted comment, or an already-resolved thread), which
-        # sends the caller to the full unresolved-thread sweep.
+        # then fetched by (review id, path, position): the same
+        # two-step path the /do dispatcher uses. Returns None
+        # whenever the trigger cannot be scoped to a single
+        # unresolved thread (no comment on the payload, top-level
+        # PR comment, deleted comment, or an already-resolved
+        # thread), which sends the caller to the full unresolved-
+        # thread sweep.
         comment = self.gitea._payload.get("comment") or {}
         comment_id = comment.get("id")
         if comment_id is None:
@@ -462,7 +491,8 @@ class PrUpdateCommand(CommandBase):
         if match is None:
             return None
         return self.gitea.get_pr_review_thread(
-            pr_repo, pr_number, match.get("path"), match.get("position"),
+            pr_repo, pr_number, match.get("pull_request_review_id"),
+            match.get("path"), match.get("position"),
             is_command_comment=self._is_command_comment)
 
     # git blame failures Gitea itself treats as "comment
@@ -589,6 +619,43 @@ class PrUpdateCommand(CommandBase):
                     or commit_id.startswith(blamed)
                     or blamed.startswith(commit_id))
 
+    def _review_line_context(self, pr_repo, path, line):
+        if not path or not line:
+            return ""
+        repo_root = os.path.realpath(
+            self.shoggoth._resolve_working_repo_dir(pr_repo))
+        file_path = os.path.realpath(os.path.join(repo_root, path))
+        if os.path.commonpath([repo_root, file_path]) != repo_root:
+            return ""
+        try:
+            with open(file_path, "rb") as f:
+                for number in range(1, line + 1):
+                    data = f.readline(REVIEW_LINE_CONTEXT_MAX_BYTES + 1)
+                    if not data:
+                        return ""
+                    line_complete = data.endswith(b"\n")
+                    truncated = False
+                    while not line_complete:
+                        remainder = f.readline(65536)
+                        if not remainder:
+                            truncated = len(data) > REVIEW_LINE_CONTEXT_MAX_BYTES
+                            break
+                        line_complete = remainder.endswith(b"\n")
+                        if number == line and len(data) <= REVIEW_LINE_CONTEXT_MAX_BYTES:
+                            data += remainder[
+                                :REVIEW_LINE_CONTEXT_MAX_BYTES + 1 - len(data)]
+                        if len(data) > REVIEW_LINE_CONTEXT_MAX_BYTES:
+                            truncated = True
+                    if number == line:
+                        text = data[:REVIEW_LINE_CONTEXT_MAX_BYTES].decode(
+                            "utf-8", errors="ignore").rstrip("\r\n")
+                        if truncated:
+                            text += "\n... [truncated]"
+                        return text if text.strip() else ""
+        except OSError:
+            pass
+        return ""
+
     def _pr_comment(self, pr_number, pr_url):
         pr_repo = self.shoggoth.working_repo
         pr_branch = self.shoggoth.working_branch
@@ -659,9 +726,15 @@ class PrUpdateCommand(CommandBase):
                 task_context = (
                     f" for the task \"{task_subject}\""
                     if task_subject else "")
+                line_context = self._review_line_context(
+                    pr_repo, c_path, c_line)
+                context_block = (
+                    f"Source line {c_line}:\n{line_context}\n\n"
+                    if line_context else "")
                 prompt = (
                     f"Address the following review comment on the "
-                    f"PR{task_context} (file: {location}): "
+                    f"PR{task_context} (file: {location}):\n\n"
+                    f"{context_block}"
                     f"{c_body}. Use the codebase-memory skill to understand "
                     f"the code context around the comment. "
                     f"Leave all changes uncommitted in the working tree. "
@@ -927,8 +1000,8 @@ class PrUpdateCommand(CommandBase):
             log(f"slash-command: no handler for /{command}; "
                 f"silently no-op (no PR-visible response)")
             return
-        # ``/do`` needs the inline ``(path, line)`` anchor for
-        # the thread the user replied to. The webhook
+        # ``/do`` needs the inline review anchor for the thread
+        # the user replied to. The webhook
         # payload's ``IssueCommentPayload.Comment`` struct
         # (Gitea ``modules/structs/issue_comment.go``) is
         # the stripped-down ``*api.Comment`` — it carries
@@ -950,8 +1023,8 @@ class PrUpdateCommand(CommandBase):
         # ``CreateCodeComment(..., replyReviewID=parent.ReviewID, ...\,
         # parent.Line, parent.TreePath, ...)``) and id-match
         # it against ``/reviews/{id}/comments``. The matched
-        # row carries the same ``path``/``position`` as the
-        # parent comment (the reply row inherits them from
+        # row carries the same review id, ``path``/``position``
+        # as the parent comment (the reply row inherits them from
         # the parent at creation time — see
         # ``services/pull/review.go``'s
         # ``CreateCodeComment``), which is exactly
@@ -962,16 +1035,15 @@ class PrUpdateCommand(CommandBase):
         # comments (``Type == CommentTypeComment``, which the
         # review-comments endpoint never surfaces), or
         # ``comment.id`` is absent on the payload, or the id
-        # belongs to a deleted comment — both ``thread_path``
-        # and ``thread_line`` stay ``None`` and the existing
-        # gate inside ``_slash_do``
-        # (``if thread_path is None or thread_line is None:
-        # return``) silently drops the trigger. That matches
-        # the "no parent thread = no-op" policy and
-        # recovers ``/do`` on inline replies, which a
-        # Webhook-only lookup silently no-op'd on.
+        # belongs to a deleted comment — ``thread_path``,
+        # ``thread_line`` and ``thread_review_id`` stay ``None``
+        # and the existing gate inside ``_slash_do`` silently
+        # drops the trigger. That matches the "no parent thread
+        # = no-op" policy and recovers ``/do`` on inline replies,
+        # which a Webhook-only lookup silently no-op'd on.
         thread_path = None
         thread_line = None
+        thread_review_id = None
         if command == "do":
             comment_id = comment.get("id")
             if comment_id is not None:
@@ -980,23 +1052,25 @@ class PrUpdateCommand(CommandBase):
                 if match is not None:
                     thread_path = match.get("path")
                     thread_line = match.get("position")
+                    thread_review_id = match.get("pull_request_review_id")
         try:
             if command == "do":
                 handler(pr_repo, pr_number, pr_url,
-                        thread_path, thread_line)
+                        thread_path, thread_line, thread_review_id,
+                        comment_id)
             else:
                 handler(pr_repo, pr_number, pr_url)
         except Exception as e:
             log(f"slash-command: command=/{command} failed: {e}",
                 file=sys.stderr)
-            if command == "do" and thread_path and thread_line:
+            if (command == "do" and thread_path and thread_line
+                    and thread_review_id is not None):
                 # ``/do`` reports every failure in the review
                 # thread the trigger replied to (see
                 # ``_post_do_failure``), so the unexpected-
                 # exception path posts there too instead of
                 # falling back to a top-level comment.
-                self._post_do_failure(pr_repo, pr_number,
-                                      thread_path, thread_line)
+                self._post_do_failure(pr_repo, pr_number, comment_id)
             else:
                 # One generic failure message per command: the
                 # per-mode detail (the exception, git stderr,
@@ -1098,7 +1172,8 @@ class PrUpdateCommand(CommandBase):
             fatal=True, command=command)
 
     def _slash_do(self, pr_repo, pr_number, pr_url,
-                  thread_path=None, thread_line=None):
+                  thread_path=None, thread_line=None,
+                  thread_review_id=None, thread_comment_id=None):
         """``/do`` — execute the instructions in the
         inline-review-comment conversation the user
         replied to.
@@ -1106,9 +1181,8 @@ class PrUpdateCommand(CommandBase):
         ``/do`` is REPLY-ONLY on a Gitea "conversation".
         Gitea's "conversation" data structure is
         defined exclusively for inline review comments
-        (``CommentTypeCode``), grouped by
-        ``(path, line)`` — see
-        ``models/issues/comment_code.go`` and
+        (``CommentTypeCode``), grouped by review, path and
+        line — see ``models/issues/comment_code.go`` and
         ``models/issues/review.go`` (the
         ``MarkConversation`` function explicitly
         checks ``comment.Type != CommentTypeCode``
@@ -1123,37 +1197,29 @@ class PrUpdateCommand(CommandBase):
         identified (Gitea has no concept of an issue
         comment thread), so the handler does nothing.
 
-        The webhook payload's ``comment.path`` and
-        ``comment.position`` fields are the anchor. They
-        are present only when the
-        triggering comment is a reply to an inline
-        review comment — i.e. it was posted via the
-        code-comment "Reply" form in the conversation
-        view. Top-level issue comments (and replies
-        to them, which are also top-level issue
-        comments) have no ``path``/``position``;
-        ``/do`` posted there is dropped on the floor
-        with a log line and no response comment
-        (the gate is silent, matching the
-        trust-gate pattern).
+        The webhook payload's comment carries only its id on
+        this path. The workflow recovers the review id, path and
+        position by matching that id against the per-review
+        comments endpoints. Top-level issue comments (and
+        replies to them, which are also top-level issue
+        comments) have no review anchor; ``/do`` posted there is
+        dropped on the floor with a log line and no response
+        comment (the gate is silent, matching the trust-gate
+        pattern).
 
-        Once the ``(path, line)`` anchor is
-        recovered, the workflow asks Gitea for JUST
-        that conversation via
-        ``get_pr_review_thread`` (a single-
-        conversation query — not a "list all +
-        filter" roundtrip) and feeds the
-        conversation's combined body to the agent as
-        the prompt. The agent prompt is the comment
-        body and ONLY the comment body — no PR URL,
-        no PR number, no references to other
-        comments, no instructions about MCP tools.
+        Once the review anchor is recovered, the workflow asks
+        Gitea for JUST that conversation via
+        ``get_pr_review_thread`` (a single-conversation query —
+        not a "list all + filter" roundtrip) and feeds the
+        conversation's combined body, review anchor, and non-empty
+        source line to the agent as the prompt. The agent prompt
+        identifies the exact ``path:line`` location, but contains no
+        PR URL, other comments, or references to them.
         The agent's working tree has the PR diff
         applied (set up elsewhere in the workflow)
         and the codebase is available via the
-        agent's normal tools; the comment body is
-        sufficient to identify what the user wants
-        changed.
+        agent's normal tools; the anchor and comment body
+        identify what the user wants changed.
 
         One commit per ``/do`` invocation, covering
         whatever the agent changed. The
@@ -1179,10 +1245,8 @@ class PrUpdateCommand(CommandBase):
         else.
 
         Failure is reported by exactly one message,
-        posted INTO the conversation the ``/do``
-        replied to (an inline review comment at the
-        ``(path, line)`` anchor, see
-        ``_post_do_failure``): agent timeout,
+        posted as a reply to the triggering review comment
+        (see ``_post_do_failure``): agent timeout,
         non-zero agent exit, or an unexpected
         exception. The message is generic — the agent
         output, the exit code and the exception stay
@@ -1195,27 +1259,26 @@ class PrUpdateCommand(CommandBase):
         """
         # Conversation-identification gate. Gitea
         # defines a "conversation" only for inline
-        # review comments (the ``(path, position)``
-        # pair); issue comments are flat
-        # chronological lists with no parent
-        # relation, so they have no conversation
-        # to address. A ``/do`` posted as a reply
-        # to an issue comment (or as a top-level
-        # issue comment) reaches here with
-        # ``thread_path``/``thread_line`` set to
-        # ``None`` (those fields are only on
-        # review-comment replies), and the
-        # handler silently returns.
-        if thread_path is None or thread_line is None:
+        # review comments, scoped by review, path and
+        # position; issue comments are flat chronological
+        # lists with no parent relation, so they have no
+        # conversation to address. A ``/do`` posted as a
+        # reply to an issue comment (or as a top-level
+        # issue comment) reaches here without a review
+        # anchor, and the handler silently returns.
+        if (thread_path is None or thread_line is None
+                or thread_review_id is None):
             log(f"slash-do: /do without identifiable thread "
                 f"(thread_path={thread_path!r} "
-                f"thread_line={thread_line!r}); ignoring")
+                f"thread_line={thread_line!r} "
+                f"thread_review_id={thread_review_id!r}); ignoring")
             return
 
         log(f"slash-do: fetching conversation at "
-            f"{thread_path}:{thread_line} for pr={pr_url}")
+            f"review={thread_review_id} {thread_path}:{thread_line} "
+            f"for pr={pr_url}")
         thread = self.gitea.get_pr_review_thread(
-            pr_repo, pr_number, thread_path, thread_line,
+            pr_repo, pr_number, thread_review_id, thread_path, thread_line,
             is_command_comment=self._is_command_comment)
         if thread is None:
             # No unresolved comments at this anchor
@@ -1228,18 +1291,27 @@ class PrUpdateCommand(CommandBase):
             # and the log line below carries the no-op
             # for the workflow log.
             log(f"slash-do: no unresolved review comments in the "
-                f"conversation at {thread_path}:{thread_line}; "
-                f"nothing to execute")
+                f"conversation at review={thread_review_id} "
+                f"{thread_path}:{thread_line}; nothing to execute")
             return
 
         # The body is the conversation's combined
-        # body: ``[login1]: body1\n\n[login2]: body2\n…``
+        # body: ``body1\n\nbody2\n…``
         # All participants (slave, trusted humans,
-        # replies via follow-up reviews) are
-        # included. The agent sees exactly this
-        # text — nothing else — so the prompt
-        # cannot leak the rest of the PR.
-        prompt = thread.get("body", "")
+        # replies in the same review) are included. The agent sees
+        # the body, its review anchor, and the non-empty source
+        # line, not the PR URL or the rest of the PR's comments.
+        location = f"{thread_path}:{thread_line}"
+        line_context = self._review_line_context(
+            pr_repo, thread_path, thread_line)
+        context_block = (
+            f"Source line {thread_line}:\n{line_context}\n\n"
+            if line_context else "")
+        prompt = (
+            f"Address the following review comment at {location}:\n\n"
+            f"{context_block}"
+            f"Comment:\n{thread.get('body', '')}"
+        )
         thread_id = thread.get("id")
 
         self.agent.start_session("pr-do")
@@ -1286,7 +1358,7 @@ class PrUpdateCommand(CommandBase):
                 # session as the ``SystemExit`` from
                 # ``die()`` unwinds through it.
                 self._post_do_failure(pr_repo, pr_number,
-                                      thread_path, thread_line)
+                                      thread_comment_id)
                 die(f"qwen agent exited with code {rc}")
 
             summary = self.agent.otlp.get_review_text().strip()
@@ -1335,54 +1407,20 @@ class PrUpdateCommand(CommandBase):
                         f"comment {comment_id}")
             self.agent.stop_session()
 
-    def _post_do_failure(self, pr_repo, pr_number, thread_path,
-                         thread_line):
-        """Post the one generic ``/do`` failure INTO the thread.
-
-        The message lands as an inline review comment on the
-        conversation the ``/do`` was replying to — an inline
-        comment at ``(thread_path, thread_line)`` inside a review
-        against the PR head, which is how Gitea renders a reply
-        in a code-comment conversation. A top-level PR comment
-        would strand the failure away from the conversation it
-        belongs to.
-
-        Gitea rejects the whole review with 422 when an inline
-        comment carries no ``commit_id``, and again when the
-        ``(path, position)`` no longer exists in the head diff
-        (the file was renamed or the lines moved since the
-        anchor comment was posted). Both cases fall back to a
-        plain attributed PR comment — a posted failure beats a
-        silently dropped one — and the workflow log records the
-        downgrade.
-
-        The body is generic by design: the agent output, the
-        exit code and any exception stay in the Argo log, which
-        the message points at. One failure message per ``/do``
-        invocation, matching the success side (no comment, the
-        resolved conversation is the outcome).
-        """
+    def _post_do_failure(self, pr_repo, pr_number, thread_comment_id):
+        """Post the generic ``/do`` failure into the triggering thread."""
         body = "`/do` failed. See the workflow log for details."
         run_url = params.shoggoth_argo_run_url
         if run_url:
             body += f" Argo run: {run_url}."
-        head_sha = ((self.gitea._payload.get("pull_request") or {})
-                    .get("head") or {}).get("sha") or ""
-        if head_sha:
-            result = self.gitea.post_pr_review_with_inline(
-                pr_repo, pr_number, "", "COMMENT",
-                [{"path": thread_path, "body": body,
-                  "new_position": thread_line}],
-                head_sha)
+        if thread_comment_id is not None:
+            result = self.gitea.reply_to_pr_review_comment(
+                pr_repo, pr_number, thread_comment_id, body)
             if result is not None:
                 return
-            log(f"slash-do: inline failure post rejected; falling "
-                f"back to a PR comment", file=sys.stderr)
-        else:
-            log(f"slash-do: no head sha on the payload; posting "
-                f"failure as a PR comment", file=sys.stderr)
-        self.gitea.post_pr_comment_attributed(pr_repo, pr_number,
-                                              body)
+            log(f"slash-do: reply failed; falling back to a PR comment",
+                file=sys.stderr)
+        self.gitea.post_pr_comment_attributed(pr_repo, pr_number, body)
 
     def _slash_review(self, pr_repo, pr_number, pr_url):
         """``/review`` — request a review from the slave user.
@@ -1492,17 +1530,15 @@ class PrUpdateCommand(CommandBase):
             self._slash_failed(pr_repo, pr_number, "squash")
             return
 
-        diff_text = self._pr_diff_for_prompt(repo_dir, pr_repo,
-                                              pr_number, base_ref)
-        if not diff_text:
+        diff_path = self._pr_diff_file(repo_dir, pr_repo,
+                                       pr_number, base_ref)
+        if not diff_path:
             self._slash_failed(pr_repo, pr_number, "squash")
             return
-        if len(diff_text) > 80000:
-            diff_text = diff_text[:80000] + "\n... (truncated)"
 
         commit_msg = self._agent_generate_squash_message(
             pr_url, pr_repo, pr_number, pr_branch, base_ref,
-            diff_text, repo_dir)
+            diff_path, repo_dir)
         if commit_msg is None:
             return  # _agent_generate_squash_message already posted failure (fatal)
 
@@ -1558,7 +1594,7 @@ class PrUpdateCommand(CommandBase):
             f"and force-pushed.")
 
     def _agent_generate_squash_message(self, pr_url, pr_repo, pr_number,
-                                        pr_branch, base_ref, diff_text,
+                                        pr_branch, base_ref, diff_path,
                                         repo_dir):
         """Invoke the agent to produce a squash commit message.
 
@@ -1579,35 +1615,26 @@ class PrUpdateCommand(CommandBase):
                 f"commits in PR {pr_url} (repo `{pr_repo}`, "
                 f"PR #{pr_number}, branch `{pr_branch}`, target "
                 f"`{base_ref}`).\n\n"
-                f"The cumulative diff is:\n\n```diff\n{diff_text}\n```\n\n"
-                f"Output a JSON object in a ```json fenced block, "
-                f"followed by the literal line END_OF_SQUASH on its "
-                f"own line. The JSON shape is:\n"
-                f"```\n"
-                f"{{\n"
-                f'  "subject": "concise subject line (50-72 chars, '
-                f'imperative mood, no trailing period)",\n'
-                f'  "body": "summary of the change in under 10 '
-                f'lines (Markdown allowed; wrap at 72 chars; no '
-                f'bullet padding, no preambles, no "this commit" '
-                f'phrasing)"\n'
-                f"}}\n"
-                f"```\n"
+                f"The cumulative diff is stored in `{diff_path}`. "
+                f"Read that file before generating the message.\n\n"
+                f"Use a concise imperative subject of 50-72 characters "
+                f"with no trailing period. Summarize the change in under "
+                f"10 lines, wrapping at 72 characters. Markdown is allowed; "
+                f"avoid bullet padding, preambles, and \"this commit\" "
+                f"phrasing. Return the result through the structured "
+                f"output schema.\n"
             )
             rc = self.agent.prompt_with_retry(
                 prompt, timeout=Agent.AGENT_TIMEOUT,
-                cwd=repo_dir, retry_label="pr-squash")
+                cwd=repo_dir, retry_label="pr-squash",
+                json_schema=SQUASH_MESSAGE_SCHEMA)
             if rc != 0:
                 log(f"slash-squash: agent rc={rc}", file=sys.stderr)
                 self._slash_failed(pr_repo, pr_number, "squash")
                 return None
-            response_text = self.agent.otlp.get_review_text()
-            data = self.agent._extract_agent_json(response_text,
-                                                   "END_OF_SQUASH",
-                                                   ("subject", "body"))
-            if not data:
-                log(f"slash-squash: failed to extract JSON from agent "
-                    f"output (length={len(response_text) if response_text else 0})",
+            data = self.agent.otlp.structured_result
+            if not isinstance(data, dict):
+                log("slash-squash: agent returned no structured result",
                     file=sys.stderr)
                 self._slash_failed(pr_repo, pr_number, "squash")
                 return None
@@ -1623,27 +1650,7 @@ class PrUpdateCommand(CommandBase):
             self.agent.stop_session()
 
     def _slash_rebase(self, pr_repo, pr_number, pr_url):
-        """``/rebase`` — rebase the PR branch on top of the target.
-
-        Two-stage flow: (1) ``git fetch origin <base>`` + ``git
-        rebase origin/<base>`` with ``GIT_EDITOR=true`` so the
-        rebase does not hang waiting for a commit-message editor,
-        (2) on conflict, the agent reads the conflicted files and
-        produces resolved content as JSON; the workflow writes it
-        back, ``git add``s each file, and continues the rebase in a
-        loop until done.
-
-        Conflict resolution is bounded by ``_resolve_rebase_conflicts``
-        (max steps); if the agent fails to resolve cleanly the
-        rebase is aborted and a failure comment posted. The
-        rebased branch is force-pushed on success.
-
-        ccws note: same resolution as ``_slash_squash`` -- the
-        branch that is rebased is the one the PR's repository
-        holds: the workspace root for a PR against the workspace
-        itself, the sub-repository for a PR against one of its
-        sub-repositories.
-        """
+        """Study the target, rebase, then analyze the complete PR."""
         repo_dir = self.shoggoth._resolve_working_repo_dir(pr_repo)
         pr_branch = self.shoggoth.working_branch
         pr_data = self.gitea.get_pr(pr_repo, pr_number)
@@ -1671,45 +1678,42 @@ class PrUpdateCommand(CommandBase):
             self._slash_failed(pr_repo, pr_number, "rebase")
             return
 
-        # GIT_EDITOR=true prevents the rebase / rebase --continue
-        # from hanging on a commit-message prompt. The default
-        # commit message (whatever was on the rebased commit) is
-        # accepted as-is for resolution-loop continues.
-        rebase_env = {**os.environ, "GIT_EDITOR": "true",
-                      "GIT_SEQUENCE_EDITOR": "true"}
-
-        # Pre-flight: verify the push would succeed before doing
-        # the destructive ``git rebase``. A successful rebase
-        # whose push is rejected leaves the local branch in a
-        # state the remote cannot absorb (the user's other
-        # machines cannot force-push the same divergence back).
+        rebase_env = {**os.environ, "GIT_EDITOR": "true"}
         if not self._preflight_push(pr_repo, pr_number, pr_branch,
                                      repo_dir, "rebase"):
-            return  # _preflight_push already posted a fatal failure
-
-        rebase = g.rebase(f"origin/{base_ref}", env=rebase_env,
-                          check=False)
-        if rebase.returncode == 0:
-            self._push_force(pr_repo, pr_number, pr_branch, repo_dir,
-                              f"Branch `{pr_branch}` rebased onto "
-                              f"`{base_ref}` and force-pushed.",
-                              command="rebase")
             return
 
-        log(f"slash-rebase: rebase encountered conflicts, invoking "
-            f"agent")
-        resolved = self._resolve_rebase_conflicts(
-            repo_dir, pr_repo, pr_number, pr_url, base_ref, rebase_env)
-        if not resolved:
-            g.rebase_abort(env=rebase_env, check=False)
-            log(f"slash-rebase: conflict resolution failed; aborted",
-                file=sys.stderr)
+        context = self._prepare_rebase_context(
+            repo_dir, pr_url, base_ref, pr_branch)
+        if not context:
             self._slash_failed(pr_repo, pr_number, "rebase")
             return
+        self.agent.start_session("pr-rebase")
+        try:
+            if not self._learn_rebase_target(
+                    repo_dir, pr_url, pr_branch, context):
+                self._slash_failed(pr_repo, pr_number, "rebase")
+                return
+            resolved = self._rebase_with_agent(
+                repo_dir, pr_url, rebase_env, context)
+            if not resolved:
+                if self._rebase_in_progress(repo_dir):
+                    g.rebase_abort(env=rebase_env, check=False)
+                log(f"slash-rebase: rebase failed; aborted",
+                    file=sys.stderr)
+                self._slash_failed(pr_repo, pr_number, "rebase")
+                return
+            if not self._analyze_rebased_pr(repo_dir, pr_url, context):
+                self._slash_failed(pr_repo, pr_number, "rebase")
+                return
+        finally:
+            self.agent.stop_session()
+            self._remove_rebase_temp_file(context["target_diff"])
+            self._remove_rebase_temp_file(context["original_diff"])
 
         self._push_force(pr_repo, pr_number, pr_branch, repo_dir,
                           f"Branch `{pr_branch}` rebased onto "
-                          f"`{base_ref}` (conflicts resolved by agent) "
+                          f"`{base_ref}`, validated as a complete PR, "
                           f"and force-pushed.",
                           command="rebase")
 
@@ -2304,62 +2308,344 @@ class PrUpdateCommand(CommandBase):
             f"dry-run push)")
         return True
 
-    def _resolve_rebase_conflicts(self, repo_dir, pr_repo, pr_number,
-                                   pr_url, base_ref, rebase_env):
-        """Iteratively resolve rebase conflicts using the agent.
-
-        Loop body: check whether the rebase is still active, then
-        either ``git rebase --continue`` (when no unmerged files
-        remain) or hand the unmerged files to the agent for
-        resolution. Each loop iteration starts a fresh agent
-        session so a single failed prompt cannot poison the rest
-        of the resolution; the cost is the plugin-download /
-        codebase-index overhead on each iteration, accepted in
-        exchange for fault isolation.
-
-        Returns ``True`` when the rebase completes (the agent has
-        resolved every conflict), ``False`` on any unrecoverable
-        failure (the caller aborts the rebase and posts an error
-        comment).
-        """
+    def _prepare_rebase_context(self, repo_dir, pr_url, base_ref, pr_branch):
         g = Git(repo_dir)
-        max_steps = 20
-        for step in range(max_steps):
-            in_progress = self._rebase_in_progress(repo_dir)
-            if not in_progress:
-                log(f"slash-rebase: rebase complete after {step} step(s)")
+        target_ref = f"origin/{base_ref}"
+        merge_base = g.raw("merge-base", "HEAD", target_ref, check=False)
+        if merge_base.returncode != 0 or not merge_base.stdout.strip():
+            log(f"slash-rebase: cannot find target-branch merge-base",
+                file=sys.stderr)
+            return None
+        merge_base_sha = merge_base.stdout.strip()
+        commits = g.raw(
+            "rev-list", "--reverse", f"{merge_base_sha}..HEAD", check=False)
+        target_log = g.raw(
+            "log", "--oneline", "--reverse",
+            f"{merge_base_sha}..{target_ref}", check=False)
+        target_diff = g.diff(
+            f"{merge_base_sha}..{target_ref}", check=False)
+        original_diff = g.diff(
+            f"{merge_base_sha}..HEAD", check=False)
+        original_head = g.rev_parse_verify("HEAD", check=False)
+        if (commits.returncode != 0 or target_log.returncode != 0
+                or target_diff.returncode != 0
+                or original_diff.returncode != 0
+                or original_head.returncode != 0
+                or not original_head.stdout.strip()):
+            log(f"slash-rebase: cannot build rebase context",
+                file=sys.stderr)
+            return None
+
+        paths = []
+        try:
+            for prefix, commits_text, diff_text in (
+                    ("target", target_log.stdout, target_diff.stdout),
+                    ("original", "", original_diff.stdout)):
+                fd, path = tempfile.mkstemp(
+                    prefix=f"shoggoth-rebase-{prefix}-", suffix=".diff")
+                paths.append(path)
+                with os.fdopen(fd, "w") as f:
+                    if commits_text:
+                        f.write("Target commits:\n")
+                        f.write(commits_text)
+                        f.write("\nTarget diff:\n")
+                    f.write(diff_text)
+        except OSError as e:
+            log(f"slash-rebase: cannot write rebase context: {e}",
+                file=sys.stderr)
+            for path in paths:
+                self._remove_rebase_temp_file(path)
+            return None
+
+        return {
+            "pr_url": pr_url,
+            "base_ref": base_ref,
+            "pr_branch": pr_branch,
+            "target_ref": target_ref,
+            "merge_base": merge_base_sha,
+            "original_head": original_head.stdout.strip(),
+            "commits": commits.stdout.splitlines(),
+            "target_diff": paths[0],
+            "original_diff": paths[1],
+        }
+
+    @staticmethod
+    def _remove_rebase_temp_file(path):
+        if not path:
+            return
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            log(f"slash-rebase: cannot remove temporary file {path}: {e}",
+                file=sys.stderr)
+
+    def _rebase_agent_result(self, prompt, repo_dir, resume, label):
+        rc = self.agent.prompt_with_retry(
+            prompt, timeout=Agent.AGENT_TIMEOUT, cwd=repo_dir,
+            resume=resume, retry_label=label, json_schema=REBASE_AGENT_SCHEMA)
+        if rc != 0:
+            log(f"slash-rebase: {label} agent rc={rc}", file=sys.stderr)
+            return None
+        data = self.agent.otlp.structured_result
+        if (not isinstance(data, dict)
+                or not isinstance(data.get("status"), str)
+                or not isinstance(data.get("summary"), str)):
+            log(f"slash-rebase: {label} returned invalid structured output",
+                file=sys.stderr)
+            return None
+        return data
+
+    def _learn_rebase_target(self, repo_dir, pr_url, pr_branch, context):
+        prompt = (
+            f"Study the target-branch changes before rebasing PR {pr_url}.\n\n"
+            f"PR branch: `{pr_branch}`\n"
+            f"Target branch: `{context['target_ref']}`\n"
+            f"Merge-base: `{context['merge_base']}`\n"
+            f"Target history and diff: `{context['target_diff']}`\n\n"
+            f"Read the context file and inspect the repository. Build a "
+            f"model of the target commits, refactors, moved or deleted "
+            f"files, changed APIs, and invariants that the PR must "
+            f"preserve. Later prompts will ask you to resolve conflicts "
+            f"and validate the complete rebased PR against this model.\n\n"
+            f"Useful commands include:\n"
+            f"- `git log --oneline --reverse "
+            f"{context['merge_base']}..{context['target_ref']}`\n"
+            f"- `git diff --stat "
+            f"{context['merge_base']}..{context['target_ref']}`\n"
+            f"- `git diff {context['merge_base']}..{context['target_ref']}`\n\n"
+            f"Do not modify files. Return status `learned` and a concise "
+            f"summary of the target changes and risky areas.\n"
+        )
+        result = self._rebase_agent_result(
+            prompt, repo_dir, resume=False, label="pr-rebase-target")
+        if not result or result.get("status") != "learned":
+            log(f"slash-rebase: target-branch study failed",
+                file=sys.stderr)
+            return False
+        log(f"slash-rebase: target context learned: {result['summary']}")
+        return True
+
+    @staticmethod
+    def _unmerged_paths(repo_dir):
+        result = Git(repo_dir).diff_name_only_filter("U", check=False)
+        if result.returncode != 0:
+            log(f"slash-rebase: cannot list unmerged paths: "
+                f"{result.stderr.strip()[:200]}", file=sys.stderr)
+            return None
+        return [path for path in result.stdout.splitlines() if path]
+
+    def _continue_rebase(self, repo_dir, rebase_env):
+        g = Git(repo_dir)
+        cont = g.rebase_continue(env=rebase_env, check=False)
+        if cont.returncode == 0:
+            return True
+        unmerged = self._unmerged_paths(repo_dir)
+        if unmerged is None:
+            return False
+        if unmerged:
+            return True
+        stderr = (cont.stderr or "").lower()
+        if "no changes" in stderr:
+            skip = g.rebase_skip(env=rebase_env, check=False)
+            if skip.returncode == 0:
+                return True
+            unmerged = self._unmerged_paths(repo_dir)
+            if unmerged:
+                return True
+            log(f"slash-rebase: rebase --skip failed: "
+                f"{(skip.stderr or '').strip()[:200]}", file=sys.stderr)
+            return False
+        log(f"slash-rebase: rebase --continue failed: "
+            f"{(cont.stderr or '').strip()[:200]}", file=sys.stderr)
+        return False
+
+    @staticmethod
+    def _untracked_paths(repo_dir):
+        result = Git(repo_dir).raw(
+            "status", "--porcelain", "-z", "--untracked-files=all",
+            check=False)
+        if result.returncode != 0:
+            log(f"slash-rebase: cannot list untracked paths: "
+                f"{result.stderr.strip()[:200]}", file=sys.stderr)
+            return None
+        return [entry[3:] for entry in result.stdout.split("\0")
+                if entry.startswith("?? ")]
+
+    def _stage_rebase_changes(self, repo_dir, preexisting_untracked):
+        g = Git(repo_dir)
+        add = g.add_tracked(check=False)
+        if add.returncode != 0:
+            log(f"slash-rebase: staging tracked changes failed: "
+                f"{add.stderr.strip()[:200]}", file=sys.stderr)
+            return False
+        untracked = self._untracked_paths(repo_dir)
+        if untracked is None:
+            return False
+        new_paths = sorted(
+            path for path in set(untracked) - set(preexisting_untracked or ())
+            if "__pycache__" not in path.split("/"))
+        if new_paths:
+            add = g.add(*new_paths, check=False)
+            if add.returncode != 0:
+                log(f"slash-rebase: staging new paths failed: "
+                    f"{add.stderr.strip()[:200]}", file=sys.stderr)
+                return False
+        return True
+
+    def _rebase_with_agent(self, repo_dir, pr_url, rebase_env, context):
+        preexisting_untracked = self._untracked_paths(repo_dir)
+        if preexisting_untracked is None:
+            return False
+        context["preexisting_untracked"] = preexisting_untracked
+        g = Git(repo_dir)
+        rebase = g.rebase(context["target_ref"], env=rebase_env, check=False)
+        if rebase.returncode == 0:
+            log("slash-rebase: rebase complete")
+            return True
+        unmerged = self._unmerged_paths(repo_dir)
+        if not unmerged:
+            log(f"slash-rebase: rebase failed to start: "
+                f"{(rebase.stderr or '').strip()[:200]}",
+                file=sys.stderr)
+            return False
+
+        max_conflicts = max(4, len(context.get("commits", [])))
+        for step in range(max_conflicts):
+            if not self._rebase_in_progress(repo_dir):
+                log("slash-rebase: rebase complete")
                 return True
 
-            unmerged = g.diff_name_only_filter("U", check=False)
-            conflicted = [f for f in unmerged.stdout.strip().splitlines()
-                          if f]
+            conflicted = self._unmerged_paths(repo_dir)
+            if conflicted is None:
+                return False
+            if conflicted:
+                if not self._resolve_rebase_conflicts(
+                        repo_dir, conflicted, pr_url, context):
+                    return False
+                if not self._continue_rebase(repo_dir, rebase_env):
+                    return False
 
-            if not conflicted:
-                cont = g.rebase_continue(env=rebase_env, check=False)
-                if cont.returncode == 0:
-                    continue
-                stderr = (cont.stderr or "").lower()
-                if "no changes" in stderr:
-                    skip = g.rebase_skip(env=rebase_env, check=False)
-                    if skip.returncode != 0:
-                        log(f"slash-rebase: rebase --skip failed: "
-                            f"{(skip.stderr or '').strip()[:200]}",
-                            file=sys.stderr)
-                        return False
-                    continue
-                log(f"slash-rebase: rebase --continue failed: "
-                    f"{(cont.stderr or '').strip()[:200]}",
+        if not self._rebase_in_progress(repo_dir):
+            log("slash-rebase: rebase complete")
+            return True
+        log(f"slash-rebase: hit conflict limit ({max_conflicts}), "
+            f"giving up", file=sys.stderr)
+        return False
+
+    def _resolve_rebase_conflicts(self, repo_dir, conflicted, pr_url,
+                                  context):
+        paths = "\n".join(f"- `{path}`" for path in conflicted)
+        prompt = (
+            f"Resolve the current git rebase conflicts in PR {pr_url}.\n\n"
+            f"Target branch: `{context['target_ref']}`\n"
+            f"Merge-base: `{context['merge_base']}`\n"
+            f"Target history and diff: `{context['target_diff']}`\n\n"
+            f"Conflicted paths:\n{paths}\n\n"
+            f"Re-read the target context and inspect `git status`, the "
+            f"current commit being replayed, both sides of each conflict, "
+            f"and the relevant target-branch code. Preserve the intent of "
+            f"the PR commit while treating target-branch structure and "
+            f"invariants as authoritative.\n\n"
+            f"If the target branch relocated a file, apply the PR changes "
+            f"at its new location and remove the obsolete old path. If the "
+            f"target branch deleted a file, do not restore the old path "
+            f"unless the PR intent genuinely requires it. Adapt the change "
+            f"to the target design instead of mechanically merging text. "
+            f"Do not add features or perform unrelated refactors.\n\n"
+            f"Edit the working tree directly. Do not commit or push; leave "
+            f"the resolution for the workflow to stage. Return status "
+            f"`resolved` when the working tree has no conflicts, or "
+            f"`blocked` if a safe reconciliation is not possible.\n"
+        )
+        result = self._rebase_agent_result(
+            prompt, repo_dir, resume=True, label="pr-rebase-conflict")
+        if not result or result.get("status") != "resolved":
+            log(f"slash-rebase: conflict resolution failed: "
+                f"{result.get('summary') if result else 'no result'}",
+                file=sys.stderr)
+            return False
+
+        if not self._stage_rebase_changes(
+                repo_dir, context.get("preexisting_untracked")):
+            return False
+        remaining = self._unmerged_paths(repo_dir)
+        if remaining is None:
+            return False
+        if remaining:
+            log(f"slash-rebase: conflicts remain: {remaining}",
+                file=sys.stderr)
+            return False
+        log(f"slash-rebase: conflicts resolved: {result['summary']}")
+        return True
+
+    def _analyze_rebased_pr(self, repo_dir, pr_url, context):
+        g = Git(repo_dir)
+        prompt = (
+            f"Analyze the complete rebased PR {pr_url}.\n\n"
+            f"Target branch: `{context['target_ref']}`\n"
+            f"Merge-base: `{context['merge_base']}`\n"
+            f"Original PR head: `{context['original_head']}`\n"
+            f"Target history and diff: `{context['target_diff']}`\n"
+            f"Original PR diff: `{context['original_diff']}`\n\n"
+            f"Inspect `git diff {context['target_ref']}..HEAD`, the "
+            f"original PR diff, the target context, and relevant target "
+            f"code. Verify that the complete PR preserves its original "
+            f"intent without undoing or bypassing target-branch changes.\n\n"
+            f"Check for files or code that the target branch moved, "
+            f"deleted, renamed, or reshaped, changed APIs, callers, tests, "
+            f"and target-branch fixes that the rebase could silently "
+            f"break even when git reported no conflict.\n\n"
+            f"If fixes are needed, edit the working tree and run relevant "
+            f"checks. Do not leave unrelated generated artifacts. Do not "
+            f"commit or push; the workflow will commit any adjustments. "
+            f"Return status `fixed` with a summary, `ok` if no changes "
+            f"are needed, or `blocked` if the PR cannot be reconciled "
+            f"safely.\n"
+        )
+        result = self._rebase_agent_result(
+            prompt, repo_dir, resume=True, label="pr-rebase-analysis")
+        if not result:
+            return False
+        status = result.get("status")
+        if status == "blocked":
+            log(f"slash-rebase: PR analysis blocked: {result['summary']}",
+                file=sys.stderr)
+            return False
+        if status not in ("ok", "fixed"):
+            log(f"slash-rebase: invalid PR analysis status: {status}",
+                file=sys.stderr)
+            return False
+
+        dirty = g.status_porcelain(check=False)
+        if dirty.returncode != 0:
+            log(f"slash-rebase: cannot inspect working tree: "
+                f"{dirty.stderr.strip()[:200]}", file=sys.stderr)
+            return False
+        if status == "ok":
+            if dirty.stdout.strip():
+                log(f"slash-rebase: analysis returned ok with a dirty tree",
                     file=sys.stderr)
                 return False
+            log(f"slash-rebase: PR analysis ok: {result['summary']}")
+            return True
+        if not dirty.stdout.strip():
+            log(f"slash-rebase: analysis returned fixed without changes",
+                file=sys.stderr)
+            return False
 
-            ok = self._resolve_file_conflicts_with_agent(
-                repo_dir, conflicted, pr_url, repo_dir)
-            if not ok:
-                return False
-
-        log(f"slash-rebase: hit max steps ({max_steps}), giving up",
-            file=sys.stderr)
-        return False
+        if not self._stage_rebase_changes(
+                repo_dir, context.get("preexisting_untracked")):
+            return False
+        commit = g.raw(
+            "commit", "-m", "Adapt PR changes after rebase", check=False)
+        if commit.returncode != 0:
+            log(f"slash-rebase: committing analysis fixes failed: "
+                f"{commit.stderr.strip()[:200]}", file=sys.stderr)
+            return False
+        log(f"slash-rebase: PR analysis fixed: {result['summary']}")
+        return True
 
     @staticmethod
     def _rebase_in_progress(repo_dir):
@@ -2379,122 +2665,14 @@ class PrUpdateCommand(CommandBase):
         g = Git(repo_dir)
         for marker in ("rebase-merge", "rebase-apply"):
             probe = g.rev_parse_git_path(marker, check=False)
-            if (probe.returncode == 0
-                    and probe.stdout.strip()
-                    and os.path.exists(probe.stdout.strip())):
+            if probe.returncode != 0 or not probe.stdout.strip():
+                continue
+            git_path = probe.stdout.strip()
+            if not os.path.isabs(git_path):
+                git_path = os.path.join(repo_dir, git_path)
+            if os.path.exists(git_path):
                 return True
         return False
-
-    def _resolve_file_conflicts_with_agent(self, repo_dir, conflicted,
-                                            pr_url, agent_cwd):
-        """Use the agent to resolve one batch of conflicted files.
-
-        Reads each conflicted file (with conflict markers intact),
-        hands the contents to the agent as a JSON payload, and
-        asks for ``{"resolutions": [{"path": ..., "content": ...}]}``.
-        Resolved contents are written back and ``git add``ed; a
-        failure (missing path in the agent's response, read/write
-        error, agent rc != 0) returns False so the rebase can be
-        aborted cleanly.
-
-        One agent session per batch: cheaper ``start_session`` cost
-        is acceptable in exchange for the per-batch fault
-        isolation the ``_resolve_rebase_conflicts`` loop relies on.
-        """
-        file_contents = {}
-        for filepath in conflicted:
-            full_path = os.path.join(repo_dir, filepath)
-            try:
-                with open(full_path) as f:
-                    file_contents[filepath] = f.read()
-            except OSError as e:
-                log(f"slash-rebase: cannot read conflicted file "
-                    f"{filepath}: {e}", file=sys.stderr)
-                return False
-
-        try:
-            files_payload = json.dumps(file_contents, indent=2)
-        except (TypeError, ValueError) as e:
-            log(f"slash-rebase: cannot serialise file contents: {e}",
-                file=sys.stderr)
-            return False
-        if len(files_payload) > 150000:
-            log(f"slash-rebase: conflicted files payload too large "
-                f"({len(files_payload)} chars), truncating", file=sys.stderr)
-            files_payload = files_payload[:150000] + "\n... (truncated)"
-
-        self.agent.start_session("pr-rebase")
-        try:
-            prompt = (
-                f"Resolve git rebase conflicts in PR {pr_url}.\n\n"
-                f"The following files have unresolved conflicts "
-                f"(<<<<<<<, =======, >>>>>>> markers):\n\n"
-                + "\n".join(f"- `{p}`" for p in conflicted) +
-                "\n\nFor each file, understand the changes from both "
-                f"branches and produce a clean version with all "
-                f"conflict markers removed. Do not add new features or "
-                f"refactor; only resolve the conflicts.\n\n"
-                f"File contents (JSON-encoded, paths are relative to "
-                f"the repo root):\n\n"
-                f"```json\n{files_payload}\n```\n\n"
-                f"Output a JSON object in a ```json fenced block, "
-                f"followed by the literal line END_OF_REBASE on its "
-                f"own line. The JSON shape is:\n"
-                f"```\n"
-                f"{{\n"
-                f'  "resolutions": [\n'
-                f"    {{\n"
-                f'      "path": "relative/path/to/file",\n'
-                f'      "content": "resolved file content as a string"\n'
-                f"    }}\n"
-                f"  ]\n"
-                f"}}\n"
-                f"```\n"
-            )
-            rc = self.agent.prompt_with_retry(
-                prompt, timeout=Agent.AGENT_TIMEOUT,
-                cwd=agent_cwd, retry_label="pr-rebase")
-            if rc != 0:
-                log(f"slash-rebase: agent rc={rc}", file=sys.stderr)
-                return False
-            response_text = self.agent.otlp.get_review_text()
-            data = self.agent._extract_agent_json(response_text,
-                                                   "END_OF_REBASE",
-                                                   ("resolutions",))
-            if not data or "resolutions" not in data:
-                log(f"slash-rebase: failed to extract resolutions JSON",
-                    file=sys.stderr)
-                return False
-            resolutions = data.get("resolutions") or []
-        finally:
-            self.agent.stop_session()
-
-        by_path = {r.get("path"): r.get("content")
-                   for r in resolutions
-                   if isinstance(r, dict) and r.get("path") is not None}
-        ok = True
-        for filepath in conflicted:
-            resolved_content = by_path.get(filepath)
-            if resolved_content is None:
-                log(f"slash-rebase: agent did not provide resolution "
-                    f"for {filepath}", file=sys.stderr)
-                ok = False
-                continue
-            full_path = os.path.join(repo_dir, filepath)
-            try:
-                with open(full_path, "w") as f:
-                    f.write(resolved_content)
-            except OSError as e:
-                log(f"slash-rebase: cannot write resolved file "
-                    f"{filepath}: {e}", file=sys.stderr)
-                ok = False
-                continue
-            add = Git(repo_dir).add(filepath, check=False)
-            if add.returncode != 0:
-                log(f"slash-rebase: git add {filepath} failed: "
-                    f"{add.stderr.strip()[:200]}", file=sys.stderr)
-                ok = False
-        return ok
 
     @staticmethod
     def _resolve_remote_ref(repo_dir, ref):
@@ -2511,23 +2689,19 @@ class PrUpdateCommand(CommandBase):
             return rev.stdout.strip()
         return None
 
-    def _pr_diff_for_prompt(self, repo_dir, pr_repo, pr_number, base_ref):
-        """Return the cumulative PR diff as text, or ``None`` on failure.
+    def _pr_diff_file(self, repo_dir, pr_repo, pr_number, base_ref):
+        """Write and return the cumulative PR diff path, or ``None``.
 
         Delegates to ``_write_pr_diff``, which owns the git-first diff and
         its Gitea ``.diff`` fallback, so the slash-command flows do not
         reinvent diff-fetching logic. The diff is the full ``base...head``
-        patch; callers trim it for prompt size if needed.
+        patch retained for the agent to inspect.
         """
         diff_path = (f"/tmp/shoggoth-squash-{pr_number}-"
                      f"{uuid.uuid4().hex[:8]}.diff")
         diff_size, _ = self.shoggoth._write_pr_diff(
             repo_dir, base_ref, None, diff_path, pr_repo, pr_number)
-        diff_text = ""
-        if diff_size and os.path.exists(diff_path):
-            with open(diff_path) as f:
-                diff_text = f.read()
-        return diff_text or None
+        return diff_path if diff_size else None
 
     def _handle_timeout(self, pr_repo, pr_number, pr_url,
                         resolved_comments):

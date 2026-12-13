@@ -56,6 +56,10 @@ metadata:
   name: gitea-pr-update
   namespace: shoggoth
   labels:
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
+    shoggoth.io/group: workflow
+    shoggoth.io/exposure: vpn
     app.kubernetes.io/part-of: shoggoth-argo
 spec:
   event:
@@ -83,6 +87,13 @@ spec:
       payload.action != "deleted" &&
       (payload.comment == nil || (payload.sender.login != "slave" && !(payload.sender.login startsWith "slave@")))
   submit:
+    metadata:
+      annotations:
+        workflows.argoproj.io/title: >-
+          trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/sandbox" ? "sandbox" :
+          trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/help" ? "help" :
+          trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/rebase" ? "rebase" :
+          "pr-update"
     workflowTemplateRef:
       name: command-handler
     arguments:

@@ -13,7 +13,7 @@ metadata:
     app: mcp-gitea
     app.kubernetes.io/component: mcp-gitea
     shoggoth.io/group: ai
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: mcp-gitea
@@ -33,7 +33,7 @@ metadata:
     kube-diagrams.io/icon: diagrams.azure.aimachinelearning.CognitiveServices
     app.kubernetes.io/component: mcp-gitea
     shoggoth.io/group: ai
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   selector:
@@ -46,7 +46,7 @@ spec:
         app: mcp-gitea
         app.kubernetes.io/component: mcp-gitea
         shoggoth.io/group: ai
-        shoggoth.io/exposure: internal
+        shoggoth.io/exposure: vpn
     spec:
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
       initContainers: []

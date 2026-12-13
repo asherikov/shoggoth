@@ -16,7 +16,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: it-tools
     app.kubernetes.io/component: it-tools
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: user-tools
+    shoggoth.io/exposure: vpn
 ---
 apiVersion: v1
 kind: Service
@@ -27,7 +28,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: it-tools
     app.kubernetes.io/component: it-tools
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: user-tools
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: it-tools
@@ -45,7 +47,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: it-tools
     app.kubernetes.io/component: it-tools
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: user-tools
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   selector:
@@ -57,7 +60,8 @@ spec:
         {{- include "shoggoth.selectorLabels" . | nindent 8 }}
         app: it-tools
         app.kubernetes.io/component: it-tools
-        shoggoth.io/exposure: internal
+        shoggoth.io/group: user-tools
+        shoggoth.io/exposure: vpn
     spec:
       serviceAccountName: it-tools
       # A static SPA talks to no Kubernetes API.

@@ -1,0 +1,169 @@
+nodes:
+  - id: ["Legend", shoggoth_legend]
+    tags: [shoggoth_legend]
+    style_notag: hh_diagrams_scope
+    graphviz:
+      fillcolor: white
+      color: "#CCCCCC"
+      fontsize: 16
+      margin: 12
+      penwidth: 1
+
+  - id: ["", shoggoth_legend_left]
+    tags: [shoggoth_legend]
+    scope: shoggoth_legend
+    graphviz:
+      shape: plaintext
+      hh_label_format: '<<table border="0" cellborder="0" cellspacing="0" cellpadding="6"><tr><td height="30" width="10"></td><td port="dependency" height="30" width="10"></td></tr><tr><td height="30" width="10"></td><td port="cache" height="30" width="10"></td></tr><tr><td height="30" width="10"></td><td port="telemetry" height="30" width="10"></td></tr><tr><td height="30" width="10"></td><td port="proxy" height="30" width="10"></td></tr><tr><td height="30" width="10"></td><td port="api" height="30" width="10"></td></tr><tr><td height="30" width="10"></td><td port="auth" height="30" width="10"></td></tr><tr><td height="30" width="10"></td><td port="reference" height="30" width="10"></td></tr><tr><td height="30" width="10"></td><td port="selector" height="30" width="10"></td></tr><tr><td height="30" width="10"></td><td port="communication" height="30" width="10"></td></tr></table>>'
+
+  - id: ["", shoggoth_legend_right]
+    tags: [shoggoth_legend]
+    scope: shoggoth_legend
+    graphviz:
+      shape: plaintext
+      hh_label_format: '<<table border="0" cellborder="0" cellspacing="0" cellpadding="6"><tr><td port="dependency" align="left" height="30">Other</td></tr><tr><td port="cache" align="left" height="30">Cache</td></tr><tr><td port="telemetry" align="left" height="30">Telemetry</td></tr><tr><td port="proxy" align="left" height="30">Proxy service</td></tr><tr><td port="api" align="left" height="30">API call</td></tr><tr><td port="auth" align="left" height="30">Authentication</td></tr><tr><td port="reference" align="left" height="30">Kubernetes reference</td></tr><tr><td port="selector" align="left" height="30">Kubernetes selector</td></tr><tr><td port="communication" align="left" height="30">Network policy</td></tr></table>>'
+
+edges:
+  - link: [shoggoth_legend_left, shoggoth_legend_right, shoggoth_legend_dependency_tb]
+    tags: [shoggoth_legend_tb]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      tailport: "dependency:e"
+      headport: "dependency:w"
+      constraint: false
+
+  - link: [shoggoth_legend_left, shoggoth_legend_right, shoggoth_legend_cache_tb]
+    tags: [shoggoth_legend_tb]
+    style_notag: shoggoth_cache
+    graphviz:
+      tailport: "cache:e"
+      headport: "cache:w"
+      constraint: false
+
+  - link: [shoggoth_legend_left, shoggoth_legend_right, shoggoth_legend_telemetry_tb]
+    tags: [shoggoth_legend_tb]
+    style_notag: shoggoth_telemetry
+    graphviz:
+      tailport: "telemetry:e"
+      headport: "telemetry:w"
+      constraint: false
+
+  - link: [shoggoth_legend_left, shoggoth_legend_right, shoggoth_legend_proxy_tb]
+    tags: [shoggoth_legend_tb]
+    style_notag: shoggoth_proxy_service
+    graphviz:
+      tailport: "proxy:e"
+      headport: "proxy:w"
+      constraint: false
+
+  - link: [shoggoth_legend_left, shoggoth_legend_right, shoggoth_legend_api_tb]
+    tags: [shoggoth_legend_tb]
+    style_notag: shoggoth_api_call
+    graphviz:
+      tailport: "api:e"
+      headport: "api:w"
+      constraint: false
+
+  - link: [shoggoth_legend_left, shoggoth_legend_right, shoggoth_legend_auth_tb]
+    tags: [shoggoth_legend_tb]
+    style_notag: shoggoth_authentication
+    graphviz:
+      tailport: "auth:e"
+      headport: "auth:w"
+      constraint: false
+
+  - link: [shoggoth_legend_left, shoggoth_legend_right, shoggoth_legend_reference_tb]
+    tags: [shoggoth_legend_tb]
+    style_notag: kube_diagrams_link_reference
+    graphviz:
+      tailport: "reference:e"
+      headport: "reference:w"
+      constraint: false
+
+  - link: [shoggoth_legend_left, shoggoth_legend_right, shoggoth_legend_selector_tb]
+    tags: [shoggoth_legend_tb]
+    style_notag: kube_diagrams_link_selector
+    graphviz:
+      tailport: "selector:e"
+      headport: "selector:w"
+      constraint: false
+
+  - link: [shoggoth_legend_left, shoggoth_legend_right, shoggoth_legend_communication_tb]
+    tags: [shoggoth_legend_tb]
+    style_notag: kube_diagrams_link_communication
+    graphviz:
+      tailport: "communication:e"
+      headport: "communication:w"
+      constraint: false
+
+  - link: [shoggoth_legend_left, shoggoth_legend_right, shoggoth_legend_dependency_lr]
+    tags: [shoggoth_legend_lr]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      tailport: "dependency:e"
+      headport: "dependency:w"
+      constraint: true
+
+  - link: [shoggoth_legend_left, shoggoth_legend_right, shoggoth_legend_cache_lr]
+    tags: [shoggoth_legend_lr]
+    style_notag: shoggoth_cache
+    graphviz:
+      tailport: "cache:e"
+      headport: "cache:w"
+      constraint: true
+
+  - link: [shoggoth_legend_left, shoggoth_legend_right, shoggoth_legend_telemetry_lr]
+    tags: [shoggoth_legend_lr]
+    style_notag: shoggoth_telemetry
+    graphviz:
+      tailport: "telemetry:e"
+      headport: "telemetry:w"
+      constraint: true
+
+  - link: [shoggoth_legend_left, shoggoth_legend_right, shoggoth_legend_proxy_lr]
+    tags: [shoggoth_legend_lr]
+    style_notag: shoggoth_proxy_service
+    graphviz:
+      tailport: "proxy:e"
+      headport: "proxy:w"
+      constraint: true
+
+  - link: [shoggoth_legend_left, shoggoth_legend_right, shoggoth_legend_api_lr]
+    tags: [shoggoth_legend_lr]
+    style_notag: shoggoth_api_call
+    graphviz:
+      tailport: "api:e"
+      headport: "api:w"
+      constraint: true
+
+  - link: [shoggoth_legend_left, shoggoth_legend_right, shoggoth_legend_auth_lr]
+    tags: [shoggoth_legend_lr]
+    style_notag: shoggoth_authentication
+    graphviz:
+      tailport: "auth:e"
+      headport: "auth:w"
+      constraint: true
+
+  - link: [shoggoth_legend_left, shoggoth_legend_right, shoggoth_legend_reference_lr]
+    tags: [shoggoth_legend_lr]
+    style_notag: kube_diagrams_link_reference
+    graphviz:
+      tailport: "reference:e"
+      headport: "reference:w"
+      constraint: true
+
+  - link: [shoggoth_legend_left, shoggoth_legend_right, shoggoth_legend_selector_lr]
+    tags: [shoggoth_legend_lr]
+    style_notag: kube_diagrams_link_selector
+    graphviz:
+      tailport: "selector:e"
+      headport: "selector:w"
+      constraint: true
+
+  - link: [shoggoth_legend_left, shoggoth_legend_right, shoggoth_legend_communication_lr]
+    tags: [shoggoth_legend_lr]
+    style_notag: kube_diagrams_link_communication
+    graphviz:
+      tailport: "communication:e"
+      headport: "communication:w"
+      constraint: true

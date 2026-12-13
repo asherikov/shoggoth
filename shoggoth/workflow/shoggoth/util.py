@@ -1,8 +1,54 @@
 """Part of the shoggoth workflow package; see the package __init__ for the module map."""
+from datetime import datetime, timezone
 import re
 import subprocess
 import sys
+import threading
 
+
+class TimestampedStream:
+    def __init__(self, stream):
+        self._stream = stream
+        self._pending = ""
+        self._lock = threading.Lock()
+
+    def write(self, text):
+        with self._lock:
+            self._pending += text
+            while "\n" in self._pending:
+                line, self._pending = self._pending.split("\n", 1)
+                self._write_line(line)
+        return len(text)
+
+    def writelines(self, lines):
+        for line in lines:
+            self.write(line)
+
+    def flush(self):
+        with self._lock:
+            if self._pending:
+                self._write_line(self._pending)
+                self._pending = ""
+            self._stream.flush()
+
+    def close(self):
+        self.flush()
+        self._stream.close()
+
+    def _write_line(self, line):
+        timestamp = datetime.now(timezone.utc).isoformat(
+            timespec="milliseconds").replace("+00:00", "Z")
+        self._stream.write(f"[{timestamp}] {line}\n")
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+
+def install_timestamped_logs():
+    if not isinstance(sys.stdout, TimestampedStream):
+        sys.stdout = TimestampedStream(sys.stdout)
+    if not isinstance(sys.stderr, TimestampedStream):
+        sys.stderr = TimestampedStream(sys.stderr)
 
 
 def log(msg, file=None):

@@ -62,6 +62,9 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    shoggoth.io/group: helpers
+    shoggoth.io/exposure: vpn
+    app: crd-ready-wait
     app.kubernetes.io/component: crd-ready-wait
   annotations:
     "helm.sh/hook": pre-install,pre-upgrade
@@ -74,6 +77,9 @@ metadata:
   name: {{ include "shoggoth.fullname" . }}-crd-ready-wait
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    shoggoth.io/group: helpers
+    shoggoth.io/exposure: vpn
+    app: crd-ready-wait
     app.kubernetes.io/component: crd-ready-wait
   annotations:
     "helm.sh/hook": pre-install,pre-upgrade
@@ -94,6 +100,9 @@ metadata:
   name: {{ include "shoggoth.fullname" . }}-crd-ready-wait
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    shoggoth.io/group: helpers
+    shoggoth.io/exposure: vpn
+    app: crd-ready-wait
     app.kubernetes.io/component: crd-ready-wait
   annotations:
     "helm.sh/hook": pre-install,pre-upgrade
@@ -115,6 +124,9 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    shoggoth.io/group: helpers
+    shoggoth.io/exposure: vpn
+    app: crd-ready-wait
     app.kubernetes.io/component: crd-ready-wait
   annotations:
     "helm.sh/hook": pre-install,pre-upgrade
@@ -142,6 +154,7 @@ spec:
     metadata:
       labels:
         {{- include "shoggoth.labels" . | nindent 8 }}
+        app: crd-ready-wait
         app.kubernetes.io/component: crd-ready-wait
     spec:
       serviceAccountName: {{ include "shoggoth.fullname" . }}-crd-ready-wait

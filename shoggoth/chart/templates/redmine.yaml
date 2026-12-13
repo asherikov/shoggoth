@@ -1,8 +1,8 @@
 {{- /*
   templates/redmine.yaml — Redmine (Rails) + its PostgreSQL backend.
 
-  Emits literal `app:` labels, `redmine` (the web Deployment) and
-  `redmine-db` (the PostgreSQL StatefulSet), on top of the standard set from
+  Emits literal `app:` labels, `redmine` for application grouping and
+  `redmine-db` for the PostgreSQL pods, on top of the standard set from
   `shoggoth.labels` — the convention that helper preserves from the k3s
   manifests, so a per-service selector (`kubectl get pods -l app=redmine`)
   keeps working. The whole file is gated on `services.redmine.enabled`; the
@@ -10,12 +10,9 @@
   `services.redmine-db.enabled` guard, so either workload can be toggled on
   its own.
 
-  The redmine-db `app:` label sits on the pods and nowhere else: that label is
-  what gives a workload its `Application:` box in the applications view. The
-  Service and StatefulSet selectors read the pod template labels, not the
-  controller's own metadata, so dropping the label from the metadata blocks
-  moves nothing functional, and the pods stay selectable by `kubectl get pods
-  -l app=redmine-db`.
+  The redmine-db `app: redmine` metadata label groups the database with the
+  Redmine application in KubeDiagrams. Pods keep `app: redmine-db` for the
+  Service and StatefulSet selectors and for `kubectl get pods -l app=redmine-db`.
 
   Secrets arrive via ExternalSecrets, never inline, and the pods depend on
   them natively — no init container waits for them:
@@ -65,7 +62,7 @@ metadata:
     app: redmine
     app.kubernetes.io/component: redmine
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
   annotations:
     helm.sh/resource-policy: keep
 spec:
@@ -86,7 +83,7 @@ metadata:
     app: redmine
     app.kubernetes.io/component: redmine
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
   annotations:
     helm.sh/resource-policy: keep
 spec:
@@ -107,7 +104,7 @@ metadata:
     app: redmine
     app.kubernetes.io/component: redmine
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
   annotations:
     helm.sh/resource-policy: keep
 spec:
@@ -128,7 +125,7 @@ metadata:
     app: redmine
     app.kubernetes.io/component: redmine
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 data:
   init.sh: |
     #!/bin/sh
@@ -317,7 +314,15 @@ data:
     manifest = JSON.generate(
         'apiVersion' => 'v1',
         'kind' => 'Secret',
-        'metadata' => { 'name' => secret_name, 'namespace' => namespace },
+        'metadata' => {
+            'name' => secret_name,
+            'namespace' => namespace,
+            'labels' => {
+                'app.kubernetes.io/component' => 'redmine-slave-token',
+                'shoggoth.io/group' => 'workflow',
+                'shoggoth.io/exposure' => 'vpn'
+            }
+        },
         'type' => 'Opaque',
         'data' => { 'token' => Base64.strict_encode64(new_key) }
     )
@@ -405,9 +410,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: redmine
     app.kubernetes.io/component: redmine
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: redmine-db
@@ -425,9 +431,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: redmine
     app.kubernetes.io/component: redmine
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   serviceName: redmine-db
   replicas: 1
@@ -439,7 +446,7 @@ spec:
       labels:
         app: redmine-db
         shoggoth.io/group: workflow
-        shoggoth.io/exposure: internal
+        shoggoth.io/exposure: vpn
     spec:
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
       containers:
@@ -513,7 +520,7 @@ metadata:
     app: redmine
     app.kubernetes.io/component: redmine
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: redmine
@@ -533,7 +540,7 @@ metadata:
     kube-diagrams.io/icon: diagrams.azure.devops.Boards
     app.kubernetes.io/component: redmine
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   selector:
@@ -544,7 +551,7 @@ spec:
       labels:
         app: redmine
         shoggoth.io/group: workflow
-        shoggoth.io/exposure: internal
+        shoggoth.io/exposure: vpn
       annotations:
         secret.reloader.stakater.com/reload: redmine-db-password,redmine-secret-key-base,openldap-ldapauth-password,authelia-secrets
     spec:
@@ -868,7 +875,7 @@ metadata:
     app: redmine
     app.kubernetes.io/component: redmine
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 ---
 {{- if (include "shoggoth.isServiceEnabled" (list . "redmine-db")) }}
 apiVersion: v1
@@ -878,8 +885,9 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: redmine
     app.kubernetes.io/component: redmine
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 {{- end }}
 {{- end }}

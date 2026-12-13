@@ -1,5 +1,5 @@
 #
-# The versions pinned in the client stage of shoggoth/dockerfiles/tools.
+# The versions pinned in the client stage of shoggoth/data/dockerfiles/tools.
 #
 # Separate from make/updatecli.yaml because it reads from a different kind of
 # source and writes to a different file: this one's only target file is the
@@ -8,7 +8,7 @@
 # touches, so the two runs are independent.
 #
 # `sources` and `targets` are maps keyed by resource id, as in the other
-# config: a target consumes exactly one `sourceid`, and the five targets below
+# config: a target consumes exactly one `sourceid`, and the six targets below
 # all write the same file, so they are chained with `dependson`. Updatecli
 # runs each DAG vertex in its own goroutine and the file target is an
 # unsynchronised read-modify-write, so without the chain two targets on one
@@ -17,7 +17,7 @@
 # a loop.
 #
 # Every source is `gittag` with `lsremote`, the same kind the other config
-# uses for the actions and the collections: one source kind covers all five,
+# uses for the actions and the collections: one source kind covers all six,
 # and `git ls-remote` needs no clone. The Python packages are pinned from
 # their git tags rather than from a package registry because each project's
 # release tag is the version pip installs — ansible/ansible v2.22.0 is
@@ -32,7 +32,7 @@
 # The base image's own packages — helm, kubectl, graphviz, python3, and the
 # py3-* packages the stage's apk list carries — are NOT here. They are
 # unpinned by design and follow whatever alpine:3.24 ships, which is the same
-# policy the rest of the stage's apk list follows. Only the three packages pip
+# policy the rest of the stage's apk list follows. Only the four packages pip
 # installs are pinned, because none of them has an apk package at all.
 name: Bump pinned versions in the client image
 
@@ -81,13 +81,21 @@ sources:
       versionfilter:
         kind: regex/semver
         regex: '^v?([0-9]+\.[0-9]+\.[0-9]+)$'
+  hiearch:
+    kind: gittag
+    spec:
+      url: https://github.com/asherikov/hiearch.git
+      lsremote: true
+      versionfilter:
+        kind: regex/semver
+        regex: '^v?([0-9]+\.[0-9]+\.[0-9]+)$'
 
 targets:
   kube-linter:
     kind: file
     sourceid: kube-linter
     spec:
-      file: shoggoth/dockerfiles/tools
+      file: shoggoth/data/dockerfiles/tools
       matchpattern: '(ARG KUBE_LINTER_VERSION=v)[0-9.]+'
       replacepattern: '${1}{{ source "kube-linter" }}'
   updatecli:
@@ -96,7 +104,7 @@ targets:
     dependson:
       - target#kube-linter
     spec:
-      file: shoggoth/dockerfiles/tools
+      file: shoggoth/data/dockerfiles/tools
       matchpattern: '(ARG UPDATECLI_VERSION=v)[0-9.]+'
       replacepattern: '${1}{{ source "updatecli" }}'
   ansible-core:
@@ -105,7 +113,7 @@ targets:
     dependson:
       - target#updatecli
     spec:
-      file: shoggoth/dockerfiles/tools
+      file: shoggoth/data/dockerfiles/tools
       matchpattern: '(ARG ANSIBLE_CORE_VERSION=)[0-9.]+'
       replacepattern: '${1}{{ source "ansible-core" }}'
   kubediagrams:
@@ -114,7 +122,7 @@ targets:
     dependson:
       - target#ansible-core
     spec:
-      file: shoggoth/dockerfiles/tools
+      file: shoggoth/data/dockerfiles/tools
       matchpattern: '(ARG KUBEDIAGRAMS_VERSION=)[0-9.]+'
       replacepattern: '${1}{{ source "kubediagrams" }}'
   diagrams:
@@ -123,6 +131,15 @@ targets:
     dependson:
       - target#kubediagrams
     spec:
-      file: shoggoth/dockerfiles/tools
+      file: shoggoth/data/dockerfiles/tools
       matchpattern: '(ARG DIAGRAMS_VERSION=)[0-9.]+'
       replacepattern: '${1}{{ source "diagrams" }}'
+  hiearch:
+    kind: file
+    sourceid: hiearch
+    dependson:
+      - target#diagrams
+    spec:
+      file: shoggoth/data/dockerfiles/tools
+      matchpattern: '(ARG HIERARCH_VERSION=)[0-9.]+'
+      replacepattern: '${1}{{ source "hiearch" }}'

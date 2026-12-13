@@ -5,9 +5,11 @@
   Used by ESO to drive pod-restart events on secret/configmap data
   changes without reload-state from a custom controller.
 
-  Grouped with the operator it serves (`shoggoth.io/group: eso`): the
+  Grouped with the operator it serves (`shoggoth.io/group: secret-management`): the
   secrets it watches are the ones ESO reconciles, and no other workload
-  in the release depends on it.
+  in the release depends on it. Object metadata uses `shoggoth.labels`;
+  the Deployment selector and pod labels preserve `app: reloader` and use
+  `part-of: shoggoth`.
 */}}
 {{- if (include "shoggoth.isServiceEnabled" (list . "reloader")) }}
 apiVersion: v1
@@ -16,11 +18,11 @@ metadata:
   name: reloader
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- /* part-of=external-secrets (not shoggoth) — see shoggoth.labelsWithMap. */ -}}
-    {{- include "shoggoth.labelsWithMap" (list . (dict "partOf" "external-secrets")) | nindent 4 }}
+    {{- include "shoggoth.labels" . | nindent 4 }}
     app: reloader
-    shoggoth.io/group: eso
-    shoggoth.io/exposure: internal
+    app.kubernetes.io/component: reloader
+    shoggoth.io/group: secret-management
+    shoggoth.io/exposure: vpn
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -29,8 +31,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
-    shoggoth.io/group: eso
-    shoggoth.io/exposure: internal
+    app: reloader
+    app.kubernetes.io/component: reloader
+    shoggoth.io/group: secret-management
+    shoggoth.io/exposure: vpn
 rules:
 - apiGroups:
   - ''
@@ -80,8 +84,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
-    shoggoth.io/group: eso
-    shoggoth.io/exposure: internal
+    app: reloader
+    app.kubernetes.io/component: reloader
+    shoggoth.io/group: secret-management
+    shoggoth.io/exposure: vpn
 subjects:
 - kind: ServiceAccount
   name: reloader
@@ -97,24 +103,25 @@ metadata:
   name: reloader
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "shoggoth.labelsWithMap" (list . (dict "partOf" "external-secrets")) | nindent 4 }}
+    {{- include "shoggoth.labels" . | nindent 4 }}
     app: reloader
-    shoggoth.io/group: eso
-    shoggoth.io/exposure: internal
+    app.kubernetes.io/component: reloader
+    shoggoth.io/group: secret-management
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   revisionHistoryLimit: 2
   selector:
     matchLabels:
       app: reloader
-      app.kubernetes.io/part-of: external-secrets
+      app.kubernetes.io/part-of: shoggoth
   template:
     metadata:
       labels:
         app: reloader
-        shoggoth.io/group: eso
-        shoggoth.io/exposure: internal
-        app.kubernetes.io/part-of: external-secrets
+        shoggoth.io/group: secret-management
+        shoggoth.io/exposure: vpn
+        app.kubernetes.io/part-of: shoggoth
         {{- include "shoggoth.selectorLabels" . | nindent 8 }}
     spec:
       serviceAccountName: reloader

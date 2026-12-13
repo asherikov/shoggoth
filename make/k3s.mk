@@ -1,5 +1,5 @@
 # The kubeconfig path, and not a value of its own: it is part of the image's
-# contract rather than a knob. The client stage of shoggoth/dockerfiles/tools
+# contract rather than a knob. The client stage of shoggoth/data/dockerfiles/tools
 # bakes ENV KUBECONFIG at /work/private/kubeconfig and no call site passes it
 # through, so every container reads that path whatever the environment says —
 # an override here would move the write without moving the read, and an

@@ -26,9 +26,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
-    app.kubernetes.io/component: gitea-server-token
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   secretStoreRef:
     name: shoggoth-openbao
@@ -36,6 +37,14 @@ spec:
   target:
     name: gitea-server-token
     creationPolicy: Orphan
+    template:
+      metadata:
+        labels:
+          {{- include "shoggoth.labels" . | nindent 10 }}
+          app: argo-workflows
+          app.kubernetes.io/component: argo-workflows
+          shoggoth.io/group: workflow
+          shoggoth.io/exposure: vpn
   data:
     - secretKey: token
       remoteRef:

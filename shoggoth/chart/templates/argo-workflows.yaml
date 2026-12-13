@@ -1,9 +1,11 @@
 {{- /*
   templates/argo-workflows.yaml — Argo Workflows server + workflow controller.
 
-  Emits two `app:` labels, `argo-server` and `argo-workflow-controller`, both
-  driven by the single `services.argo-workflows.enabled` toggle (both are
-  dispatched from this one file, so they cannot be toggled apart).
+  Emits `app: argo-workflows` on controller metadata for diagram grouping.
+  Pods keep distinct `app: argo-server` and `app: argo-workflow-controller`
+  selector labels, both driven by the single
+  `services.argo-workflows.enabled` toggle (both are dispatched from this one
+  file, so they cannot be toggled apart).
 
   LITERAL GO-TEMPLATE TEXT — do not "clean up" the escapes below.
   The controller ConfigMap documents Argo's own parameter syntax in `#`
@@ -52,9 +54,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
   annotations:
     workflows.argoproj.io/description: |
         ServiceAccount used by Argo Workflows to spawn workflow pods and to
@@ -106,9 +109,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 rules:
 - apiGroups:
   - ''
@@ -165,9 +169,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -191,9 +196,10 @@ metadata:
   name: {{ include "shoggoth.fullname" . }}-argo-workflow-controller
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 rules:
 - apiGroups:
   - ''
@@ -260,9 +266,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -270,9 +277,10 @@ metadata:
   name: {{ include "shoggoth.fullname" . }}-argo-workflow-controller
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
@@ -297,9 +305,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -307,9 +316,10 @@ metadata:
   name: {{ include "shoggoth.fullname" . }}-argo-server-clusterworkflowtemplates-watcher
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 rules:
 - apiGroups:
   - argoproj.io
@@ -327,9 +337,10 @@ metadata:
   name: {{ include "shoggoth.fullname" . }}-argo-workflow-server
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
@@ -375,9 +386,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 rules:
 - apiGroups:
   - argoproj.io
@@ -447,9 +459,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -477,9 +490,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 rules:
 # `kubectl wait` does an internal LIST + WATCH, not just GET: the initial
 # LIST establishes the resourceVersion, the subsequent WATCH streams
@@ -524,9 +538,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -557,9 +572,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -589,9 +605,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 rules:
 - apiGroups:
   - external-secrets.io
@@ -626,9 +643,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -648,9 +666,10 @@ metadata:
   name: {{ include "shoggoth.fullname" . }}-argo-workflow-controller-namespace-watcher
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 rules:
 - apiGroups:
   - ''
@@ -667,9 +686,10 @@ metadata:
   name: {{ include "shoggoth.fullname" . }}-argo-workflow-controller-namespace-watcher
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
@@ -689,9 +709,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
-    app: argo-workflow-controller
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   # The wait-bootstrap init container below has a 600s budget: ONE
@@ -714,7 +735,7 @@ spec:
       labels:
         app: argo-workflow-controller
         shoggoth.io/group: workflow
-        shoggoth.io/exposure: internal
+        shoggoth.io/exposure: vpn
     spec:
       serviceAccountName: argo-workflow-controller
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
@@ -1133,6 +1154,11 @@ metadata:
   # has the label workflows.argoproj.io/configmap-type: Parameter to be
   # detectable by the controller".
   labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
+    shoggoth.io/group: workflow
+    shoggoth.io/exposure: vpn
     workflows.argoproj.io/configmap-type: Parameter
 data:
   SHOGGOTH_DOMAIN: {{ .Values.identity.domain }}
@@ -1167,9 +1193,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 data:
   resourceRateLimit: |
     limit: 32
@@ -1297,9 +1324,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   selector:
     app: argo-server
@@ -1317,9 +1345,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
-    app: argo-server
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   selector:
@@ -1330,7 +1359,7 @@ spec:
       labels:
         app: argo-server
         shoggoth.io/group: workflow
-        shoggoth.io/exposure: internal
+        shoggoth.io/exposure: vpn
     spec:
       serviceAccountName: argo-server
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
@@ -1496,9 +1525,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 data:
   {{- include "shoggoth.filesData" (list . "files/argo/templates/*" false) | nindent 2 }}
 ---
@@ -1509,9 +1539,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
+    app: argo-workflows
     app.kubernetes.io/component: argo-workflows
     shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/exposure: vpn
 data:
   {{- include "shoggoth.filesData" (list . "files/argo/bindings/*" false) | nindent 2 }}
 {{- end }}

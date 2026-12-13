@@ -19,8 +19,8 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: slave-dind
     app.kubernetes.io/component: slave-dind
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 data:
   entrypoint.sh: |
     #!/usr/bin/env sh
@@ -76,8 +76,8 @@ metadata:
     app: slave-dind
     kube-diagrams.io/icon: diagrams.onprem.container.Docker
     app.kubernetes.io/component: slave-dind
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 spec:
   replicas: 1
   selector:
@@ -90,8 +90,8 @@ spec:
         {{- include "shoggoth.selectorLabels" . | nindent 8 }}
         app: slave-dind
         app.kubernetes.io/component: slave-dind
-        shoggoth.io/group: workflow
-        shoggoth.io/exposure: internal
+        shoggoth.io/group: git-ci
+        shoggoth.io/exposure: vpn
       annotations:
         secret.reloader.stakater.com/reload: gitea-slave-token,ssh-slave-private-key
     spec:
@@ -251,7 +251,7 @@ spec:
           defaultMode: 493
       - name: dind-data
         emptyDir:
-          sizeLimit: 20Gi
+          sizeLimit: 30Gi
       serviceAccountName: slave-dind
 ---
 # No Role/RoleBinding is bound to this ServiceAccount: nothing in this pod
@@ -272,7 +272,7 @@ metadata:
     {{- include "shoggoth.labels" . | nindent 4 }}
     app: slave-dind
     app.kubernetes.io/component: slave-dind
-    shoggoth.io/group: workflow
-    shoggoth.io/exposure: internal
+    shoggoth.io/group: git-ci
+    shoggoth.io/exposure: vpn
 automountServiceAccountToken: false
 {{- end }}

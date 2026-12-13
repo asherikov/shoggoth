@@ -7,17 +7,15 @@ nodes:
     style_notag: hh_diagrams_scope
     graphviz:
       fillcolor: "#f0f0f0"
+      fixedsize: true
+      width: 3.5
+      height: 1
 
   # Client applications
   - id: ["apt", client_apt]
     tags: ["client"]
     scope: client_host
     style_notag: hh_diagrams_generic_os_ubuntu
-
-  - id: ["docker", client_docker]
-    tags: ["client"]
-    scope: client_host
-    style_notag: hh_diagrams_onprem_container_docker
 
   - id: ["ccache/sccache", client_ccache]
     tags: ["client"]
@@ -48,4 +46,18 @@ nodes:
     tags: ["client"]
     scope: client_host
     style_notag: hh_diagrams_generic_network_vpn
+
+  - id: ["host", host]
+    tags: ["host"]
+    style_notag: hh_diagrams_scope
+    graphviz:
+      fillcolor: "#f0f0f0"
+      fixedsize: true
+      width: 3.5
+      height: 1
+
+  - id: ["containerd", host_containerd]
+    tags: ["host"]
+    scope: host
+    style_notag: hh_diagrams_onprem_container_containerd
 

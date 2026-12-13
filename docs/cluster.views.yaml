@@ -1,0 +1,5 @@
+views:
+- id: kube_diagrams
+  style: hh_diagrams_view
+  graphviz:
+    rankdir: TB

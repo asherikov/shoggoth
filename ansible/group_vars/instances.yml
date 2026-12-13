@@ -87,6 +87,8 @@ shoggoth_host_paths:
     src: data/redmine/plugins
   - dst: workflow-scripts
     src: workflow
+  - dst: dockerfiles
+    src: data/dockerfiles
   # `dst: private` is the name the CHART mounts, not the repo path: openbao.yaml
   # mounts /var/lib/rancher/k3s/storage/<instance>/private at /shoggoth/private
   # in the openbao-init Job, and `.Values.ai.defaultTokenFileRef` points inside
