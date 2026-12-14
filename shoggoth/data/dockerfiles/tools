@@ -149,10 +149,10 @@ RUN apk add --no-cache \
         py3-jsonpatch \
         py3-kubernetes \
         py3-packaging \
+        py3-parsing \
         py3-pip \
         py3-puremagic \
         py3-pygraphviz \
-        py3-pyparsing \
         py3-resolvelib \
         py3-yaml \
         python3 \
