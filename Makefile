@@ -168,12 +168,12 @@ TOOLS_CLIENT_SSH_ENV = -e USER=$(or $(USER),$(shell id -un)) -e HOST_IP=$(HOST_I
 # private/kubeconfig `make control_setup` fetches.
 #
 # The container opens no connection of its own: it shares the operator
-# host's network namespace ($(TOOLS_CLIENT_RUN)), where `make tunnel_up`
-# has already bound the apiserver forward on the host's own loopback, so
+# host's network namespace ($(TOOLS_CLIENT_RUN)), where an established
+# `make tunnel_up` forward binds the apiserver on the host's own loopback, so
 # the kubeconfig's `https://127.0.0.1:6443` answers here unchanged. That
 # is why the prefix carries no agent socket, no passwd/group mounts and
-# no ssh at all — the ssh lives on the host, and every kubectl target
-# names `tunnel_up` as its prerequisite. One forward serves every
+# no ssh at all — the ssh lives on the host, and kubectl targets establish
+# the forward before reading the API. One forward serves every
 # container, where an ssh per container paid for the forward on each call.
 # `HOME` is baked into the image (ENV in shoggoth/data/dockerfiles/tools): the
 # invoking uid has no home there, and kubectl's discovery cache needs a
@@ -441,8 +441,6 @@ test:
 
 
 personal_conf:
-	./shoggoth/setup-client.sh \
+	./shoggoth/data/setup-client.sh \
 		--client-conf ${HOME}/.config/shoggoth \
-		--domain "${DOMAIN}" \
-		--ai-token ${AI_TOKEN} \
-		--ssh-config
+		--domain "${DOMAIN}"

@@ -121,7 +121,7 @@
 - name: Install the client setup script
   become: true
   ansible.builtin.copy:
-    src: "{{ shoggoth_source_dir }}/setup-client.sh"
+    src: "{{ shoggoth_source_dir }}/data/setup-client.sh"
     dest: "/var/lib/rancher/k3s/storage/{{ inventory_hostname }}/scripts/setup-client.sh"
     # `cp` without -p keeps the exec bit; the source is 0755.
     mode: "0755"

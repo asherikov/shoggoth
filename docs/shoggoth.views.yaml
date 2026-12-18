@@ -6,43 +6,90 @@ views:
     neighbours: direct_with_parents
     edge_tags:
       - default
-      - shoggoth_layout_external
+      - shoggoth_exposure_public
     graphviz:
       rankdir: LR
+      splines: ortho
   - id: shoggoth_host
     style: hh_diagrams_view
+    nodes:
+      - host
+      - host_containerd
+      - Project_shoggoth
+      - Project_shoggoth/Helm_Chart_shoggoth
+      - Project_shoggoth/Helm_Chart_shoggoth/Exposure_host
+      - Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn
+      - Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn/Group_git-ci
+      - Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn/Group_git-ci/Application_slave-dind
+      - Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn/Group_git-ci/Application_slave-dind/K8s_Component_slave-dind
+      - slave-dind/shoggoth/Deployment/apps/v1
     tags:
       - kube_diagrams:label:shoggoth.io/exposure=host
-    neighbours: direct_with_parents
+    neighbours: explicit
     edge_tags:
       - default
-      - shoggoth_layout_external
+      - shoggoth_exposure_host
     graphviz:
       rankdir: LR
-  - id: shoggoth_vpn
+      splines: ortho
+  - id: shoggoth_vpn_ui
     style: hh_diagrams_view
     nodes:
+      - client_host
+      - client_browser
+      - shoggoth_client_anchor
+      - Project_shoggoth
+      - Project_shoggoth/Helm_Chart_shoggoth
+      - Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn
+      - Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn/Group_cache
+      - Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn/Group_git-ci
+      - Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn/Group_workflow
+      - Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn/Group_user-tools
+      - Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn/Group_ai
+      - Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn/Group_telemetry
+      - Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn/Group_auth
+      - Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn/Group_secret-management
+      - Project_shoggoth/Helm_Chart_shoggoth/Exposure_public
+      - web-internal/shoggoth/Deployment/apps/v1
+      - apt-cache/shoggoth/Deployment/apps/v1
+      - gitea/shoggoth/Deployment/apps/v1
+      - git-pages/shoggoth/Deployment/apps/v1
+      - argo-server/shoggoth/Deployment/apps/v1
+      - slave-term/shoggoth/Deployment/apps/v1
+      - cdash/shoggoth/Deployment/apps/v1
+      - it-tools/shoggoth/Deployment/apps/v1
+      - fusion/shoggoth/Deployment/apps/v1
+      - redmine/shoggoth/Deployment/apps/v1
+      - localai/shoggoth/Deployment/apps/v1
+      - basic-memory-ui/shoggoth/Deployment/apps/v1
+      - grafana/shoggoth/Deployment/apps/v1
+      - phpldapadmin/shoggoth/Deployment/apps/v1
+      - authelia/shoggoth/Deployment/apps/v1
+      - openbao/shoggoth/StatefulSet/apps/v1
+      - wireguard/shoggoth/Deployment/apps/v1
+    neighbours: explicit
+    edge_tags:
+      - shoggoth_vpn_ui
+      - shoggoth_vpn_ui_layout
+    graphviz:
+      rankdir: LR
+      splines: ortho
+  - id: shoggoth_vpn_caching
+    style: hh_diagrams_view
+    nodes:
+      - client_host
+      - client_pip
       - client_apt
       - client_ccache
-      - client_git
-      - ai_agent
-      - client_browser
-      - client_pip
-      - Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn/Group_ai
-      - Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn/Group_auth
-      - Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn/Group_cache
-      - Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn/Group_git_and_CI
-      - Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn/Group_helpers
-      - Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn/Group_secret_management
-      - Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn/Group_telemetry
-      - Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn/Group_user_tools
-      - Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn/Group_workflow
+      - client_docker
     neighbours: direct_with_parents
     edge_tags:
       - default
-      - shoggoth_layout_compact
+      - shoggoth_vpn_caching
+      - shoggoth_vpn_caching_layout
     graphviz:
       rankdir: LR
+      splines: ortho
   - id: shoggoth_legend
     style: hh_diagrams_view
     tags:
@@ -51,3 +98,4 @@ views:
       - shoggoth_legend_lr
     graphviz:
       rankdir: LR
+      splines: ortho

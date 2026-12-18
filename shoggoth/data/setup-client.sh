@@ -6,9 +6,6 @@ CONFIGURE_ALL="${CONFIGURE_ALL:-}"
 CONFIGURE_APT_CACHE="${CONFIGURE_APT_CACHE:-}"
 CONFIGURE_CLIENT_CONF="${CONFIGURE_CLIENT_CONF:-}"
 CONFIGURE_CA_CERT="${CONFIGURE_CA_CERT:-}"
-CONFIGURE_AI_TOKEN="${CONFIGURE_AI_TOKEN:-ai}"
-CONFIGURE_API_GATEWAY="${CONFIGURE_API_GATEWAY:-}"
-CONFIGURE_SSH_CONFIG="${CONFIGURE_SSH_CONFIG:-}"
 DOMAIN="${DOMAIN:-${SHOGGOTH_DOMAIN:?DOMAIN or SHOGGOTH_DOMAIN is required}}"
 CLIENT_CONF_DIR="${CLIENT_CONF_DIR:-${HOME}/.config/shoggoth}"
 
@@ -47,9 +44,6 @@ Options:
     --docker                Configure Docker to use shoggoth registry
     --apt-cache             Install apt cache config to system apt config
     --install-ca-cert       Install web-external TLS CA certificate to system trust store
-    --ai-token TOKEN        Configure OpenAI API key for AI services (OPENAI_API_KEY)
-    --api-gateway           Use API gateway for Gitea/Redmine auth (tokens injected by gateway)
-    --ssh-config            Generate SSH config with known hosts for git server
     --client-conf [DIR]     Generate configuration files, optionally in DIR (default: ${HOME}/.config/shoggoth)
     --all                   Configure and print all setup instructions
     --help                  Show this help message
@@ -73,18 +67,6 @@ parse_args() {
                 ;;
             --install-ca-cert)
                 CONFIGURE_CA_CERT="true"
-                shift
-                ;;
-            --ai-token)
-                CONFIGURE_AI_TOKEN="$2"
-                shift 2
-                ;;
-            --api-gateway)
-                CONFIGURE_API_GATEWAY="true"
-                shift
-                ;;
-            --ssh-config)
-                CONFIGURE_SSH_CONFIG="true"
                 shift
                 ;;
             --client-conf)
@@ -116,15 +98,13 @@ parse_args() {
 
 detect_os() {
     if [ -f /etc/os-release ]; then
-        . /etc/os-release
-        echo "$ID"
+        awk -F= '$1 == "ID" { gsub(/"/, "", $2); print $2; exit }' /etc/os-release
     else
         echo "unknown"
     fi
 }
 
 configure_docker_proxy() {
-    local os_id
     os_id=$(detect_os)
 
     if [ "$os_id" = "nixos" ]; then
@@ -133,8 +113,8 @@ configure_docker_proxy() {
         return
     fi
 
-    local docker_daemon_dir="/etc/docker"
-    local docker_daemon_file="${docker_daemon_dir}/daemon.json"
+    docker_daemon_dir="/etc/docker"
+    docker_daemon_file="${docker_daemon_dir}/daemon.json"
 
     run_priv_cmd "mkdir -p ${docker_daemon_dir}"
 
@@ -156,10 +136,9 @@ EOF"
 }
 
 install_ca_certificate() {
-    local os_id
     os_id=$(detect_os)
-    local ca_url="https://web-external.${DOMAIN}/ca.crt"
-    local ca_tmp="/tmp/shoggoth-ca.crt"
+    ca_url="https://web-external.${DOMAIN}/ca.crt"
+    ca_tmp="/tmp/shoggoth-ca.crt"
 
     echo "Downloading CA certificate from ${ca_url}..."
     if command -v curl >/dev/null 2>&1; then
@@ -173,12 +152,12 @@ install_ca_certificate() {
 
     case "${os_id}" in
         ubuntu|debian)
-            local dest="/usr/local/share/ca-certificates/shoggoth.crt"
+            dest="/usr/local/share/ca-certificates/shoggoth.crt"
             run_priv_cmd "cp ${ca_tmp} ${dest}"
             run_priv_cmd "update-ca-certificates"
             ;;
         fedora|rhel|centos|rocky|alma)
-            local dest="/etc/pki/ca-trust/source/anchors/shoggoth.crt"
+            dest="/etc/pki/ca-trust/source/anchors/shoggoth.crt"
             run_priv_cmd "cp ${ca_tmp} ${dest}"
             run_priv_cmd "update-ca-trust"
             ;;
@@ -206,7 +185,7 @@ EOF
 }
 
 configure_apt_cache() {
-    local apt_config_file="/etc/apt/apt.conf.d/01-shoggoth-apt-cache"
+    apt_config_file="/etc/apt/apt.conf.d/01-shoggoth-apt-cache"
 
     generate_apt_cache_conf | run_priv_cmd "cat > ${apt_config_file}"
     run_priv_cmd "chmod 644 ${apt_config_file}"
@@ -229,15 +208,14 @@ generate_shoggoth_conf() {
 # See: https://gist.github.com/mihow/9c7f559807069a03e302605691f85572
 
 # LLM (LiteLLM → LocalAI)
-OPENAI_API_KEY=${CONFIGURE_AI_TOKEN}
+OPENAI_API_KEY=ai
 OPENAI_BASE_URL=http://litellm.${DOMAIN}/v1/
 OPENAI_MODEL=shoggoth-default
-#qwen3-coder-next:cloud, qwen3-coder:30b, qwen3-coder:480b-cloud
-BM_MCP_URL=http://litellm.${DOMAIN}/mcp
 
-# Build cache (ccache)
+# Build cache
 CCACHE_REMOTE_STORAGE=http://build-cache.${DOMAIN}
 CCACHE_REMOTE_ONLY=true
+BUILDCACHE_REMOTE=http://build-cache.${DOMAIN}
 
 # Python cache (PyPI caching proxy)
 PIP_INDEX_URL=http://python-cache.${DOMAIN}/index/
@@ -254,15 +232,6 @@ EOF
     echo "See: https://gist.github.com/mihow/9c7f559807069a03e302605691f85572"
 }
 
-generate_gitea_config() {
-    cat >> "${ENV_FILE}" <<EOF
-
-# Gitea
-GITEA_SERVER_URL=http://api.${DOMAIN}/gitea
-EOF
-    chmod 600 "${ENV_FILE}"
-}
-
 generate_client_conf() {
     mkdir -p "${CLIENT_CONF_DIR}"
     chmod 700 "${CLIENT_CONF_DIR}"
@@ -271,35 +240,6 @@ generate_client_conf() {
     chmod 600 "${CLIENT_CONF_DIR}/apt-cache.conf"
 
     echo "Generated ${CLIENT_CONF_DIR}/apt-cache.conf"
-}
-
-generate_ssh_config() {
-    mkdir -p "${CLIENT_CONF_DIR}"
-
-    local KNOWN_HOSTS_FILE="${CLIENT_CONF_DIR}/known_hosts"
-    local GIT_HOST="git.${DOMAIN}"
-
-    local SSH_KEYSCAN_OUTPUT
-    SSH_KEYSCAN_OUTPUT="$(ssh-keyscan "${GIT_HOST}" 2>/dev/null)" || {
-        echo "Warning: ssh-keyscan for ${GIT_HOST}:22 failed" >&2
-        echo "The git server may not be reachable. SSH host key verification will fail." >&2
-        return 1
-    }
-    printf '%s\n' "${SSH_KEYSCAN_OUTPUT}" > "${KNOWN_HOSTS_FILE}"
-
-    chmod 600 "${KNOWN_HOSTS_FILE}"
-
-    local SSH_CONFIG_FILE="${CLIENT_CONF_DIR}/ssh_config"
-    cat > "${SSH_CONFIG_FILE}" <<EOF
-Host ${GIT_HOST}
-    UserKnownHostsFile ${KNOWN_HOSTS_FILE}
-EOF
-    chmod 600 "${SSH_CONFIG_FILE}"
-
-    echo "Add the following to your ~/.ssh/config:"
-    echo "  Include ${SSH_CONFIG_FILE}"
-    echo ""
-    echo "Generated SSH config for ${GIT_HOST} with known hosts in ${CLIENT_CONF_DIR}"
 }
 
 generate_qwen_settings() {
@@ -338,8 +278,6 @@ main() {
         CONFIGURE_APT_CACHE="true"
         CONFIGURE_CA_CERT="true"
         CONFIGURE_CLIENT_CONF="true"
-        CONFIGURE_API_GATEWAY="true"
-        CONFIGURE_SSH_CONFIG="true"
     fi
 
     get_priv_cmd
@@ -372,17 +310,8 @@ main() {
         install_ca_certificate
     fi
 
-    if [ "${CONFIGURE_API_GATEWAY}" = "true" ] && [ -n "${CONFIGURE_CLIENT_CONF}" ]; then
-        generate_gitea_config
-        echo "Gitea configured via environment variables (GITEA_SERVER_URL, GITEA_SERVER_TOKEN)"
-    fi
-
     if [ -n "${CONFIGURE_CLIENT_CONF}" ]; then
         generate_qwen_settings
-    fi
-
-    if [ "${CONFIGURE_SSH_CONFIG}" = "true" ]; then
-        generate_ssh_config
     fi
 }
 

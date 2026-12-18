@@ -248,8 +248,12 @@
     #   * `helm uninstall --wait` times out on the ESO CRs' finalizers (see
     #     zz-eso-pre-delete.yaml's header) and leaves it `pending-uninstall`.
     #
-    # Either is a state the next deploy inherits. down.yml clears the record too,
-    # but only when its uninstall succeeds.
+    # Either is a state the next deploy inherits. The guard below clears it.
+    # An already-uninstalling record skips the hooked uninstall; otherwise the
+    # uninstall is attempted first. The release record is then checked again,
+    # the release_cleanup role strips the CR finalizers while it remains, and
+    # the uninstall is retried with hooks so the post-delete credential purge
+    # still runs.
     - name: Check the state of the release record
       ansible.builtin.command:
         cmd: helm status shoggoth-{{ inventory_hostname }} --namespace {{ inventory_hostname }} -o json
@@ -258,6 +262,7 @@
       # Not a failure: "release: not found" is rc=1 and is the common case on
       # a fresh cluster.
       failed_when: false
+      check_mode: false
       delegate_to: localhost
       # `-o json` because the only thing read out of it is `.info.status`; the
       # consumer below defaults stdout to `{}` before `from_json`, which would
@@ -272,40 +277,38 @@
               --namespace {{ inventory_hostname }}
               --wait
               --timeout {{ shoggoth_helm_timeout_uninstall }}
-      rescue:
-        # The task name says what was being cleared but not what to DO about
-        # it, and helm's own "timed out waiting for the condition" names no
-        # object and no remedy — so the explanation is printed here instead.
-        - name: Explain why the release record could not be cleared
-          ansible.builtin.fail:
-            msg: >-
-              helm uninstall shoggoth-{{ inventory_hostname }} --wait gave up
-              after {{ shoggoth_helm_timeout_uninstall }}, so the release
-              record (status '{{
-              (shoggoth_release_record.stdout | default('{}', true)
-              | from_json).get('info', {}).get('status', 'absent') }}') is
-              still in place and the install below cannot start: helm
-              upgrade --install refuses a release that has no deployed
-              revision.
+          failed_when: false
+          when: (shoggoth_release_record.stdout | default('{}', true) | from_json).get('info', {}).get('status', 'absent') not in ['uninstalling', 'pending-uninstall']
 
-              A timed-out uninstall is almost always a stuck resource rather
-              than a slow one. The chart's ExternalSecrets carry the
-              finalizer 'externalsecrets.external-secrets.io/externalsecret-cleanup',
-              which only the ESO controller can remove, and Helm deletes the
-              controller (a known kind) BEFORE the CRs (an unknown kind, so
-              it sorts last), so on an uninstall the finalizers are left
-              with nobody to drain them and the objects stay Terminating.
+        - name: Check whether the release record still exists
+          ansible.builtin.command:
+            cmd: helm list --namespace {{ inventory_hostname }} --all --output json
+          register: shoggoth_releases_after_uninstall
+          changed_when: false
+          check_mode: false
 
-              Run `ansible/down.yml` — it strips those finalizers and
-              retries the uninstall without hooks — and then this play
-              again.
+        - name: Set release existence after uninstall
+          ansible.builtin.set_fact:
+            shoggoth_release_exists_after_uninstall: >-
+              {{ (shoggoth_releases_after_uninstall.stdout | from_json)
+                 | selectattr('name', 'equalto', 'shoggoth-' ~ inventory_hostname)
+                 | list | length > 0 }}
 
-              If `ansible/down.yml` cannot clear it either, the record
-              itself can be removed directly, which orphans its resources
-              rather than deleting them; the install below re-adopts them
-              with --take-ownership:
-              kubectl -n {{ inventory_hostname }} delete secret
-              sh.helm.release.v1.shoggoth-{{ inventory_hostname }}
+        - name: Strip the finalizers blocking the release cleanup
+          ansible.builtin.include_role:
+            name: release_cleanup
+          when:
+            - shoggoth_release_exists_after_uninstall
+
+        - name: Retry the uninstall with hooks
+          ansible.builtin.command:
+            cmd: >-
+              helm uninstall shoggoth-{{ inventory_hostname }}
+              --namespace {{ inventory_hostname }}
+              --wait
+              --timeout {{ shoggoth_helm_timeout_uninstall }}
+          when:
+            - shoggoth_release_exists_after_uninstall
       when:
         - shoggoth_release_record.rc == 0
         - (shoggoth_release_record.stdout | default('{}', true) | from_json).get('info', {}).get('status', 'absent') != 'deployed'
@@ -319,10 +322,11 @@
       # (kind, name, namespace), so a half-deleted release still works — but
       # without the wait the runs can overlap on the same objects.
       #
-      # Deliberately NOT `ignore_errors`: failing here, under a name that says
-      # what was being cleared, is the honest error. A release whose RESOURCES
-      # are stuck needs the finalizers stripped first; this guard clears a
-      # record, it does not fight a wedged delete.
+      # An already-uninstalling record skips the hooked uninstall. After the
+      # uninstall attempt, the release record is checked again. While it
+      # remains, the CR finalizers are stripped and the uninstall is retried
+      # with hooks. A failed retry remains fatal: the install must not
+      # overlap a wedged delete.
 
     - name: Install or upgrade the release
       ansible.builtin.command:

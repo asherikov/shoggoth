@@ -178,6 +178,12 @@ spec:
         securityContext:
           privileged: true
         env:
+        - name: PIP_CACHE_DIR
+          value: /cache/ccws/pip
+        - name: PIP_INDEX_URL
+          value: http://python-cache/index/
+        - name: PIP_TRUSTED_HOST
+          value: python-cache
         - name: DOCKER_HOST
           value: unix:///dind/docker.sock
         - name: DOCKER_TLS_CERTDIR
@@ -227,6 +233,8 @@ spec:
           mountPath: /shoggoth/git-cred
         - name: dind-data
           mountPath: /var/lib/docker
+        - name: workspaces
+          mountPath: /workspace
       volumes:
       - name: dind-socket
         hostPath:
@@ -252,6 +260,10 @@ spec:
       - name: dind-data
         emptyDir:
           sizeLimit: 30Gi
+      - name: workspaces
+        hostPath:
+          path: /var/lib/rancher/k3s/storage/{{ .Values.identity.instanceDir }}/gitea-workspaces
+          type: DirectoryOrCreate
       serviceAccountName: slave-dind
 ---
 # No Role/RoleBinding is bound to this ServiceAccount: nothing in this pod

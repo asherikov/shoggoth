@@ -19,11 +19,10 @@ Handler field
 Each ``SlashCommand`` carries a ``handler`` field, one of:
 
   * ``"dispatcher"`` -- handled by the dispatcher itself. Examples
-    today: ``/sandbox`` (which kubectl-applies a per-PR pod +
+    today: ``/sandbox [distro]`` (which kubectl-applies a per-PR pod +
     Service) and ``/help`` (which posts a static catalog). These
-    commands are fast: the dispatcher runs no agent and pulls no
-    ``slave:noble`` image, so end-to-end latency is ~2-5 s instead of
-    the worker's ~60-90 s on a cold cache.
+    commands skip the worker: the dispatcher runs no agent, so the
+    worker's image pull and agent initialization are avoided.
 
   * ``"worker"`` -- handled by the worker. Examples today:
     ``/review``, ``/squash``, ``/rebase``, ``/drop``, ``/do``.
@@ -45,6 +44,10 @@ Adding a new slash command
 Append a ``SlashCommand`` to ``SUPPORTED_COMMANDS`` below.
 """
 from collections import namedtuple
+
+
+SANDBOX_DISTROS = ("jammy", "noble", "resolute")
+SANDBOX_DEFAULT_DISTRO = "noble"
 
 
 # Use a namedtuple rather than a plain tuple so accidental
@@ -76,9 +79,11 @@ SUPPORTED_COMMANDS = (
         handler="dispatcher",
         description="Spawn a per-PR sandbox pod (ttyd + sshd "
                     "terminals exposed at "
-                    "/sandbox/<id>/). Auto-destroys when the "
-                    "terminal session closes; multiple "
-                    "sandboxes can run concurrently",
+                    "/sandbox/<id>/). Usage: `/sandbox [distro]`; "
+                    f"supported distros: {', '.join(SANDBOX_DISTROS)} "
+                    f"(default: {SANDBOX_DEFAULT_DISTRO}). "
+                    "Auto-destroys when the terminal session closes; "
+                    "multiple sandboxes can run concurrently",
     ),
     SlashCommand(
         name="review",

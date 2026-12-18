@@ -27,13 +27,6 @@
 # ---------------------------------------------------------------------------
 # Implementation notes
 # ---------------------------------------------------------------------------
-# The CR predicate is a `{% for %}` loop rather than a filter chain:
-# `selectattr` and `map(attribute=…)` split on `.`, so
-# `metadata.annotations['meta.helm.sh/release-name']` raises
-# `UndefinedError: 'dict object' has no attribute "annotations['meta"`, and
-# there is no `contains` test in bare Jinja2. `json_query` is not available
-# either — only ansible.posix and kubernetes.core are pinned.
-#
 # The orphan diff compares NAMES, not (kind, name), so a rendered name masks a
 # live object of a different kind with the same name — kept deliberately.
 #
@@ -89,71 +82,9 @@
     # -----------------------------------------------------------------------
     # Strip the finalizers, then retry
     # -----------------------------------------------------------------------
-    # Branches OR'd: already terminating, or installed by this release.
-    - name: List the chart CRs in the namespace
-      kubernetes.core.k8s_info:
-        api_version: "{{ item.value.api_version }}"
-        kind: "{{ item.key }}"
-        namespace: "{{ inventory_hostname if item.value.namespaced else omit }}"
-      loop: "{{ shoggoth_down_cr_kinds | dict2items }}"
-      when: item.key in shoggoth_down_cleanup_kinds
-      register: shoggoth_down_live
-      delegate_to: localhost
-      ignore_errors: true
-      # A failed listing reads as "no CRs of this kind" — the outcome a missing
-      # CRD should have — and `ignore_errors` still prints it.
-      #
-      # `api_version` is spelled for every kind because the collection defaults
-      # it to `v1` (module_utils/args_common.py), right for none of them.
-      # `namespace` is omitted for the cluster-scoped kind.
-
-    - name: Find the chart CRs the uninstall is blocked on
-      ansible.builtin.set_fact:
-        shoggoth_down_blocking: >-
-          {%- set out = [] -%}
-          {%- for res in shoggoth_down_live.results -%}
-          {%- for obj in res.resources | default([]) -%}
-          {%- set md = obj.metadata -%}
-          {%- if md.deletionTimestamp is defined
-                   or ((md.annotations | default({}, true)).get('meta.helm.sh/release-name') == 'shoggoth-' ~ inventory_hostname
-                       and (md.annotations | default({}, true)).get('meta.helm.sh/release-namespace') == inventory_hostname) -%}
-          {%- set _ = out.append({'kind': res.item.key, 'name': md.name}) -%}
-          {%- endif -%}
-          {%- endfor -%}
-          {%- endfor -%}
-          {{ out }}
-      delegate_to: localhost
-      # One pass over (kind x object). `res.item` is the `dict2items` pair, so
-      # the kind cannot drift from the api_version it was listed with;
-      # `res.resources | default([])` covers the kinds the `when:` skipped and
-      # the ones whose listing failed.
-
-    - name: Report the CRs blocking the uninstall
-      ansible.builtin.debug:
-        var: shoggoth_down_blocking
-      when: shoggoth_down_blocking | length > 0
-      delegate_to: localhost
-
-    - name: Strip the finalizers from the blocking CRs
-      kubernetes.core.k8s:
-        state: patched
-        merge_type: merge
-        api_version: "{{ shoggoth_down_cr_kinds[item.kind].api_version }}"
-        kind: "{{ item.kind }}"
-        name: "{{ item.name }}"
-        namespace: "{{ inventory_hostname if shoggoth_down_cr_kinds[item.kind].namespaced else omit }}"
-        definition:
-          metadata:
-            finalizers: []
-      loop: "{{ shoggoth_down_blocking }}"
-      delegate_to: localhost
-      ignore_errors: true
-      # `state: patched` + `merge_type: merge` is `kubectl patch --type=merge`,
-      # and the body is `{"metadata":{"finalizers":[]}}` — an EMPTY list, which
-      # is what makes it a strip rather than a set. A missing object is a
-      # documented silent skip with a warning
-      # (module_utils/k8s/runner.py); any other failure raises, and
-      # `ignore_errors` prints it and carries on.
+    - name: Strip the finalizers blocking the uninstall
+      ansible.builtin.include_role:
+        name: release_cleanup
 
     - name: Check whether the release still exists
       ansible.builtin.command:
@@ -232,7 +163,7 @@
             api_version: "{{ item.value.api_version }}"
             kind: "{{ item.key }}"
             namespace: "{{ inventory_hostname if item.value.namespaced else omit }}"
-          loop: "{{ shoggoth_down_cr_kinds | dict2items }}"
+          loop: "{{ shoggoth_cleanup_cr_kinds | dict2items }}"
           when: item.key in shoggoth_down_orphan_kinds
           register: shoggoth_down_live_orphans
           delegate_to: localhost
@@ -264,10 +195,10 @@
           kubernetes.core.k8s:
             state: patched
             merge_type: merge
-            api_version: "{{ shoggoth_down_cr_kinds[item.kind].api_version }}"
+            api_version: "{{ shoggoth_cleanup_cr_kinds[item.kind].api_version }}"
             kind: "{{ item.kind }}"
             name: "{{ item.name }}"
-            namespace: "{{ inventory_hostname if shoggoth_down_cr_kinds[item.kind].namespaced else omit }}"
+            namespace: "{{ inventory_hostname if shoggoth_cleanup_cr_kinds[item.kind].namespaced else omit }}"
             definition:
               metadata:
                 finalizers: []
@@ -280,10 +211,10 @@
 
         - name: Delete the orphaned ESO objects
           kubernetes.core.k8s:
-            api_version: "{{ shoggoth_down_cr_kinds[item.kind].api_version }}"
+            api_version: "{{ shoggoth_cleanup_cr_kinds[item.kind].api_version }}"
             kind: "{{ item.kind }}"
             name: "{{ item.name }}"
-            namespace: "{{ inventory_hostname if shoggoth_down_cr_kinds[item.kind].namespaced else omit }}"
+            namespace: "{{ inventory_hostname if shoggoth_cleanup_cr_kinds[item.kind].namespaced else omit }}"
             state: absent
             wait: true
             wait_timeout: 60

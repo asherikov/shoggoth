@@ -32,7 +32,8 @@ SKILL_DIR?=shoggoth/ai/plugin/skills/
 # stream carries no unresolved placeholders and the limitation stays latent.
 
 DOCS_CLUSTER_DIAGRAM := docs/kube_diagrams.svg
-DOCS_CLUSTER_VPN_DIAGRAM := docs/shoggoth_vpn.svg
+DOCS_CLUSTER_VPN_UI_DIAGRAM := docs/shoggoth_vpn_ui.svg
+DOCS_CLUSTER_VPN_CACHING_DIAGRAM := docs/shoggoth_vpn_caching.svg
 DOCS_CLUSTER_PUBLIC_DIAGRAM := docs/shoggoth_public.svg
 DOCS_CLUSTER_HOST_DIAGRAM := docs/shoggoth_host.svg
 DOCS_CLUSTER_LEGEND_DIAGRAM := docs/shoggoth_legend.svg
@@ -80,7 +81,8 @@ define clusterviz_run
 				-f svg:cairo -o /tmp/clusterviz/render -t /tmp/clusterviz/tmp \
 				-r "$$DIAGRAMS_RESOURCES" -r "$$KUBEDIAGRAMS_ROOT" \
 			&& cp /tmp/clusterviz/render/kube_diagrams.svg $(DOCS_CLUSTER_DIAGRAM) \
-			&& cp /tmp/clusterviz/render/shoggoth_vpn.svg $(DOCS_CLUSTER_VPN_DIAGRAM) \
+			&& cp /tmp/clusterviz/render/shoggoth_vpn_ui.svg $(DOCS_CLUSTER_VPN_UI_DIAGRAM) \
+			&& cp /tmp/clusterviz/render/shoggoth_vpn_caching.svg $(DOCS_CLUSTER_VPN_CACHING_DIAGRAM) \
 			&& cp /tmp/clusterviz/render/shoggoth_public.svg $(DOCS_CLUSTER_PUBLIC_DIAGRAM) \
 			&& cp /tmp/clusterviz/render/shoggoth_host.svg $(DOCS_CLUSTER_HOST_DIAGRAM) \
 			&& cp /tmp/clusterviz/render/shoggoth_legend.svg $(DOCS_CLUSTER_LEGEND_DIAGRAM)' \

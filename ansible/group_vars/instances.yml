@@ -114,15 +114,17 @@ shoggoth_helm_timeout: 10m
 shoggoth_service_action: enable
 
 # ---------------------------------------------------------------------------
-# The `down` family's custom resources
+# The release cleanup custom resources
 # ---------------------------------------------------------------------------
-# What `ansible/down.yml` operates on, and the only spelling of it in the tree.
+# What release cleanup and `ansible/down.yml` operate on, and the only spelling
+# of it in the tree.
 # A map of kind -> facts, plus name lists, because the steps ask
 # different questions about the same kinds:
 #
 #   * The cleanup step asks which CRs are holding THIS release's uninstall
-#     open. Its predicate is the `meta.helm.sh/release-*` annotation pair Helm
-#     puts on every object it installs, or a `deletionTimestamp` already set.
+#     open and still carry finalizers. Its predicate is the
+#     `meta.helm.sh/release-*` annotation pair Helm puts on every object it
+#     installs, or a `deletionTimestamp` on a namespaced kind.
 #   * The orphan purge asks which ESO kinds the chart does not
 #     renders. An orphan carries neither the annotation nor the instance label
 #     by definition, so it can only be found by diffing a render against the
@@ -141,7 +143,7 @@ shoggoth_service_action: enable
 # `kubectl get clusterworkflowtemplate -n <ns>` silently ignores the namespace;
 # the collection's `k8s`/`k8s_info` hand it to the dynamic client instead, so
 # the play omits `namespace:` for it rather than depend on that being harmless.
-shoggoth_down_cr_kinds:
+shoggoth_cleanup_cr_kinds:
   ExternalSecret:
     api_version: external-secrets.io/v1
     namespaced: true
@@ -169,7 +171,7 @@ shoggoth_down_cr_kinds:
 
 # The kind lists, as names into the map above. The order is not cosmetic:
 # it is the order the CRs are listed and reported in.
-shoggoth_down_cleanup_kinds:
+shoggoth_cleanup_kinds:
   - ExternalSecret
   - PushSecret
   - Workflow
@@ -183,8 +185,8 @@ shoggoth_down_orphan_kinds:
   - PushSecret
   - SecretStore
 
-# The `--timeout` on the first `helm uninstall` in down.yml; the single
-# spelling point, as with `shoggoth_helm_timeout`. The second step's retry
+# The `--timeout` on the first `helm uninstall` in deploy.yml and down.yml; the
+# single spelling point, as with `shoggoth_helm_timeout`. The cleanup retry
 # keeps its hardcoded 30s: it is a second chance, not a fresh budget.
 shoggoth_helm_timeout_uninstall: 2m
 
@@ -194,9 +196,8 @@ shoggoth_helm_timeout_uninstall: 2m
 # The stale endpoint addresses `ansible/clear_endpoints.yml` tombstones out of
 # the kine datastore — space-separated, passed as `-e shoggoth_k3s_stale_ips=…`.
 #
-# Defaulted to empty so a run without the var fails on the play's own assert and
-# prints the usage line. The alternative — leaving it undefined, the way
-# `shoggoth_service` is — would make every hand run die on an undefined variable
-# inside `shoggoth_ce_stale_ips`, and an undefined-variable error says nothing
-# about what the variable wants.
+# Empty selects automatic mode. `ansible/host.yml` supplies the configured
+# node address as `shoggoth_k3s_expected_ip` after loading the instance config,
+# and the cleanup keeps only that address's master lease. A hand run without
+# either variable fails on the play's own assert and prints the usage line.
 shoggoth_k3s_stale_ips: ""

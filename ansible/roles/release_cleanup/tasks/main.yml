@@ -1,0 +1,51 @@
+---
+- name: List the release custom resources in the namespace
+  kubernetes.core.k8s_info:
+    api_version: "{{ item.value.api_version }}"
+    kind: "{{ item.key }}"
+    namespace: "{{ inventory_hostname if item.value.namespaced else omit }}"
+  loop: "{{ shoggoth_cleanup_cr_kinds | dict2items }}"
+  when: item.key in shoggoth_cleanup_kinds
+  register: shoggoth_release_cleanup_live
+  delegate_to: localhost
+  ignore_errors: true
+
+- name: Find the release custom resources blocking the uninstall
+  ansible.builtin.set_fact:
+    shoggoth_release_cleanup_blocking: >-
+      {%- set out = [] -%}
+      {%- for res in shoggoth_release_cleanup_live.results -%}
+      {%- for obj in res.resources | default([]) -%}
+      {%- set md = obj.metadata -%}
+      {%- set annotations = md.annotations | default({}, true) -%}
+      {%- set owned = annotations.get('meta.helm.sh/release-name') == 'shoggoth-' ~ inventory_hostname
+                       and annotations.get('meta.helm.sh/release-namespace') == inventory_hostname -%}
+      {%- if md.finalizers | default([], true) | length > 0
+               and (owned or (res.item.value.namespaced and md.deletionTimestamp is defined)) -%}
+      {%- set _ = out.append({'kind': res.item.key, 'name': md.name}) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ out }}
+  delegate_to: localhost
+
+- name: Report the release custom resources blocking the uninstall
+  ansible.builtin.debug:
+    var: shoggoth_release_cleanup_blocking
+  when: shoggoth_release_cleanup_blocking | length > 0
+  delegate_to: localhost
+
+- name: Strip the finalizers from the blocking release custom resources
+  kubernetes.core.k8s:
+    state: patched
+    merge_type: merge
+    api_version: "{{ shoggoth_cleanup_cr_kinds[item.kind].api_version }}"
+    kind: "{{ item.kind }}"
+    name: "{{ item.name }}"
+    namespace: "{{ inventory_hostname if shoggoth_cleanup_cr_kinds[item.kind].namespaced else omit }}"
+    definition:
+      metadata:
+        finalizers: []
+  loop: "{{ shoggoth_release_cleanup_blocking }}"
+  delegate_to: localhost
+  ignore_errors: true

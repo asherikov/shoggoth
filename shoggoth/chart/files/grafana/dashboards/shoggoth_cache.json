@@ -1,0 +1,289 @@
+{
+    "annotations": {
+        "list": []
+    },
+    "editable": true,
+    "fiscalYearStartMonth": 0,
+    "graphTooltip": 1,
+    "id": null,
+    "links": [],
+    "panels": [
+        {
+            "title": "PyPI Cache",
+            "type": "row",
+            "collapsed": false,
+            "gridPos": {"h": 1, "w": 24, "x": 0, "y": 0},
+            "panels": []
+        },
+        {
+            "title": "PyPI Cache Hit Ratio",
+            "description": "Cache hits divided by all cache response outcomes over five minutes.",
+            "type": "stat",
+            "gridPos": {"h": 4, "w": 6, "x": 0, "y": 1},
+            "datasource": {"uid": "vm"},
+            "targets": [
+                {"expr": "sum(rate(angie_http_caches_responses{job_name=\"web-internal\",zone=\"pypi_cache\",status=\"hit\"}[5m])) / clamp_min(sum(rate(angie_http_caches_responses{job_name=\"web-internal\",zone=\"pypi_cache\"}[5m])), 1e-9)", "instant": true, "range": false, "refId": "A"}
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "percentunit",
+                    "min": 0,
+                    "max": 1,
+                    "color": {"mode": "value"}
+                },
+                "overrides": []
+            }
+        },
+        {
+            "title": "PyPI Cache Miss Ratio",
+            "description": "Cache misses divided by all cache response outcomes over five minutes.",
+            "type": "stat",
+            "gridPos": {"h": 4, "w": 6, "x": 6, "y": 1},
+            "datasource": {"uid": "vm"},
+            "targets": [
+                {"expr": "sum(rate(angie_http_caches_responses{job_name=\"web-internal\",zone=\"pypi_cache\",status=\"miss\"}[5m])) / clamp_min(sum(rate(angie_http_caches_responses{job_name=\"web-internal\",zone=\"pypi_cache\"}[5m])), 1e-9)", "instant": true, "range": false, "refId": "A"}
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "percentunit",
+                    "min": 0,
+                    "max": 1,
+                    "color": {"mode": "value"}
+                },
+                "overrides": []
+            }
+        },
+        {
+            "title": "PyPI Bytes Served",
+            "description": "Response bytes served through the PyPI cache, by cache outcome.",
+            "type": "stat",
+            "gridPos": {"h": 4, "w": 6, "x": 12, "y": 1},
+            "datasource": {"uid": "vm"},
+            "targets": [
+                {"expr": "sum(rate(angie_http_caches_bytes{job_name=\"web-internal\",zone=\"pypi_cache\"}[5m]))", "instant": true, "range": false, "refId": "A"}
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "Bps",
+                    "min": 0,
+                    "color": {"mode": "value"}
+                },
+                "overrides": []
+            }
+        },
+        {
+            "title": "PyPI Bytes Written",
+            "description": "Bytes written into the PyPI cache, by cache outcome.",
+            "type": "stat",
+            "gridPos": {"h": 4, "w": 6, "x": 18, "y": 1},
+            "datasource": {"uid": "vm"},
+            "targets": [
+                {"expr": "sum(rate(angie_http_caches_bytes_written{job_name=\"web-internal\",zone=\"pypi_cache\"}[5m]))", "instant": true, "range": false, "refId": "A"}
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "Bps",
+                    "min": 0,
+                    "color": {"mode": "value"}
+                },
+                "overrides": []
+            }
+        },
+        {
+            "title": "PyPI Cache Responses",
+            "type": "timeseries",
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 5},
+            "datasource": {"uid": "vm"},
+            "targets": [
+                {"expr": "sum by (status) (rate(angie_http_caches_responses{job_name=\"web-internal\",zone=\"pypi_cache\"}[5m]))", "legendFormat": "{{status}}", "refId": "A"}
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "reqps",
+                    "min": 0,
+                    "custom": {"drawStyle": "line", "lineInterpolation": "smooth", "lineWidth": 1.5, "showPoints": "never", "fillOpacity": 10}
+                },
+                "overrides": []
+            }
+        },
+        {
+            "title": "PyPI Cache Bytes",
+            "type": "timeseries",
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 5},
+            "datasource": {"uid": "vm"},
+            "targets": [
+                {"expr": "sum by (status) (rate(angie_http_caches_bytes{job_name=\"web-internal\",zone=\"pypi_cache\"}[5m]))", "legendFormat": "served {{status}}", "refId": "A"},
+                {"expr": "sum by (status) (rate(angie_http_caches_bytes_written{job_name=\"web-internal\",zone=\"pypi_cache\"}[5m]))", "legendFormat": "written {{status}}", "refId": "B"}
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "Bps",
+                    "min": 0,
+                    "custom": {"drawStyle": "line", "lineInterpolation": "smooth", "lineWidth": 1.5, "showPoints": "never", "fillOpacity": 10}
+                },
+                "overrides": []
+            }
+        },
+        {
+            "title": "Build Cache",
+            "type": "row",
+            "collapsed": false,
+            "gridPos": {"h": 1, "w": 24, "x": 0, "y": 13},
+            "panels": []
+        },
+        {
+            "title": "Build Cache Requests",
+            "description": "WebDAV requests by HTTP method. Reads are GET; writes are PUT; deletes are DELETE.",
+            "type": "timeseries",
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 14},
+            "datasource": {"uid": "vm"},
+            "targets": [
+                {"expr": "sum by (method) (rate(shoggoth_build_cache_requests_total{job_name=\"web-internal\"}[5m]))", "legendFormat": "{{method}}", "refId": "A"}
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "reqps",
+                    "min": 0,
+                    "custom": {"drawStyle": "line", "lineInterpolation": "smooth", "lineWidth": 1.5, "showPoints": "never", "fillOpacity": 10}
+                },
+                "overrides": []
+            }
+        },
+        {
+            "title": "Build Cache Bytes",
+            "description": "GET response bytes are cache reads; PUT Content-Length bytes are cache writes.",
+            "type": "timeseries",
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 14},
+            "datasource": {"uid": "vm"},
+            "targets": [
+                {"expr": "sum(rate(shoggoth_build_cache_response_bytes_total{job_name=\"web-internal\",method=\"GET\"}[5m]))", "legendFormat": "read", "refId": "A"},
+                {"expr": "sum(rate(shoggoth_build_cache_request_bytes_total{job_name=\"web-internal\",method=\"PUT\"}[5m]))", "legendFormat": "written", "refId": "B"}
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "Bps",
+                    "min": 0,
+                    "custom": {"drawStyle": "line", "lineInterpolation": "smooth", "lineWidth": 1.5, "showPoints": "never", "fillOpacity": 10}
+                },
+                "overrides": []
+            }
+        },
+        {
+            "title": "Container Registry",
+            "type": "row",
+            "collapsed": false,
+            "gridPos": {"h": 1, "w": 24, "x": 0, "y": 22},
+            "panels": []
+        },
+        {
+            "title": "Zot Manifest Activity",
+            "description": "Successful image manifest reads and writes by repository. Pulls include cached and upstream-filled manifests; uploads include sync fills and client pushes.",
+            "type": "timeseries",
+            "gridPos": {"h": 8, "w": 24, "x": 0, "y": 23},
+            "datasource": {"uid": "vm"},
+            "targets": [
+                {"expr": "sum by (repo) (rate(zot_repo_downloads_total{job_name=\"registry\",repo=~\"$repo\"}[5m]))", "legendFormat": "pulls {{repo}}", "refId": "A"},
+                {"expr": "sum by (repo) (rate(zot_repo_uploads_total{job_name=\"registry\",repo=~\"$repo\"}[5m]))", "legendFormat": "uploads {{repo}}", "refId": "B"}
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "reqps",
+                    "min": 0,
+                    "custom": {"drawStyle": "line", "lineInterpolation": "smooth", "lineWidth": 1.5, "showPoints": "never", "fillOpacity": 10}
+                },
+                "overrides": []
+            }
+        },
+        {
+            "title": "Zot Total Storage",
+            "description": "Total storage across all repositories.",
+            "type": "timeseries",
+            "gridPos": {"h": 8, "w": 24, "x": 0, "y": 31},
+            "datasource": {"uid": "vm"},
+            "targets": [
+                {"expr": "sum(zot_repo_storage_bytes{job_name=\"registry\"})", "legendFormat": "storage", "refId": "A"}
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "bytes",
+                    "min": 0,
+                    "custom": {"drawStyle": "line", "lineInterpolation": "smooth", "lineWidth": 1.5, "showPoints": "never", "fillOpacity": 10}
+                },
+                "overrides": []
+            }
+        },
+        {
+            "title": "APT Cache",
+            "type": "row",
+            "collapsed": false,
+            "gridPos": {"h": 1, "w": 24, "x": 0, "y": 39},
+            "panels": []
+        },
+        {
+            "title": "APT Cache Traffic",
+            "description": "Cumulative Gadget bytes for the apt-cache pod over the selected dashboard range. Incoming includes Kubernetes and external sources; outgoing includes only resolved Kubernetes destinations.",
+            "type": "timeseries",
+            "gridPos": {"h": 8, "w": 24, "x": 0, "y": 40},
+            "datasource": {"uid": "vm"},
+            "targets": [
+                {"expr": "sum(sum_over_time(sent_raw{otel_scope_name=~\"$scope\",dst_k8s_name=~\"apt-cache-.*\"}[$__interval])) or vector(0)", "legendFormat": "incoming", "refId": "A"},
+                {"expr": "sum(sum_over_time(sent_raw{otel_scope_name=~\"$scope\",src_k8s_name=~\"apt-cache-.*\",dst_k8s_name!=\"\"}[$__interval])) or vector(0)", "legendFormat": "outgoing internal", "refId": "B"}
+            ],
+            "transformations": [
+                {"id": "calculateField", "options": {"mode": "cumulativeFunctions", "reducer": "sum"}}
+            ],
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "bytes",
+                    "min": 0,
+                    "custom": {"drawStyle": "line", "lineInterpolation": "stepAfter", "lineWidth": 1.5, "showPoints": "never", "fillOpacity": 10}
+                },
+                "overrides": []
+            }
+        }
+    ],
+    "refresh": "30s",
+    "schemaVersion": 40,
+    "tags": ["shoggoth", "cache"],
+    "templating": {
+        "list": [
+            {
+                "current": {"text": "All", "value": "$__all"},
+                "definition": "label_values({__name__=~\"zot_repo_(downloads|uploads)_total\"}, repo)",
+                "hide": 0,
+                "includeAll": true,
+                "allValue": ".*",
+                "label": "Repository",
+                "multi": true,
+                "name": "repo",
+                "options": [],
+                "query": {"qryType": 1, "query": "label_values({__name__=~\"zot_repo_(downloads|uploads)_total\"}, repo)", "refId": "VariableQuery-0"},
+                "refresh": 2,
+                "sort": 1,
+                "type": "query",
+                "datasource": {"uid": "vm"}
+            },
+            {
+                "current": {"text": "All", "value": "$__all"},
+                "definition": "label_values(sent_raw, otel_scope_name)",
+                "hide": 0,
+                "includeAll": true,
+                "allValue": ".*",
+                "label": "Gadget scope",
+                "multi": false,
+                "name": "scope",
+                "options": [],
+                "query": {"qryType": 1, "query": "label_values(sent_raw, otel_scope_name)", "refId": "VariableQuery-1"},
+                "refresh": 2,
+                "sort": 1,
+                "type": "query",
+                "datasource": {"uid": "vm"}
+            }
+        ]
+    },
+    "time": {"from": "now-1h", "to": "now"},
+    "title": "Caching",
+    "description": "PyPI cache hits and byte flow, WebDAV build-cache reads and writes, APT cache external traffic, and Zot registry manifest activity and total storage.",
+    "uid": "shoggoth-cache",
+    "version": 8
+}

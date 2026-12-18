@@ -1,7 +1,20 @@
 nodes:
   - id: ["", shoggoth_client_anchor]
-    tags: [shoggoth_layout_compact]
-    scope: Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn
+    tags: [shoggoth_vpn_ui_layout]
+    scope: Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn
+    graphviz:
+      shape: point
+      width: "0.01"
+      height: "0.01"
+      fixedsize: "true"
+      label: ""
+      style: filled
+      color: transparent
+      fillcolor: transparent
+
+  - id: ["", shoggoth_client_cache_anchor]
+    tags: [shoggoth_vpn_caching_layout]
+    scope: Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn/Group_cache
     graphviz:
       shape: point
       width: "0.01"
@@ -23,74 +36,130 @@ edges:
       arrowsize: "0"
       penwidth: "0"
 
-  - link: [client_apt, shoggoth_client_anchor, shoggoth_layout_client_apt]
-    tags: [shoggoth_layout_compact]
-    style_notag: shoggoth_layout_link
-    graphviz:
-      constraint: true
-  - link: [client_ccache, shoggoth_client_anchor, shoggoth_layout_client_ccache]
-    tags: [shoggoth_layout_compact]
-    style_notag: shoggoth_layout_link
-    graphviz:
-      constraint: true
-  - link: [client_git, shoggoth_client_anchor, shoggoth_layout_client_git]
-    tags: [shoggoth_layout_compact]
-    style_notag: shoggoth_layout_link
-    graphviz:
-      constraint: true
-  - link: [ai_agent, shoggoth_client_anchor, shoggoth_layout_ai_agent]
-    tags: [shoggoth_layout_compact]
-    style_notag: shoggoth_layout_link
-    graphviz:
-      constraint: true
   - link: [client_browser, shoggoth_client_anchor, shoggoth_layout_client_browser]
-    tags: [shoggoth_layout_compact]
-    style_notag: shoggoth_layout_link
-    graphviz:
-      constraint: true
-  - link: [client_pip, shoggoth_client_anchor, shoggoth_layout_client_pip]
-    tags: [shoggoth_layout_compact]
+    tags: [shoggoth_vpn_ui_layout]
     style_notag: shoggoth_layout_link
     graphviz:
       constraint: true
 
-  - link: [shoggoth_client_anchor, basic-memory-ui/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_basic_memory_ui]
-    tags: [shoggoth_layout_compact]
+  - link: [shoggoth_client_anchor, web-internal/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_web_internal]
+    tags: [shoggoth_vpn_ui_layout]
     style_notag: shoggoth_layout_link
     graphviz:
       constraint: true
-  - link: [shoggoth_client_anchor, dns/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_dns]
-    tags: [shoggoth_layout_compact]
+  - link: [shoggoth_client_anchor, apt-cache/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_apt_cache]
+    tags: [shoggoth_vpn_ui_layout]
     style_notag: shoggoth_layout_link
     graphviz:
       constraint: true
-  - link: [shoggoth_client_anchor, fusion/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_fusion]
-    tags: [shoggoth_layout_compact]
+  - link: [shoggoth_client_anchor, gitea/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_gitea]
+    tags: [shoggoth_vpn_ui_layout]
     style_notag: shoggoth_layout_link
     graphviz:
       constraint: true
-  - link: [shoggoth_client_anchor, gadget/shoggoth/DaemonSet/apps/v1, shoggoth_layout_anchor_gadget]
-    tags: [shoggoth_layout_compact]
+  - link: [shoggoth_client_anchor, git-pages/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_git_pages]
+    tags: [shoggoth_vpn_ui_layout]
     style_notag: shoggoth_layout_link
     graphviz:
       constraint: true
-  - link: [shoggoth_client_anchor, grafana/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_grafana]
-    tags: [shoggoth_layout_compact]
-    style_notag: shoggoth_layout_link
-    graphviz:
-      constraint: true
-  - link: [shoggoth_client_anchor, it-tools/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_it_tools]
-    tags: [shoggoth_layout_compact]
-    style_notag: shoggoth_layout_link
-    graphviz:
-      constraint: true
-  - link: [shoggoth_client_anchor, phpldapadmin/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_phpldapadmin]
-    tags: [shoggoth_layout_compact]
+  - link: [shoggoth_client_anchor, argo-server/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_argo_server]
+    tags: [shoggoth_vpn_ui_layout]
     style_notag: shoggoth_layout_link
     graphviz:
       constraint: true
   - link: [shoggoth_client_anchor, slave-term/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_slave_term]
-    tags: [shoggoth_layout_compact]
+    tags: [shoggoth_vpn_ui_layout]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_anchor, cdash/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_cdash]
+    tags: [shoggoth_vpn_ui_layout]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_anchor, it-tools/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_it_tools]
+    tags: [shoggoth_vpn_ui_layout]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_anchor, fusion/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_fusion]
+    tags: [shoggoth_vpn_ui_layout]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_anchor, redmine/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_redmine]
+    tags: [shoggoth_vpn_ui_layout]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_anchor, localai/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_localai]
+    tags: [shoggoth_vpn_ui_layout]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_anchor, basic-memory-ui/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_basic_memory_ui]
+    tags: [shoggoth_vpn_ui_layout]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_anchor, grafana/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_grafana]
+    tags: [shoggoth_vpn_ui_layout]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_anchor, phpldapadmin/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_phpldapadmin]
+    tags: [shoggoth_vpn_ui_layout]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_anchor, authelia/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_authelia]
+    tags: [shoggoth_vpn_ui_layout]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_anchor, openbao/shoggoth/StatefulSet/apps/v1, shoggoth_layout_anchor_openbao]
+    tags: [shoggoth_vpn_ui_layout]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_anchor, wireguard/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_wireguard]
+    tags: [shoggoth_vpn_ui_layout]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+
+  - link: [client_pip, shoggoth_client_cache_anchor, shoggoth_layout_client_pip]
+    tags: [shoggoth_vpn_caching_layout]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [client_apt, shoggoth_client_cache_anchor, shoggoth_layout_client_apt]
+    tags: [shoggoth_vpn_caching_layout]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [client_ccache, shoggoth_client_cache_anchor, shoggoth_layout_client_ccache]
+    tags: [shoggoth_vpn_caching_layout]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [client_docker, shoggoth_client_cache_anchor, shoggoth_layout_client_docker]
+    tags: [shoggoth_vpn_caching_layout]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_cache_anchor, web-internal/shoggoth/Deployment/apps/v1, shoggoth_layout_client_cache_anchor_web_internal]
+    tags: [shoggoth_vpn_caching_layout]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_cache_anchor, apt-cache/shoggoth/Deployment/apps/v1, shoggoth_layout_client_cache_anchor_apt_cache]
+    tags: [shoggoth_vpn_caching_layout]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_cache_anchor, registry/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_registry]
+    tags: [shoggoth_vpn_caching_layout]
     style_notag: shoggoth_layout_link
     graphviz:
       constraint: true

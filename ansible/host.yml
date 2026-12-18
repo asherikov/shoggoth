@@ -5,7 +5,9 @@
 # The NixOS module (shoggoth/shoggoth.nix and shoggoth/ports.nix) stays the
 # host-OS source of truth. This play substitutes the instance config's
 # values into it and moves the result onto the host; it configures nothing
-# on its own.
+# on its own. After the rebuild it reconciles k3s's persisted master leases
+# with the configured node address, so an address change cannot leave the
+# `kubernetes` Service pointing at an older interface.
 #
 # Usage:
 #   ANSIBLE_CONFIG=ansible/ansible.cfg ansible-playbook --limit shoggoth \
@@ -25,6 +27,9 @@
 #     imports the rendered modules. A rebuild without the line would
 #     succeed and change nothing, which is the failure the gate exists to
 #     prevent.
+#   * clear_endpoints.yml runs after the rebuild and image warm. It stops
+#     and starts k3s once more to remove master leases left by previous node
+#     addresses; the configured address's lease is never removed.
 #   * `nixos-rebuild` and `k3s` are spelled with absolute paths: the ssh
 #     session is not a login shell, so the NixOS profile's bin directory is
 #     not on PATH, and sudo's secure_path is not assumed to carry it.
@@ -54,6 +59,11 @@
         file: "{{ shoggoth_instance_config }}"
       # The values the module renders, from the same file the deployment
       # passes to helm. Runs locally.
+
+    - name: Remember the configured k3s node address
+      ansible.builtin.set_fact:
+        shoggoth_host_k3s_node_ip: "{{ identity.k3sNodeIp }}"
+      # Passed explicitly to the imported lease-reconciliation play.
 
     - name: Create the render directory
       ansible.builtin.file:
@@ -189,3 +199,8 @@
     - name: Registry image
       ansible.builtin.debug:
         var: shoggoth_host_zot.stdout_lines[-3:]
+
+- name: Reconcile persisted k3s master leases
+  ansible.builtin.import_playbook: clear_endpoints.yml
+  vars:
+    shoggoth_k3s_expected_ip: "{{ shoggoth_host_k3s_node_ip }}"

@@ -65,6 +65,7 @@ data:
   port.conf: |
     Port: 80
     VerboseLog: 0
+    DlMaxRetries: 5
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -145,6 +146,27 @@ spec:
         - name: port-conf
           mountPath: /etc/apt-cacher-ng/port.conf
           subPath: port.conf
+      - name: apt-cache-logs
+        image: sameersbn/apt-cacher-ng:3.7.4-20220421
+        imagePullPolicy: IfNotPresent
+        command: ["/usr/bin/tail"]
+        args:
+        - "-n"
+        - "+1"
+        - "-F"
+        - /var/log/apt-cacher-ng/apt-cacher.log
+        - /var/log/apt-cacher-ng/apt-cacher.err
+        resources:
+          requests:
+            memory: 16Mi
+            cpu: 5m
+          limits:
+            memory: 32Mi
+            cpu: 50m
+        volumeMounts:
+        - name: logs
+          mountPath: /var/log/apt-cacher-ng
+          readOnly: true
       volumes:
       - name: cache
         persistentVolumeClaim:

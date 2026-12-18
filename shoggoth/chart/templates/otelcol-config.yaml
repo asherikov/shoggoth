@@ -134,6 +134,30 @@ data:
                           - source_labels: [job]
                             target_label: job_name
                             regex: "(.+)"
+                    {{- if include "shoggoth.isServiceEnabled" (list . "web-internal") }}
+                    - job_name: web-internal
+                      scrape_interval: 15s
+                      metrics_path: /metrics
+                      static_configs:
+                          - targets:
+                                - web-internal:8080
+                      metric_relabel_configs:
+                          - source_labels: [job]
+                            target_label: job_name
+                            regex: "(.+)"
+                    {{- end }}
+                    {{- if include "shoggoth.isServiceEnabled" (list . "registry") }}
+                    - job_name: registry
+                      scrape_interval: 15s
+                      metrics_path: /metrics
+                      static_configs:
+                          - targets:
+                                - registry:{{ include "shoggoth.registryServicePort" . }}
+                      metric_relabel_configs:
+                          - source_labels: [job]
+                            target_label: job_name
+                            regex: "(.+)"
+                    {{- end }}
                     - job_name: litellm
                       scrape_interval: 15s
                       metrics_path: /metrics/

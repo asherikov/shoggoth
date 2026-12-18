@@ -48,6 +48,38 @@ data:
             max_size=10g
             inactive=120d
             use_temp_path=off;
+        metric_zone build_cache_requests:1m count;
+        metric_zone build_cache_request_bytes:1m gauge;
+        metric_zone build_cache_response_bytes:1m gauge;
+        prometheus_template shoggoth_cache {
+            'angie_http_caches_responses{zone="$1",status="$2"}' $p8s_value
+                path=~^/http/caches/([^/]+)/([^/]+)/responses$
+                type=counter;
+            'angie_http_caches_bytes{zone="$1",status="$2"}' $p8s_value
+                path=~^/http/caches/([^/]+)/([^/]+)/bytes$
+                type=counter;
+            'angie_http_caches_responses_written{zone="$1",status="$2"}' $p8s_value
+                path=~^/http/caches/([^/]+)/([^/]+)/responses_written$
+                type=counter;
+            'angie_http_caches_bytes_written{zone="$1",status="$2"}' $p8s_value
+                path=~^/http/caches/([^/]+)/([^/]+)/bytes_written$
+                type=counter;
+            'shoggoth_build_cache_requests_total{method="$1"}' $p8s_value
+                path=~^/http/metric_zones/build_cache_requests/metrics/([^/]+)$
+                type=counter;
+            'shoggoth_build_cache_request_bytes_total{method="$1"}' $p8s_value
+                path=~^/http/metric_zones/build_cache_request_bytes/metrics/([^/]+)$
+                type=counter;
+            'shoggoth_build_cache_response_bytes_total{method="$1"}' $p8s_value
+                path=~^/http/metric_zones/build_cache_response_bytes/metrics/([^/]+)$
+                type=counter;
+        }
+        server {
+            listen 8080;
+            location = /metrics {
+                prometheus shoggoth_cache;
+            }
+        }
         server {
             listen 80;
             server_name python-cache.{{ .Values.identity.domain }} python-cache;
@@ -111,6 +143,9 @@ data:
                 dav_methods PUT DELETE;
                 create_full_put_path on;
                 client_max_body_size 100M;
+                metric build_cache_requests $request_method on=request;
+                metric build_cache_request_bytes $request_method=$content_length on=request;
+                metric build_cache_response_bytes $request_method=$body_bytes_sent on=end;
             }
         }
         # --- api (gitea + redmine + cdash unified) ---
@@ -195,30 +230,6 @@ data:
         # nginx intentionally does NOT proxy websocket here: long-lived ttyd sessions should
         # not be gated by nginx read_timeout, and bypassing angie removes a hop from the path.
         # Clients on the VPN connect directly to the pod's port 80.
-        # --- victoria-metrics (VMUI) ---
-        # VMUI serves from /vmui and rewrites asset paths under that prefix,
-        # so the proxy must pass the original URI through untouched.
-        upstream victoria-metrics {
-            zone victoria-metrics 1m;
-            server victoria-metrics.{{ .Release.Namespace }}.svc.cluster.local resolve;
-        }
-        server {
-            listen 80;
-            server_name victoria-metrics.{{ .Values.identity.domain }};
-            location = / {
-                return 302 /vmui;
-            }
-            location /vmui {
-                proxy_pass http://victoria-metrics;
-                proxy_set_header Host $host;
-                proxy_set_header X-Real-IP $remote_addr;
-                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-                proxy_set_header X-Forwarded-Proto $scheme;
-                proxy_http_version 1.1;
-                proxy_set_header Upgrade $http_upgrade;
-                proxy_set_header Connection $connection_upgrade;
-            }
-        }
     }
 
 ---
@@ -284,7 +295,6 @@ data:
             <li><a href="http://it-tools.{{ .Values.identity.domain }}/">it-tools</a> - Online tools for developers (timezone, date, ical and geo-coordinates converters)</li>
             <li><a href="http://fusion.{{ .Values.identity.domain }}/">fusion</a> - RSS feed reader (no authentication, VPN only)</li>
             <li><a href="http://grafana.{{ .Values.identity.domain }}/">grafana</a> - Observability dashboard (traces, metrics, logs)</li>
-            <li><a href="http://victoria-metrics.{{ .Values.identity.domain }}/vmui">victoria-metrics</a> - Metrics UI (VMUI)</li>
             <li><a href="http://slave-term.{{ .Values.identity.domain }}/">slave-term</a> - Interactive web terminal (ttyd + tmux + Qwen Code)</li>
             <li><a href="http://phpldapadmin.{{ .Values.identity.domain }}/">phpldapadmin</a> - LDAP directory web UI</li>
             <li><a href="https://authelia.{{ .Values.identity.domain }}/">authelia</a> - SSO portal and OIDC provider (single-factor LDAP login; Grafana, Gitea, Redmine, CDash and OpenBao log in through it)</li>
@@ -320,6 +330,9 @@ spec:
   - name: http
     port: 80
     targetPort: 80
+  - name: metrics
+    port: 8080
+    targetPort: 8080
 ---
 apiVersion: v1
 kind: Service
@@ -562,6 +575,8 @@ spec:
         ports:
         - containerPort: 80
           name: http
+        - containerPort: 8080
+          name: metrics
         volumeMounts:
         - name: rendered-config
           mountPath: /etc/angie/angie.conf

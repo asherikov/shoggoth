@@ -42,6 +42,11 @@ nodes:
     scope: client_host
     style_notag: hh_diagrams_programming_language_python
 
+  - id: ["docker", client_docker]
+    tags: ["client"]
+    scope: client_host
+    style_notag: hh_diagrams_onprem_container_docker
+
   - id: ["WireGuard\nVPN client", client_vpn]
     tags: ["client"]
     scope: client_host

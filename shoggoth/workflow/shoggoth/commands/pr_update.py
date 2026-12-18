@@ -64,6 +64,8 @@ class PrUpdateCommand(CommandBase):
     # comment, not a trigger.
     SLASH_DO_RE = re.compile(r"^/do\s*$")
 
+    SLASH_SANDBOX_RE = re.compile(r"^/sandbox(?:\s|$)")
+
     # ``/drop SHA1 [SHA2 ...]`` -- accepts a space-separated
     # list of commit SHAs to remove from the PR branch. The
     # regex constrains the body shape upfront: at least one
@@ -461,7 +463,7 @@ class PrUpdateCommand(CommandBase):
         # ``/review``, ``/drop <sha>``, ...) to the agent as if it
         # were an instruction -- that is how a ``/do`` reply inside
         # a conversation ends up "addressed" as a review comment.
-        # The shapes mirror the worker's own dispatch regexes so
+        # The shapes mirror the command dispatch regexes so
         # the two can never disagree about what is a command;
         # ``/do something`` deliberately stays a regular comment
         # (the documented contract of SLASH_DO_RE).
@@ -469,6 +471,7 @@ class PrUpdateCommand(CommandBase):
         return bool(
             self.SLASH_COMMAND_RE.match(body)
             or self.SLASH_DO_RE.match(body)
+            or self.SLASH_SANDBOX_RE.match(body)
             or self.SLASH_DROP_RE.match(body))
 
     def _trigger_review_thread(self, pr_repo, pr_number):

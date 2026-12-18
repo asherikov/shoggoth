@@ -193,87 +193,161 @@ edges:
     style_notag: shoggoth_telemetry
 
   - link: [client_apt, apt-cache/shoggoth/Deployment/apps/v1, shoggoth_client_apt_apt_cache]
+    tags: [shoggoth_exposure_vpn, shoggoth_vpn_caching]
     style_notag: shoggoth_cache
     graphviz:
       constraint: false
   - link: [client_ccache, web-internal/shoggoth/Deployment/apps/v1, shoggoth_client_ccache_web_internal]
+    tags: [shoggoth_exposure_vpn, shoggoth_vpn_caching]
     style_notag: shoggoth_cache
     graphviz:
       constraint: false
+      xlabel: "build cache"
   - link: [client_git, gitea/shoggoth/Deployment/apps/v1, shoggoth_client_git_gitea]
+    tags: [shoggoth_exposure_vpn]
     style_notag: shoggoth_api_call
     graphviz:
       constraint: false
   - link: [ai_agent, litellm/shoggoth/Deployment/apps/v1, shoggoth_ai_agent_litellm]
+    tags: [shoggoth_exposure_vpn]
     style_notag: shoggoth_api_call
     graphviz:
       constraint: false
   - link: [client_browser, git-pages/shoggoth/Deployment/apps/v1, shoggoth_client_browser_git_pages]
+    tags: [shoggoth_exposure_vpn, shoggoth_vpn_ui]
     style_notag: shoggoth_service_dependency
     graphviz:
       constraint: false
   - link: [client_browser, gitea/shoggoth/Deployment/apps/v1, shoggoth_client_browser_gitea]
+    tags: [shoggoth_exposure_vpn, shoggoth_vpn_ui]
     style_notag: shoggoth_service_dependency
     graphviz:
       constraint: false
   - link: [client_browser, dns/shoggoth/Deployment/apps/v1, shoggoth_client_browser_dns]
+    tags: [shoggoth_exposure_vpn]
     style_notag: shoggoth_service_dependency
     graphviz:
       constraint: false
   - link: [client_browser, web-internal/shoggoth/Deployment/apps/v1, shoggoth_client_browser_web_internal]
+    tags: [shoggoth_exposure_vpn, shoggoth_vpn_ui]
     style_notag: shoggoth_service_dependency
     graphviz:
       constraint: false
   - link: [client_browser, redmine/shoggoth/Deployment/apps/v1, shoggoth_client_browser_redmine]
+    tags: [shoggoth_exposure_vpn, shoggoth_vpn_ui]
     style_notag: shoggoth_service_dependency
     graphviz:
       constraint: false
   - link: [client_pip, web-internal/shoggoth/Deployment/apps/v1, shoggoth_client_pip_web_internal]
+    tags: [shoggoth_exposure_vpn, shoggoth_vpn_caching]
+    style_notag: shoggoth_cache
+    graphviz:
+      constraint: false
+      xlabel: "PyPI cache"
+  - link: [client_docker, registry/shoggoth/Deployment/apps/v1, shoggoth_client_docker_registry]
+    tags: [shoggoth_exposure_host, shoggoth_vpn_caching]
     style_notag: shoggoth_cache
     graphviz:
       constraint: false
   - link: [host_containerd, registry/shoggoth/Deployment/apps/v1, shoggoth_host_containerd_registry]
+    tags: [shoggoth_exposure_host]
     style_notag: shoggoth_api_call
     graphviz:
       constraint: false
   - link: [client_browser, grafana/shoggoth/Deployment/apps/v1, shoggoth_client_browser_grafana]
+    tags: [shoggoth_exposure_vpn, shoggoth_vpn_ui]
     style_notag: shoggoth_service_dependency
     graphviz:
       constraint: false
   - link: [client_browser, cdash/shoggoth/Deployment/apps/v1, shoggoth_client_browser_cdash]
+    tags: [shoggoth_exposure_vpn, shoggoth_vpn_ui]
     style_notag: shoggoth_service_dependency
     graphviz:
       constraint: false
   - link: [client_browser, phpldapadmin/shoggoth/Deployment/apps/v1, shoggoth_client_browser_phpldapadmin]
+    tags: [shoggoth_exposure_vpn, shoggoth_vpn_ui]
     style_notag: shoggoth_service_dependency
     graphviz:
       constraint: false
   - link: [client_browser, web-external/shoggoth/Deployment/apps/v1, shoggoth_client_browser_web_external]
+    tags: [shoggoth_exposure_public]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      constraint: false
+  - link: [client_browser, argo-server/shoggoth/Deployment/apps/v1, shoggoth_client_browser_argo_server]
+    tags: [shoggoth_exposure_vpn, shoggoth_vpn_ui]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      constraint: false
+  - link: [client_browser, authelia/shoggoth/Deployment/apps/v1, shoggoth_client_browser_authelia]
+    tags: [shoggoth_exposure_vpn, shoggoth_vpn_ui]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      constraint: false
+  - link: [client_browser, basic-memory-ui/shoggoth/Deployment/apps/v1, shoggoth_client_browser_basic_memory_ui]
+    tags: [shoggoth_exposure_vpn, shoggoth_vpn_ui]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      constraint: false
+  - link: [client_browser, fusion/shoggoth/Deployment/apps/v1, shoggoth_client_browser_fusion]
+    tags: [shoggoth_exposure_vpn, shoggoth_vpn_ui]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      constraint: false
+  - link: [client_browser, it-tools/shoggoth/Deployment/apps/v1, shoggoth_client_browser_it_tools]
+    tags: [shoggoth_exposure_vpn, shoggoth_vpn_ui]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      constraint: false
+  - link: [client_browser, localai/shoggoth/Deployment/apps/v1, shoggoth_client_browser_localai]
+    tags: [shoggoth_exposure_vpn, shoggoth_vpn_ui]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      constraint: false
+  - link: [client_browser, openbao/shoggoth/StatefulSet/apps/v1, shoggoth_client_browser_openbao]
+    tags: [shoggoth_exposure_vpn, shoggoth_vpn_ui]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      constraint: false
+  - link: [client_browser, slave-term/shoggoth/Deployment/apps/v1, shoggoth_client_browser_slave_term]
+    tags: [shoggoth_exposure_vpn, shoggoth_vpn_ui]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      constraint: false
+  - link: [client_browser, apt-cache/shoggoth/Deployment/apps/v1, shoggoth_client_browser_apt_cache]
+    tags: [shoggoth_exposure_vpn, shoggoth_vpn_ui]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      constraint: false
+  - link: [client_browser, wireguard/shoggoth/Deployment/apps/v1, shoggoth_client_browser_wireguard]
+    tags: [shoggoth_exposure_public, shoggoth_vpn_ui]
     style_notag: shoggoth_service_dependency
     graphviz:
       constraint: false
   - link: [client_vpn, wireguard/shoggoth/Deployment/apps/v1, shoggoth_client_vpn_wireguard]
+    tags: [shoggoth_exposure_public]
     style_notag: shoggoth_service_dependency
     graphviz:
       constraint: false
   - link: [ai_agent, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_ai_agent_otelcol]
+    tags: [shoggoth_exposure_vpn]
     style_notag: shoggoth_telemetry
     graphviz:
       constraint: false
-  - link: [client_host, Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_vpn, shoggoth_client_vpn]
-    tags: [shoggoth_layout_external]
+  - link: [client_host, Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn, shoggoth_client_vpn]
+    tags: [shoggoth_layout_external, shoggoth_exposure_vpn]
     style_notag: kube_diagrams_link_invisible
     graphviz:
       dir: forward
       constraint: true
-  - link: [client_host, Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_public, shoggoth_client_public]
-    tags: [shoggoth_layout_external]
+  - link: [client_host, Project_shoggoth/Helm_Chart_shoggoth/Exposure_public, shoggoth_client_public]
+    tags: [shoggoth_layout_external, shoggoth_exposure_public]
     style_notag: kube_diagrams_link_invisible
     graphviz:
       dir: forward
       constraint: true
-  - link: [host, Project_shoggoth/Helm_Chart_shoggoth-0.9.10/Exposure_host, shoggoth_host_exposure]
-    tags: [shoggoth_layout_external]
+  - link: [host, Project_shoggoth/Helm_Chart_shoggoth/Exposure_host, shoggoth_host_exposure]
+    tags: [shoggoth_layout_external, shoggoth_exposure_host]
     style_notag: kube_diagrams_link_invisible
     graphviz:
       dir: forward

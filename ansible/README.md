@@ -21,13 +21,15 @@ make control_setup     # fetch the kubeconfig
 make host_install_nixos  # render the NixOS host config and deploy it (host-level)
 make drop_image_tag IMAGE=library/nginx TAG=latest
 make k3s_clear_endpoints K3S_STALE_IPS=192.0.2.111   # host-level: stops k3s
+make k3s_reconcile_endpoint                          # host-level: keeps configured node IP
 make ansible_lint      # offline: syntax, inventory, group_vars
 make ansible_check     # --check --diff over every play, needs the host
 ```
 
-`make up`, `make purge`, `make host_install_nixos` and `make k3s_clear_endpoints`
-prompt for the become password, because they pass `--ask-become-pass`; the
-container is started with `-it` so the prompt has a terminal to read from.
+`make up`, `make purge`, `make host_install_nixos`, `make k3s_clear_endpoints`
+and `make k3s_reconcile_endpoint` prompt for the become password, because they
+pass `--ask-become-pass`; the container is started with `-it` so the prompt has
+a terminal to read from.
 
 `down.yml` is the one destructive play with **no guard**; `purge.yml` asserts the
 primary instance first. `shoggoth` in `--limit` is the inventory group name, and
@@ -156,7 +158,7 @@ play's header.
 
 The one play that writes to the host rather than the cluster, and the one that
 takes the cluster down while it works: it stops k3s, appends kine's own delete row
-for each named address's master lease, verifies, and starts k3s again. The
+for each stale address's master lease, verifies, and starts k3s again. The
 Endpoints object is never touched, so the reconciler rewrites it in place and
 there is no window in which the service has no endpoints. The kine mechanism, the
 `block`/`rescue`/`always` shape, the argv-only staging and the reader fallback are
@@ -166,15 +168,24 @@ Every task runs on the host: the unit, the datastore and the sidecar files
 exist only there, and the `[instances]` entries point at one machine, so
 `--limit` only selects connection vars.
 
-The value is quoted on the command line — `-e 'shoggoth_k3s_stale_ips=<ip> …'` —
+Manual mode takes `-e 'shoggoth_k3s_stale_ips=<ip> …'`; the value is quoted
 because it is a list, and an unquoted `-e` hands Ansible a bare second argument
-instead of one value containing a space.
+instead of one value containing a space. Automatic mode takes
+`-e shoggoth_k3s_expected_ip=<node-ip>` and removes every live master lease
+except that address. `host.yml` imports the play in automatic mode after a
+rebuild, using `identity.k3sNodeIp` from the instance configuration.
+`make k3s_reconcile_endpoint` runs the same automatic mode without a rebuild.
+`make up` checks both the `kubernetes` Endpoints object and EndpointSlice against
+`identity.k3sNodeIp` before deploying; on a mismatch it runs the automatic mode
+and waits for both records to converge.
 
 ## The host-OS contract
 
 The host-OS contract is specified in `ansible/host.yml`'s header: the NixOS
 module stays the source of truth, and the play renders it with the instance's
 values, deploys it to `/etc/nixos` and rebuilds, configuring nothing on its own.
+After the rebuild it reconciles k3s's persisted master leases with
+`identity.k3sNodeIp`, removing leases left by previous node addresses.
 
 ## Decisions that keep a future host-OS migration cheap
 

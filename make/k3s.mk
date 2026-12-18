@@ -28,9 +28,10 @@ K3S_TUNNEL_PORT?=6443
 # and what the play does to it — is specified in ansible/host.yml's header.
 #
 # No `tunnel_up`: the play contacts no cluster — it renders on the control
-# node, copies and rebuilds on the host, and needs no kubeconfig. What it
-# does need is the agent: the ssh to the host runs inside the client image,
-# which holds no key of its own, so `ssh_agent_setup` is the prerequisite.
+# node, copies and rebuilds on the host, reconciles persisted k3s master
+# leases, and needs no kubeconfig. What it does need is the agent: the ssh to
+# the host runs inside the client image, which holds no key of its own, so
+# `ssh_agent_setup` is the prerequisite.
 host_install_nixos: ssh_agent_setup
 	$(ANSIBLE)/host.yml --ask-become-pass
 
@@ -151,7 +152,8 @@ purge: tunnel_up
 	$(ANSIBLE)/purge.yml --ask-become-pass
 
 # Start all shoggoth services.
-up: tunnel_up
+up: ssh_agent_setup
+	$(MAKE) k3s_ensure_endpoint
 	$(ANSIBLE)/deploy.yml --ask-become-pass
 
 # `make start|stop SERVICE=<x>` flips a single service toggle:

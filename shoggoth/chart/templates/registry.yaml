@@ -151,6 +151,12 @@ data:
         },
         "search": {
           "enable": true
+        },
+        "metrics": {
+          "enable": true,
+          "prometheus": {
+            "path": "/metrics"
+          }
         }
       }
     }

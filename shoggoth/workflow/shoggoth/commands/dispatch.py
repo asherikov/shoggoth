@@ -278,7 +278,7 @@ class DispatchCommand(CommandBase):
         happens here so the dispatcher's pod is the only
         place that inspects the body:
 
-          * ``/sandbox`` -> ``_handle_sandbox`` (worker skipped,
+          * ``/sandbox [distro]`` -> ``_handle_sandbox`` (worker skipped,
             dispatcher kubectl-applies the sandbox pod and
             posts the URL).
           * ``/help`` -> ``_handle_help`` (worker skipped,
@@ -366,23 +366,24 @@ class DispatchCommand(CommandBase):
         """Return ``"sandbox"`` / ``"help"`` / ``None``.
 
         Reads ``payload.comment.body`` and matches the
-        dispatcher's slash-command surface exactly:
+        dispatcher's slash-command surface:
 
-          * ``"/sandbox"`` -> ``"sandbox"`` (exact match; no
-            trailing args, same contract as ``"/help"``).
+          * ``"/sandbox"`` or ``"/sandbox <distro>"`` ->
+            ``"sandbox"``.
           * ``"/help"`` -> ``"help"`` (exact match; same
             contract).
           * Anything else (other comments, reviews,
             review_requests) -> ``None``.
 
-        Body is trimmed before comparison so leading / trailing
-        whitespace doesn't silently break the exact-match
-        contract — a user who types ``"/help "`` (with a
-        trailing space) still triggers the help post.
+        Body is trimmed before parsing so leading / trailing
+        whitespace doesn't silently break command detection —
+        a user who types ``"/help "`` (with a trailing space)
+        still triggers the help post.
         """
         comment = self.gitea._payload.get("comment") or {}
         body = (comment.get("body") or "").strip()
-        if body == "/sandbox":
+        parts = body.split()
+        if parts and parts[0] == "/sandbox":
             return "sandbox"
         if body == "/help":
             return "help"
@@ -467,7 +468,7 @@ class DispatchCommand(CommandBase):
     def _handle_sandbox(self):
         """Launch a per-request sandbox pod + Service and post its URL.
 
-        Triggered by a ``/sandbox`` PR comment. The dispatcher
+        Triggered by a ``/sandbox [distro]`` PR comment. The dispatcher
         creates a unique ``sandbox-<id>`` Pod (git-cred sidecar +
         sandbox container, which materializes the project's ccws
         workspace, checks the PR's head ref out in it and then runs
@@ -503,8 +504,8 @@ class DispatchCommand(CommandBase):
           * Service's ``ownerReferences`` point at the pod, so
             K8s GC deletes the Service when the pod goes.
 
-        No parallel or lifetime limits: each ``/sandbox`` comment
-        creates a fresh pod+service; nothing prunes pods that
+        No parallel or lifetime limits: each ``/sandbox [distro]``
+        comment creates a fresh pod+service; nothing prunes pods that
         are still Running.
 
         The handler exits 0 with ``should_run_worker=false`` --
@@ -527,6 +528,7 @@ class DispatchCommand(CommandBase):
     def _handle_sandbox_inner(self):
         log("dispatch: sandbox: launching per-request sandbox pod")
         try:
+            distro = self._sandbox_distro_from_body()
             sandbox_id = self._sandbox_id()
             sandbox_url = self._sandbox_url_for(sandbox_id)
             # PR-comment repo (base) -- this is where the
@@ -587,7 +589,7 @@ class DispatchCommand(CommandBase):
             # comment URL.
             self._apply_sandbox_pod(
                 sandbox_id, project_repo, repo_type, pr_branch,
-                pr_number, sub_repo)
+                pr_number, sub_repo, distro)
             self._apply_sandbox_service(sandbox_id)
             # Snapshot the pod state immediately after apply,
             # BEFORE the wait starts. If the pod fails and the
@@ -782,6 +784,22 @@ class DispatchCommand(CommandBase):
     # image pull) have happened -- so it explains nothing.
     SANDBOX_WAIT_POLL_S = 30
 
+    def _sandbox_distro_from_body(self):
+        comment = (self.gitea._payload or {}).get("comment") or {}
+        parts = (comment.get("body") or "").split()
+        if len(parts) > 2:
+            raise ValueError(
+                "sandbox: usage: /sandbox [distro]; supported distros: "
+                f"{', '.join(slash_commands.SANDBOX_DISTROS)}")
+        distro = (parts[1] if len(parts) == 2
+                  else slash_commands.SANDBOX_DEFAULT_DISTRO)
+        if distro not in slash_commands.SANDBOX_DISTROS:
+            raise ValueError(
+                f"sandbox: unsupported Ubuntu distro {distro!r}; "
+                f"supported distros: "
+                f"{', '.join(slash_commands.SANDBOX_DISTROS)}")
+        return distro
+
     def _sandbox_id(self):
         """Generate a unique sandbox identifier."""
         comment = (self.gitea._payload or {}).get("comment") or {}
@@ -912,7 +930,8 @@ class DispatchCommand(CommandBase):
         return names
 
     def _apply_sandbox_pod(self, sandbox_id, project_repo, repo_type,
-                           pr_branch, pr_number, sub_repo):
+                           pr_branch, pr_number, sub_repo,
+                           distro=slash_commands.SANDBOX_DEFAULT_DISTRO):
         """kubectl-apply the sandbox Pod manifest.
 
         Pod layout:
@@ -1145,7 +1164,7 @@ class DispatchCommand(CommandBase):
                         # the web terminal and the SSH session:
                         # nothing in the sandbox needs root.
                         "name": self.SANDBOX_CONTAINER_NAME,
-                        "image": f"registry.{domain}/slave:noble",
+                        "image": f"registry.{domain}/slave:{distro}",
                         "imagePullPolicy": "IfNotPresent",
                         "env": [
                             {"name": "SHOGGOTH_DOMAIN",

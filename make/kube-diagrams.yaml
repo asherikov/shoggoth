@@ -26,6 +26,8 @@ clusters:
     recommended: true
     graph_attr:
       bgcolor: "#FFF3E0"
+  - label: helm.sh/chart
+    id: Helm_Chart_shoggoth
   - label: shoggoth.io/exposure
     title: "Exposure: {}"
     after: helm.sh/chart

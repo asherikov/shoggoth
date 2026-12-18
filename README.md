@@ -8,6 +8,12 @@
 - [Features](#features)
 - [Architecture](#architecture)
   - [Cluster diagrams](#cluster-diagrams)
+    - [Legend](#legend)
+    - [Public exposure](#public-exposure)
+    - [Host exposure](#host-exposure)
+    - [VPN exposure](#vpn-exposure)
+      - [VPN UI](#vpn-ui)
+      - [VPN caching](#vpn-caching)
   - [Services outside of VPN](#services-outside-of-vpn)
   - [Service interaction diagram](#service-interaction-diagram)
   - [Interaction with the client and external
@@ -208,11 +214,47 @@ Most services are available only when connected to VPN.
 Cluster diagrams
 ----------------
 
+### Legend
+
+![Cluster legend](docs/shoggoth_legend.svg)
+
+### Public exposure
+
+Public exposure is the intentionally small trust boundary outside the private
+network. Its purpose is to let remote clients establish and manage VPN access
+without exposing the rest of the system.
+
 ![Cluster public](docs/shoggoth_public.svg)
+
+### Host exposure
+
+Host exposure covers access from the Kubernetes node itself. Its purpose is to
+support host-level workloads and node-local tooling that must not depend on VPN
+client connectivity.
 
 ![Cluster host](docs/shoggoth_host.svg)
 
-![Cluster legend](docs/shoggoth_legend.svg)
+### VPN exposure
+
+VPN exposure is the private trust boundary for clients connected through
+WireGuard. Its purpose is to provide access to the system's services for
+everyday use and administration.
+
+#### VPN UI
+
+The VPN UI view focuses on browser-facing access from VPN clients. Its purpose
+is to document the user-facing service surface without expanding into backend
+dependencies.
+
+![VPN UI](docs/shoggoth_vpn_ui.svg)
+
+#### VPN caching
+
+The VPN caching view focuses on cache access from VPN and host clients. Its
+purpose is to document client-to-cache relationships and their organizational
+scopes.
+
+![VPN caching](docs/shoggoth_vpn_caching.svg)
 
 
 Monitoring
@@ -408,7 +450,7 @@ analysis is in `shoggoth/chart/templates/cdash.yaml`.
 
 LiteLLM is *not* an OIDC client, and it has no authentication at all: no master
 key is set, so every request is accepted and the bearer token each client
-sends (`OPENAI_API_KEY`, defaulting to the literal `ai` from `setup-client.sh`)
+sends (`OPENAI_API_KEY`, the literal `ai` in `setup-client.sh`)
 is never validated. The trade-off and the
 `LITELLM_DANGEROUSLY_PERMIT_WEAK_OR_UNSET_MASTER_KEY=true` override are
 documented in `shoggoth/chart/templates/litellm.yaml`.
@@ -420,22 +462,19 @@ Run the setup script on each client machine.
 
 ``` bash
 # Generate config files in default directory `~/.config/shoggoth/`
-./shoggoth/setup-client.sh --client-conf --domain s.local
+./shoggoth/data/setup-client.sh --client-conf --domain s.local
 
 # Generate config files in a custom directory
-./shoggoth/setup-client.sh --client-conf /path/to/dir --domain s.local
+./shoggoth/data/setup-client.sh --client-conf /path/to/dir --domain s.local
 
 # Configure Docker caching proxy and registry
-./shoggoth/setup-client.sh --docker --domain s.local
+./shoggoth/data/setup-client.sh --docker --domain s.local
 
 # Install apt cache config to system apt config (requires --client-conf first)
-./shoggoth/setup-client.sh --client-conf --apt-cache --domain s.local
+./shoggoth/data/setup-client.sh --client-conf --apt-cache --domain s.local
 
 # Configure Docker, apt cache, and generate client config files
-./shoggoth/setup-client.sh --all --domain s.local
-
-# Configure with Gitea and Redmine tokens (generates env, qwen configuration)
-./shoggoth/setup-client.sh --client-conf --domain s.local --api-gateway
+./shoggoth/data/setup-client.sh --all --domain s.local
 ```
 
 The script generates the following files when `--client-conf` is used:
@@ -870,15 +909,28 @@ Known issues
   above the floor on the control node** — the fixed release passes `...` as
   the `getattr` default, turning the patch into a no-op on 3.15.
 
-- The `kubernetes` service's endpoint is a stale address. Containers cannot
-  reach the API server, e.g., ` {"level":"error","logger":"setup","msg":"unable
-  to start manager", "error":"failed to determine if
-  *v1.ValidatingWebhookConfiguration is namespaced: failed to get restmapping:
-  failed to get server groups: Get \"https://10.43.0.1:443/api\": dial tcp
-  10.43.0.1:443: i/o timeout",
-  "stacktrace":"...cmd/controller/certcontroller.go:123..."}`. Check, on the
-  host with `ip -4 addr show` and `kubectl get endpoints,endpointslices
-  kubernetes`. Clear with `ansible/clear_endpoints.yml`.
+- The `kubernetes` Service endpoint is stale, so pods cannot reach the API
+  server even though the host's kubeconfig works. `10.43.0.1` is the Service
+  ClusterIP, not the endpoint: kube-proxy DNATs it to the address published in
+  the `kubernetes` Endpoints/EndpointSlice. Compare that address with
+  `identity.k3sNodeIp`:
+
+  ```sh
+  kubectl -n default get endpoints kubernetes -o wide
+  kubectl -n default get endpointslice \
+    -l kubernetes.io/service-name=kubernetes
+  journalctl -u k3s | grep -E 'Resetting endpoints|unable to sync kubernetes service'
+  ```
+
+  Changing the node address does not remove old kine master leases. If one of
+  those leases is `127.0.0.1`, Kubernetes rejects the entire endpoint update
+  because loopback is invalid in an Endpoints object, leaving the Service
+  frozen on an older address. `make host_install_nixos` reconciles the leases
+  automatically after the rebuild and keeps only `identity.k3sNodeIp`. `make up`
+  checks the published endpoint before deploying and runs the same reconciliation
+  when it differs; `make k3s_reconcile_endpoint` invokes it directly. The
+  standalone recovery play is
+  `ansible/clear_endpoints.yml -e shoggoth_k3s_expected_ip=<node-ip>`.
 
 - `LiteLLM:ERROR: opentelemetry.py:2690 - OpenTelemetry logging error in
   set_attributes 'list' object has no attribute 'get'` (also seen with

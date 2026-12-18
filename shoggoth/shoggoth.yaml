@@ -46,7 +46,7 @@ network:
     hostPort: "80"
 
 ai:
-  defaultModel: openai/step-5-preview
+  defaultModel: openai/step-5
   defaultApi: https://api.stepfun.ai/step_plan/v1/
   # Path to the token FILE inside the openbao-init Job container, not to a K8s
   # Secret. The Job mounts the host's synced copy of shoggoth/data/private at

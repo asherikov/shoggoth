@@ -90,7 +90,8 @@ spec:
     metadata:
       annotations:
         workflows.argoproj.io/title: >-
-          trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/sandbox" ? "sandbox" :
+          (trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/sandbox" ||
+           trim(string(payload.comment == nil ? "" : payload.comment.body)) startsWith "/sandbox ") ? "sandbox" :
           trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/help" ? "help" :
           trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/rebase" ? "rebase" :
           "pr-update"

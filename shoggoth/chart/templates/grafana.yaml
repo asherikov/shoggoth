@@ -124,6 +124,20 @@ data:
 apiVersion: v1
 kind: ConfigMap
 metadata:
+  name: grafana-dashboard-shoggoth-cache
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: grafana
+    app.kubernetes.io/component: grafana
+    shoggoth.io/group: telemetry
+    shoggoth.io/exposure: vpn
+data:
+  {{- include "shoggoth.filesData" (list . "files/grafana/dashboards/shoggoth_cache.json" false) | nindent 2 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
   name: grafana-dashboard-shoggoth-service
   namespace: {{ .Release.Namespace }}
   labels:
@@ -489,6 +503,8 @@ spec:
                 path: dashboards.yaml
           - configMap:
               name: grafana-dashboard-shoggoth
+          - configMap:
+              name: grafana-dashboard-shoggoth-cache
           - configMap:
               name: grafana-dashboard-shoggoth-service
           - configMap:

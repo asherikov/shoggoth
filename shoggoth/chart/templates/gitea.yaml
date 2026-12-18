@@ -643,6 +643,8 @@ spec:
         # so the cache survives across consumers.
         - name: shared-cache
           mountPath: /cache
+        - name: workspaces
+          mountPath: /workspace
       volumes:
       - name: runner-config
         configMap:
@@ -664,6 +666,10 @@ spec:
       - name: shared-cache
         persistentVolumeClaim:
           claimName: shoggoth-shared-cache
+      - name: workspaces
+        hostPath:
+          path: /var/lib/rancher/k3s/storage/{{ .Values.identity.instanceDir }}/gitea-workspaces
+          type: DirectoryOrCreate
       serviceAccountName: gitea-runner
 {{- end }}
 {{- if (include "shoggoth.isServiceEnabled" (list . "gitea")) }}
@@ -714,7 +720,7 @@ data:
     runner:
       file: .runner
       capacity: 1
-      # envs passed to every spawned job container. GITEA_SSH_HOST lets
+      # envs exposed to workflow expressions and steps. GITEA_SSH_HOST lets
       # workflow steps use the ssh-agent + git-credential-cache that
       # slave-dind's git-cred sidecar initialises; the matching bind mount
       # of /shoggoth/git-cred into the container is what `container.valid_volumes`
@@ -723,6 +729,7 @@ data:
       # would carry the same value as GITEA_SSH_HOST.
       envs:
         RUNNER_TOOL_CACHE: /toolcache
+        SHOGGOTH_DOMAIN: {{ .Values.identity.domain }}
         GITEA_SSH_HOST: git.{{ .Values.identity.domain }}
         # GITEA_SERVER_URL is the direct service form, not the gateway
         # path. The gateway path does not work: Angie has
@@ -780,6 +787,8 @@ data:
       # bind mount that is not in `valid_volumes`, so these paths have to
       # be listed explicitly.
       docker_host: unix:///dind/docker.sock
+      workdir_parent: workspace
+      bind_workdir: true
       valid_volumes:
         - /shoggoth/git-cred
         - /cache
@@ -793,7 +802,15 @@ data:
       # images via docker-in-docker go through slave-dind's dedicated DinD
       # path, not through the runner.
       privileged: false
-      options: --security-opt seccomp=unconfined
+      options: >-
+        --security-opt seccomp=unconfined
+        --env SHOGGOTH_DOMAIN={{ .Values.identity.domain }}
+        --env PIP_CACHE_DIR=/cache/ccws/pip
+        --env PIP_INDEX_URL=http://python-cache/index/
+        --env PIP_TRUSTED_HOST=python-cache
+        --env CCACHE_REMOTE_STORAGE=http://build-cache
+        --env CCACHE_REMOTE_ONLY=true
+        --env BUILDCACHE_REMOTE=http://build-cache
 {{- end }}
 ---
 {{- if (include "shoggoth.isServiceEnabled" (list . "gitea-runner")) }}

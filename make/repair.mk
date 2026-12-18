@@ -32,8 +32,11 @@ wipe_openbao: tunnel_up
 
 
 # Clear the `kubernetes` service's endpoint records for good — by removing the
-# master leases that keep putting them back.
+# master leases that keep putting them back. host_install_nixos runs the same
+# play automatically after a rebuild; these targets are the explicit recovery
+# paths.
 K3S_STALE_IPS?=
+K3S_API_REQUEST_TIMEOUT?=5s
 .PHONY: k3s_clear_endpoints
 k3s_clear_endpoints: ssh_agent_setup
 	# The agent, not the tunnel: every task in the play is undelegated ssh to
@@ -45,3 +48,55 @@ k3s_clear_endpoints: ssh_agent_setup
 	# By hand, with the forward up:
 	# KUBECONFIG=./private/kubeconfig kubectl -n default get endpoints kubernetes
 	$(ANSIBLE)/clear_endpoints.yml -e 'shoggoth_k3s_stale_ips=$(K3S_STALE_IPS)' --ask-become-pass
+
+.PHONY: k3s_reconcile_endpoint
+k3s_reconcile_endpoint: ssh_agent_setup
+	set -eu; \
+	NODE_IP=$$($(TOOLS_CLIENT_YQ) -r '.identity.k3sNodeIp // ""' $(TOOLS_CLIENT_WORKDIR)/$(SHOGGOTH_CONFIG)); \
+	test -n "$${NODE_IP}" || { echo "identity.k3sNodeIp is empty" >&2; exit 1; }; \
+	$(ANSIBLE)/clear_endpoints.yml -e shoggoth_k3s_expected_ip="$${NODE_IP}" --ask-become-pass
+
+.PHONY: k3s_ensure_endpoint
+k3s_ensure_endpoint: ssh_agent_setup
+	set -eu; \
+	NODE_IP=$$($(TOOLS_CLIENT_YQ) -r '.identity.k3sNodeIp // ""' $(TOOLS_CLIENT_WORKDIR)/$(SHOGGOTH_CONFIG)); \
+	test -n "$${NODE_IP}" || { echo "identity.k3sNodeIp is empty" >&2; exit 1; }; \
+	if ! $(MAKE) tunnel_up; then \
+		echo "kubernetes API tunnel did not become ready; reconciling stale master leases"; \
+		$(MAKE) k3s_reconcile_endpoint; \
+		$(MAKE) tunnel_up; \
+		RECONCILED=true; \
+	else \
+		RECONCILED=false; \
+	fi; \
+	read_ips() { \
+		ENDPOINT_IPS=; \
+		SLICE_IPS=; \
+		ENDPOINTS_JSON=$$($(TOOLS_CLIENT_KUBECTL) --request-timeout=$(K3S_API_REQUEST_TIMEOUT) -n default get endpoints kubernetes -o json) || return 1; \
+		SLICES_JSON=$$($(TOOLS_CLIENT_KUBECTL) --request-timeout=$(K3S_API_REQUEST_TIMEOUT) -n default get endpointslice -l kubernetes.io/service-name=kubernetes -o json) || return 1; \
+		ENDPOINT_IPS=$$(printf '%s' "$${ENDPOINTS_JSON}" | $(TOOLS_CLIENT_JQ) -r '[.subsets[]?.addresses[]?.ip] | unique | join(" ")') || return 1; \
+		SLICE_IPS=$$(printf '%s' "$${SLICES_JSON}" | $(TOOLS_CLIENT_JQ) -r '[.items[]?.endpoints[]? | select(.conditions.ready == true) | .addresses[]?] | unique | join(" ")') || return 1; \
+	}; \
+	ENDPOINT_DEADLINE=$$(( $$(date +%s) + 60 )); \
+	while [ "$$(date +%s)" -lt "$${ENDPOINT_DEADLINE}" ]; do \
+		if read_ips; then \
+			if [ "$${ENDPOINT_IPS}" = "$${NODE_IP}" ] && [ "$${SLICE_IPS}" = "$${NODE_IP}" ]; then \
+				if [ "$${RECONCILED}" = true ]; then \
+					echo "kubernetes endpoint now uses $${NODE_IP}"; \
+				else \
+					echo "kubernetes endpoint already uses $${NODE_IP}"; \
+				fi; \
+				exit 0; \
+			fi; \
+			echo "kubernetes endpoint mismatch: endpoints='$${ENDPOINT_IPS:-<none>}' endpointslice='$${SLICE_IPS:-<none>}' expected='$${NODE_IP}'"; \
+			if [ "$${RECONCILED}" = false ]; then \
+				$(MAKE) k3s_reconcile_endpoint; \
+				RECONCILED=true; \
+			fi; \
+		else \
+			echo "kubernetes endpoint unreadable; retrying"; \
+		fi; \
+		sleep 2; \
+	done; \
+	echo "FAIL: kubernetes endpoint did not become readable and match $${NODE_IP}: endpoints='$${ENDPOINT_IPS:-<none>}' endpointslice='$${SLICE_IPS:-<none>}'" >&2; \
+	exit 1

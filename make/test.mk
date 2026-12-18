@@ -1,3 +1,7 @@
+.PHONY: test_regressions
+test_regressions:
+	python3 -m unittest discover -s tests -v
+
 test_api_redmine:
 	curl --connect-timeout 10 -m 30 -w '%{http_code}' -X PUT \
 		http://api.${DOMAIN}/redmine/issues/1.json \
