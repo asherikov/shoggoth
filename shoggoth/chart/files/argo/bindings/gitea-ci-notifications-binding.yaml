@@ -1,0 +1,30 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowEventBinding
+metadata:
+  name: gitea-ci-notifications
+  namespace: shoggoth
+  labels:
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
+    shoggoth.io/group: workflow
+    shoggoth.io/exposure: vpn
+    app.kubernetes.io/part-of: shoggoth-argo
+spec:
+  event:
+    selector: |
+      discriminator == "gitea-ci-notifications" &&
+      payload.workflow_run.status == "completed"
+  submit:
+    metadata:
+      generateName: notification-
+    workflowTemplateRef:
+      name: notification
+    arguments:
+      parameters:
+      - name: SHOGGOTH_NOTIFY
+        value: "false"
+      - name: SHOGGOTH_NOTIFICATION_SOURCE
+        value: ci
+      - name: SHOGGOTH_NOTIFICATION_PAYLOAD
+        valueFrom:
+          event: payload

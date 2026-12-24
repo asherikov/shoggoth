@@ -325,7 +325,7 @@ spec:
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
       containers:
       - name: gitea
-        image: gitea/gitea:28.3.0
+        image: gitea/gitea:28.5.0
         imagePullPolicy: IfNotPresent
         env:
         - name: SHOGGOTH_DOMAIN
@@ -588,7 +588,7 @@ spec:
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
       containers:
       - name: runner
-        image: gitea/runner:6.0.0
+        image: gitea/runner:6.2.1
         imagePullPolicy: IfNotPresent
         ports:
         - name: cache
@@ -639,7 +639,7 @@ spec:
         # The runner's actions/cache backend stores its files under
         # /cache/gitea/actcache/ — without this mount the cache backend
         # would land on the runner pod's empty root filesystem and be lost
-        # on pod reschedule. Slave-dind and slave-term mount the same PVC
+        # on pod reschedule. Slave-dind and sandbox pods mount the same PVC
         # so the cache survives across consumers.
         - name: shared-cache
           mountPath: /cache

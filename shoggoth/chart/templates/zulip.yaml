@@ -1,0 +1,989 @@
+{{- if (include "shoggoth.isServiceEnabled" (list . "zulip")) }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: zulip
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: zulip
+    app.kubernetes.io/component: zulip
+    shoggoth.io/group: communication
+    shoggoth.io/exposure: vpn
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zulip
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: zulip
+    app.kubernetes.io/component: zulip
+    shoggoth.io/group: communication
+    shoggoth.io/exposure: vpn
+spec:
+  selector:
+    app: zulip
+  ports:
+  - name: https
+    port: 443
+    targetPort: https
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: zulip-data
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: zulip
+    app.kubernetes.io/component: zulip
+    shoggoth.io/group: communication
+    shoggoth.io/exposure: vpn
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: local-path
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: zulip
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: zulip
+    app.kubernetes.io/component: zulip
+    shoggoth.io/group: communication
+    shoggoth.io/exposure: vpn
+spec:
+  serviceName: zulip
+  replicas: 1
+  selector:
+    matchLabels:
+      app: zulip
+  template:
+    metadata:
+      labels:
+        {{- include "shoggoth.selectorLabels" . | nindent 8 }}
+        app: zulip
+        app.kubernetes.io/component: zulip
+        shoggoth.io/group: communication
+        shoggoth.io/exposure: vpn
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/zulip-config.yaml") . | sha256sum }}
+        secret.reloader.stakater.com/reload: zulip-secrets,zulip-db-secrets,shoggoth-server{{ if (include "shoggoth.zulipShoggothBotEnabled" .) }},argo-webhook-receiver-token{{ end }}{{ if (include "shoggoth.isServiceEnabled" (list . "authelia")) }},authelia-secrets{{ end }}
+    spec:
+      serviceAccountName: zulip
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
+      {{- if (include "shoggoth.isServiceEnabled" (list . "authelia")) }}
+      initContainers:
+      - name: zulip-ca-bundle
+        image: ghcr.io/zulip/zulip-server:13.5-0
+        imagePullPolicy: IfNotPresent
+        command:
+        - /bin/sh
+        - -euc
+        - |
+          cat /etc/ssl/certs/ca-certificates.crt /shoggoth-ca/ca.crt > /etc/shoggoth-ca/ca-certificates.crt
+        volumeMounts:
+        - name: shoggoth-ca
+          mountPath: /shoggoth-ca/ca.crt
+          subPath: ca.crt
+          readOnly: true
+        - name: ca-bundle
+          mountPath: /etc/shoggoth-ca
+        resources:
+          requests:
+            memory: 16Mi
+            cpu: 10m
+          limits:
+            memory: 64Mi
+            cpu: 100m
+      {{- end }}
+      containers:
+      - name: zulip
+        image: ghcr.io/zulip/zulip-server:13.5-0
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: http
+          containerPort: 80
+        - name: https
+          containerPort: 443
+        - name: smtp
+          containerPort: 25
+        env:
+        - name: SETTING_EXTERNAL_HOST
+          value: {{ printf "zulip.%s" .Values.identity.domain | quote }}
+        - name: SETTING_ZULIP_ADMINISTRATOR
+          value: {{ .Values.zulip.administrator | quote }}
+        - name: ZULIP_ADMINISTRATOR
+          value: {{ .Values.zulip.administrator | quote }}
+        - name: ZULIP_REALM_NAME
+          value: {{ .Values.zulip.realmName | quote }}
+        - name: ZULIP_REALM_STRING_ID
+          value: {{ .Values.zulip.realmStringId | quote }}
+        - name: ZULIP_DOMAIN
+          value: {{ printf "zulip.%s" .Values.identity.domain | quote }}
+        - name: ZULIP_NOTIFICATIONS_STREAM
+          value: {{ .Values.zulip.notificationsStream | quote }}
+        - name: ZULIP_NOTIFICATIONS_BOT_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: zulip-secrets
+              key: notifications-bot-api-key
+        - name: CERTIFICATES
+          value: "manual"
+        - name: SETTING_RUNNING_IN_HELM
+          value: "true"
+        - name: SETTING_EMAIL_BACKEND
+          value: django.core.mail.backends.dummy.EmailBackend
+        {{- if .Values.zulip.loadBalancerIps }}
+        - name: LOADBALANCER_IPS
+          value: {{ .Values.zulip.loadBalancerIps | quote }}
+        {{- end }}
+        {{- if (include "shoggoth.isServiceEnabled" (list . "authelia")) }}
+        - name: ZULIP_AUTH_BACKENDS
+          value: EmailAuthBackend,GenericOpenIdConnectBackend
+        - name: ZULIP_CUSTOM_SETTINGS
+          value: |
+            SOCIAL_AUTH_OIDC_ENABLED_IDPS = {
+                "authelia": {
+                    "oidc_url": "https://authelia.{{ .Values.identity.domain }}",
+                    "display_name": "Authelia",
+                    "client_id": "zulip",
+                    "secret": get_secret("social_auth_oidc_secret"),
+                    "auto_signup": True,
+                    "enable_external_auth_id_auth": False,
+                }
+            }
+        - name: SECRETS_social_auth_oidc_secret
+          valueFrom:
+            secretKeyRef:
+              name: authelia-secrets
+              key: zulip-client-secret
+        - name: SSL_CERT_FILE
+          value: /etc/shoggoth-ca/ca-certificates.crt
+        - name: REQUESTS_CA_BUNDLE
+          value: /etc/shoggoth-ca/ca-certificates.crt
+        - name: NO_PROXY
+          value: {{ printf "authelia.%s,zulip.%s,localhost,127.0.0.1,.svc,.cluster.local" .Values.identity.domain .Values.identity.domain | quote }}
+        {{- end }}
+        {{- if (include "shoggoth.isServiceEnabled" (list . "litellm")) }}
+        - name: ZULIP_AI_ENABLED
+          value: "true"
+        - name: ZULIP_AI_BOT_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: zulip-secrets
+              key: ai-bot-api-key
+        - name: ZULIP_AI_STREAM
+          value: {{ .Values.zulip.ai.stream | quote }}
+        {{- end }}
+        {{- if (include "shoggoth.zulipShoggothBotEnabled" .) }}
+        - name: ZULIP_SHOGGOTH_ENABLED
+          value: "true"
+        - name: ZULIP_SHOGGOTH_BOT_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: zulip-secrets
+              key: shoggoth-bot-api-key
+        - name: ZULIP_SHOGGOTH_STREAM
+          value: {{ .Values.zulip.shoggoth.stream | quote }}
+        {{- end }}
+        - name: SETTING_REMOTE_POSTGRES_HOST
+          value: zulip-db
+        - name: SETTING_REMOTE_POSTGRES_PORT
+          value: "5432"
+        - name: SECRETS_postgres_password
+          valueFrom:
+            secretKeyRef:
+              name: zulip-db-secrets
+              key: postgres-password
+        - name: SETTING_RABBITMQ_HOST
+          value: zulip-rabbitmq
+        - name: SETTING_RABBITMQ_USERNAME
+          value: zulip
+        - name: SECRETS_rabbitmq_password
+          valueFrom:
+            secretKeyRef:
+              name: zulip-db-secrets
+              key: rabbitmq-password
+        - name: SETTING_MEMCACHED_LOCATION
+          value: zulip-memcached:11211
+        - name: SETTING_MEMCACHED_USERNAME
+          value: zulip@localhost
+        - name: SECRETS_memcached_password
+          valueFrom:
+            secretKeyRef:
+              name: zulip-secrets
+              key: memcached-password
+        - name: SETTING_REDIS_HOST
+          value: zulip-redis
+        - name: SECRETS_redis_password
+          valueFrom:
+            secretKeyRef:
+              name: zulip-secrets
+              key: redis-password
+        - name: SECRETS_secret_key
+          valueFrom:
+            secretKeyRef:
+              name: zulip-secrets
+              key: secret-key
+        - name: OTEL_SERVICE_NAME
+          value: zulip
+        - name: OTEL_TRACES_EXPORTER
+          value: otlp
+        - name: OTEL_EXPORTER_OTLP_ENDPOINT
+          value: http://otelcol:4318
+        - name: OTEL_METRICS_EXPORTER
+          value: otlp
+        - name: ZULIP_LOG_LEVEL
+          value: INFO
+        volumeMounts:
+        - name: data
+          mountPath: /data
+        - name: server-cert
+          mountPath: /data/certs/manual
+          readOnly: true
+        - name: post-setup
+          mountPath: /data/post-setup.d/10-integrations
+          subPath: post-setup.sh
+          readOnly: true
+        - name: integrations
+          mountPath: /shoggoth/zulip/provision.py
+          subPath: provision.py
+          readOnly: true
+        {{- if (include "shoggoth.isServiceEnabled" (list . "authelia")) }}
+        - name: ca-bundle
+          mountPath: /etc/shoggoth-ca
+          readOnly: true
+        {{- end }}
+        resources:
+          requests:
+            memory: 512Mi
+            cpu: 500m
+          limits:
+            memory: 2Gi
+            cpu: "2"
+        startupProbe:
+          httpGet:
+            path: /api/v1/server_settings
+            port: https
+            scheme: HTTPS
+            httpHeaders:
+            - name: Host
+              value: {{ printf "zulip.%s" .Values.identity.domain | quote }}
+          periodSeconds: 10
+          failureThreshold: 180
+        readinessProbe:
+          exec:
+            command:
+            - /bin/sh
+            - -ec
+            - |
+              test -f /tmp/zulip-provisioned
+              /home/zulip/deployments/current/.venv/bin/python -c 'import os, ssl; from urllib.request import Request, urlopen; request = Request("https://127.0.0.1/api/v1/server_settings", headers={"Host": os.environ["SETTING_EXTERNAL_HOST"]}); urlopen(request, context=ssl._create_unverified_context(), timeout=3).read()'
+          periodSeconds: 10
+          failureThreshold: 12
+          timeoutSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /api/v1/server_settings
+            port: https
+            scheme: HTTPS
+            httpHeaders:
+            - name: Host
+              value: {{ printf "zulip.%s" .Values.identity.domain | quote }}
+          initialDelaySeconds: 60
+          periodSeconds: 30
+          failureThreshold: 6
+      {{- if (include "shoggoth.isServiceEnabled" (list . "litellm")) }}
+      - name: ai-bot
+        image: ghcr.io/zulip/zulip-server:13.5-0
+        imagePullPolicy: IfNotPresent
+        command:
+        - /home/zulip/deployments/current/.venv/bin/python
+        - /shoggoth/zulip/ai_bot.py
+        env:
+        - name: ZULIP_AI_BOT_EMAIL
+          value: {{ printf "ai-bot@zulip.%s" .Values.identity.domain | quote }}
+        - name: ZULIP_AI_BOT_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: zulip-secrets
+              key: ai-bot-api-key
+        - name: ZULIP_AI_MODEL
+          value: {{ .Values.zulip.ai.model | quote }}
+        - name: ZULIP_AI_STREAM
+          value: {{ .Values.zulip.ai.stream | quote }}
+        - name: ZULIP_AI_MAX_TOKENS
+          value: {{ .Values.zulip.ai.maxTokens | quote }}
+        - name: ZULIP_API_URL
+          value: {{ printf "https://zulip.%s/api/v1/messages" .Values.identity.domain | quote }}
+        - name: SSL_CERT_FILE
+          value: /shoggoth-ca/ca.crt
+        - name: REQUESTS_CA_BUNDLE
+          value: /shoggoth-ca/ca.crt
+        volumeMounts:
+        - name: integrations
+          mountPath: /shoggoth/zulip/ai_bot.py
+          subPath: ai_bot.py
+          readOnly: true
+        - name: shoggoth-ca
+          mountPath: /shoggoth-ca/ca.crt
+          subPath: ca.crt
+          readOnly: true
+        resources:
+          requests:
+            memory: 32Mi
+            cpu: 25m
+          limits:
+            memory: 128Mi
+            cpu: 500m
+      {{- end }}
+      {{- if (include "shoggoth.zulipShoggothBotEnabled" .) }}
+      - name: shoggoth-bot
+        image: ghcr.io/zulip/zulip-server:13.5-0
+        imagePullPolicy: IfNotPresent
+        command:
+        - /home/zulip/deployments/current/.venv/bin/python
+        - /shoggoth/zulip/shoggoth_bot.py
+        env:
+        - name: ZULIP_SHOGGOTH_BOT_EMAIL
+          value: {{ printf "shoggoth-bot@zulip.%s" .Values.identity.domain | quote }}
+        - name: ZULIP_SHOGGOTH_BOT_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: zulip-secrets
+              key: shoggoth-bot-api-key
+        - name: ZULIP_SHOGGOTH_STREAM
+          value: {{ .Values.zulip.shoggoth.stream | quote }}
+        - name: ZULIP_API_URL
+          value: {{ printf "https://zulip.%s/api/v1/messages" .Values.identity.domain | quote }}
+        - name: SHOGGOTH_NAMESPACE
+          value: {{ .Release.Namespace | quote }}
+        - name: ARGO_API_URL
+          value: http://argo:80/api/v1
+        - name: ARGO_WORKFLOW_URL
+          value: {{ printf "http://argo.%s/workflows" .Values.identity.domain | quote }}
+        - name: ARGO_WORKFLOW_TIMEOUT
+          value: "1800"
+        - name: ARGO_WEBHOOK_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: argo-webhook-receiver-token
+              key: token
+        - name: SSL_CERT_FILE
+          value: /shoggoth-ca/ca.crt
+        - name: REQUESTS_CA_BUNDLE
+          value: /shoggoth-ca/ca.crt
+        volumeMounts:
+        - name: integrations
+          mountPath: /shoggoth/zulip/shoggoth_bot.py
+          subPath: shoggoth_bot.py
+          readOnly: true
+        - name: shoggoth-ca
+          mountPath: /shoggoth-ca/ca.crt
+          subPath: ca.crt
+          readOnly: true
+        resources:
+          requests:
+            memory: 32Mi
+            cpu: 25m
+          limits:
+            memory: 128Mi
+            cpu: 500m
+      {{- end }}
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: zulip-data
+      - name: post-setup
+        configMap:
+          name: zulip-integrations
+          defaultMode: 493
+          items:
+          - key: post-setup.sh
+            path: post-setup.sh
+      - name: integrations
+        configMap:
+          name: zulip-integrations
+          items:
+          - key: provision.py
+            path: provision.py
+          - key: ai_bot.py
+            path: ai_bot.py
+          - key: shoggoth_bot.py
+            path: shoggoth_bot.py
+      - name: server-cert
+        secret:
+          secretName: shoggoth-server
+          items:
+          - key: tls.crt
+            path: zulip.combined-chain.crt
+          - key: tls.key
+            path: zulip.key
+      - name: shoggoth-ca
+        secret:
+          secretName: shoggoth-ca
+          items:
+          - key: ca.crt
+            path: ca.crt
+      {{- if (include "shoggoth.isServiceEnabled" (list . "authelia")) }}
+      - name: ca-bundle
+        emptyDir: {}
+      {{- end }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: zulip-db
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: zulip
+    app.kubernetes.io/component: zulip
+    shoggoth.io/group: communication
+    shoggoth.io/exposure: vpn
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zulip-db
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: zulip
+    app.kubernetes.io/component: zulip
+    shoggoth.io/group: communication
+    shoggoth.io/exposure: vpn
+spec:
+  selector:
+    app: zulip-db
+  ports:
+  - name: postgres
+    port: 5432
+    targetPort: 5432
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: zulip-db-data-postgres-18
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: zulip
+    app.kubernetes.io/component: zulip
+    shoggoth.io/group: communication
+    shoggoth.io/exposure: vpn
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: local-path
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: zulip-db
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: zulip
+    app.kubernetes.io/component: zulip
+    shoggoth.io/group: communication
+    shoggoth.io/exposure: vpn
+spec:
+  serviceName: zulip-db
+  replicas: 1
+  selector:
+    matchLabels:
+      app: zulip-db
+  template:
+    metadata:
+      labels:
+        {{- include "shoggoth.selectorLabels" . | nindent 8 }}
+        app: zulip-db
+        app.kubernetes.io/component: zulip-db
+        shoggoth.io/group: communication
+        shoggoth.io/exposure: vpn
+    spec:
+      serviceAccountName: zulip-db
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
+      containers:
+      - name: postgres
+        image: ghcr.io/zulip/zulip-postgresql:18
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: POSTGRES_DB
+          value: zulip
+        - name: POSTGRES_USER
+          value: zulip
+        - name: POSTGRES_PASSWORD_FILE
+          value: /run/secrets/zulip__postgres_password
+        volumeMounts:
+        - name: data
+          mountPath: /var/lib/postgresql
+        - name: postgres-password
+          mountPath: /run/secrets/zulip__postgres_password
+          subPath: zulip__postgres_password
+          readOnly: true
+        resources:
+          requests:
+            memory: 256Mi
+            cpu: 100m
+          limits:
+            memory: 1Gi
+            cpu: "1"
+        readinessProbe:
+          exec:
+            command:
+            - pg_isready
+            - -U
+            - zulip
+            - -d
+            - zulip
+          periodSeconds: 10
+          failureThreshold: 12
+        livenessProbe:
+          exec:
+            command:
+            - pg_isready
+            - -U
+            - zulip
+            - -d
+            - zulip
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          failureThreshold: 6
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: zulip-db-data-postgres-18
+      - name: postgres-password
+        secret:
+          secretName: zulip-db-secrets
+          items:
+          - key: postgres-password
+            path: zulip__postgres_password
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: zulip-redis
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: zulip
+    app.kubernetes.io/component: zulip
+    shoggoth.io/group: communication
+    shoggoth.io/exposure: vpn
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zulip-redis
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: zulip
+    app.kubernetes.io/component: zulip
+    shoggoth.io/group: communication
+    shoggoth.io/exposure: vpn
+spec:
+  selector:
+    app: zulip-redis
+  ports:
+  - name: redis
+    port: 6379
+    targetPort: 6379
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: zulip-redis-data
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: zulip
+    app.kubernetes.io/component: zulip
+    shoggoth.io/group: communication
+    shoggoth.io/exposure: vpn
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  storageClassName: local-path
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: zulip-redis
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: zulip
+    app.kubernetes.io/component: zulip
+    shoggoth.io/group: communication
+    shoggoth.io/exposure: vpn
+spec:
+  serviceName: zulip-redis
+  replicas: 1
+  selector:
+    matchLabels:
+      app: zulip-redis
+  template:
+    metadata:
+      labels:
+        {{- include "shoggoth.selectorLabels" . | nindent 8 }}
+        app: zulip-redis
+        app.kubernetes.io/component: zulip-redis
+        shoggoth.io/group: communication
+        shoggoth.io/exposure: vpn
+      annotations:
+        secret.reloader.stakater.com/reload: zulip-secrets
+    spec:
+      serviceAccountName: zulip-redis
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
+      containers:
+      - name: redis
+        image: redis:8.12.2-alpine
+        imagePullPolicy: IfNotPresent
+        command:
+        - /bin/sh
+        - -euc
+        - |
+          exec /usr/local/bin/docker-entrypoint.sh --requirepass "$(cat "$REDIS_PASSWORD_FILE")" --appendonly yes --dir /data
+        env:
+        - name: REDIS_PASSWORD_FILE
+          value: /run/secrets/redis-password
+        ports:
+        - name: redis
+          containerPort: 6379
+        volumeMounts:
+        - name: data
+          mountPath: /data
+        - name: redis-password
+          mountPath: /run/secrets/redis-password
+          subPath: redis-password
+          readOnly: true
+        resources:
+          requests:
+            memory: 64Mi
+            cpu: 50m
+          limits:
+            memory: 256Mi
+            cpu: 500m
+        readinessProbe:
+          exec:
+            command:
+            - /bin/sh
+            - -ec
+            - REDISCLI_AUTH="$(cat "$REDIS_PASSWORD_FILE")" redis-cli ping | grep -q PONG
+          periodSeconds: 10
+          failureThreshold: 12
+        livenessProbe:
+          exec:
+            command:
+            - /bin/sh
+            - -ec
+            - REDISCLI_AUTH="$(cat "$REDIS_PASSWORD_FILE")" redis-cli ping | grep -q PONG
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          failureThreshold: 6
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: zulip-redis-data
+      - name: redis-password
+        secret:
+          secretName: zulip-secrets
+          items:
+          - key: redis-password
+            path: redis-password
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: zulip-rabbitmq
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: zulip
+    app.kubernetes.io/component: zulip
+    shoggoth.io/group: communication
+    shoggoth.io/exposure: vpn
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zulip-rabbitmq
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: zulip
+    app.kubernetes.io/component: zulip
+    shoggoth.io/group: communication
+    shoggoth.io/exposure: vpn
+spec:
+  selector:
+    app: zulip-rabbitmq
+  ports:
+  - name: amqp
+    port: 5672
+    targetPort: 5672
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: zulip-rabbitmq-data
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: zulip
+    app.kubernetes.io/component: zulip
+    shoggoth.io/group: communication
+    shoggoth.io/exposure: vpn
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  storageClassName: local-path
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: zulip-rabbitmq
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: zulip
+    app.kubernetes.io/component: zulip
+    shoggoth.io/group: communication
+    shoggoth.io/exposure: vpn
+spec:
+  serviceName: zulip-rabbitmq
+  replicas: 1
+  selector:
+    matchLabels:
+      app: zulip-rabbitmq
+  template:
+    metadata:
+      labels:
+        {{- include "shoggoth.selectorLabels" . | nindent 8 }}
+        app: zulip-rabbitmq
+        app.kubernetes.io/component: zulip-rabbitmq
+        shoggoth.io/group: communication
+        shoggoth.io/exposure: vpn
+    spec:
+      serviceAccountName: zulip-rabbitmq
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
+      containers:
+      - name: rabbitmq
+        image: rabbitmq:4.4.2
+        imagePullPolicy: IfNotPresent
+        command:
+        - /bin/sh
+        - -euc
+        - |
+          export RABBITMQ_DEFAULT_PASS="$(cat "$RABBITMQ_PASSWORD_FILE")"
+          printf 'default_user = %s\ndefault_pass = %s\n' "$RABBITMQ_DEFAULT_USER" "$RABBITMQ_DEFAULT_PASS" > /etc/rabbitmq/rabbitmq.conf
+          exec docker-entrypoint.sh rabbitmq-server
+        env:
+        - name: RABBITMQ_DEFAULT_USER
+          value: zulip
+        - name: RABBITMQ_PASSWORD_FILE
+          value: /run/secrets/rabbitmq-password
+        ports:
+        - name: amqp
+          containerPort: 5672
+        volumeMounts:
+        - name: data
+          mountPath: /var/lib/rabbitmq
+        - name: rabbitmq-password
+          mountPath: /run/secrets/rabbitmq-password
+          subPath: rabbitmq-password
+          readOnly: true
+        resources:
+          requests:
+            memory: 256Mi
+            cpu: 100m
+          limits:
+            memory: 1Gi
+            cpu: "1"
+        readinessProbe:
+          exec:
+            command:
+            - rabbitmq-diagnostics
+            - -q
+            - ping
+          periodSeconds: 10
+          failureThreshold: 30
+          timeoutSeconds: 10
+        livenessProbe:
+          exec:
+            command:
+            - rabbitmq-diagnostics
+            - -q
+            - ping
+          initialDelaySeconds: 60
+          periodSeconds: 30
+          failureThreshold: 6
+          timeoutSeconds: 10
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: zulip-rabbitmq-data
+      - name: rabbitmq-password
+        secret:
+          secretName: zulip-db-secrets
+          items:
+          - key: rabbitmq-password
+            path: rabbitmq-password
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: zulip-memcached
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: zulip
+    app.kubernetes.io/component: zulip
+    shoggoth.io/group: communication
+    shoggoth.io/exposure: vpn
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zulip-memcached
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: zulip
+    app.kubernetes.io/component: zulip
+    shoggoth.io/group: communication
+    shoggoth.io/exposure: vpn
+spec:
+  selector:
+    app: zulip-memcached
+  ports:
+  - name: memcached
+    port: 11211
+    targetPort: 11211
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zulip-memcached
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" . | nindent 4 }}
+    app: zulip
+    app.kubernetes.io/component: zulip
+    shoggoth.io/group: communication
+    shoggoth.io/exposure: vpn
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: zulip-memcached
+  template:
+    metadata:
+      labels:
+        {{- include "shoggoth.selectorLabels" . | nindent 8 }}
+        app: zulip-memcached
+        app.kubernetes.io/component: zulip-memcached
+        shoggoth.io/group: communication
+        shoggoth.io/exposure: vpn
+      annotations:
+        secret.reloader.stakater.com/reload: zulip-secrets
+    spec:
+      serviceAccountName: zulip-memcached
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
+      containers:
+      - name: memcached
+        image: memcached:1.6.47-alpine
+        imagePullPolicy: IfNotPresent
+        command:
+        - /bin/sh
+        - -euc
+        - |
+          printf '%s\n' 'mech_list: plain' "sasldb_path: $MEMCACHED_SASL_PWDB" > "$MEMCACHED_SASL_CONF"
+          {
+            printf 'zulip@%s:%s\n' "$HOSTNAME" "$(cat "$MEMCACHED_PASSWORD_FILE")"
+            printf 'zulip@localhost:%s\n' "$(cat "$MEMCACHED_PASSWORD_FILE")"
+          } > "$MEMCACHED_SASL_PWDB"
+          exec memcached -S
+        env:
+        - name: SASL_CONF_PATH
+          value: /home/memcache
+        - name: MEMCACHED_SASL_CONF
+          value: /home/memcache/memcached.conf
+        - name: MEMCACHED_SASL_PWDB
+          value: /home/memcache/memcached-sasl-db
+        - name: MEMCACHED_PASSWORD_FILE
+          value: /run/secrets/memcached-password
+        ports:
+        - name: memcached
+          containerPort: 11211
+        volumeMounts:
+        - name: memcached-password
+          mountPath: /run/secrets/memcached-password
+          subPath: memcached-password
+          readOnly: true
+        resources:
+          requests:
+            memory: 64Mi
+            cpu: 50m
+          limits:
+            memory: 256Mi
+            cpu: 500m
+        readinessProbe:
+          tcpSocket:
+            port: 11211
+          periodSeconds: 10
+          failureThreshold: 12
+        livenessProbe:
+          tcpSocket:
+            port: 11211
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          failureThreshold: 6
+      volumes:
+      - name: memcached-password
+        secret:
+          secretName: zulip-secrets
+          items:
+          - key: memcached-password
+            path: memcached-password
+{{- end }}

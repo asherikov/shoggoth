@@ -9,6 +9,7 @@ import uuid
 
 from ..agent import Agent
 from ..git import Git
+from ..gitea import Gitea
 from ..memory import memory_load_prompt, memory_update_prompt
 from ..util import die, log
 from .base import CommandBase
@@ -493,134 +494,12 @@ class PrUpdateCommand(CommandBase):
             pr_repo, pr_number, comment_id)
         if match is None:
             return None
+        path, line, original = Gitea.review_comment_anchor(match)
+        kwargs = {"original": True} if original else {}
         return self.gitea.get_pr_review_thread(
             pr_repo, pr_number, match.get("pull_request_review_id"),
-            match.get("path"), match.get("position"),
-            is_command_comment=self._is_command_comment)
-
-    # git blame failures Gitea itself treats as "comment
-    # invalidated" (isErrBlameInvalidated in
-    # services/pull/review.go): the path is gone from the head
-    # tree, the line is past EOF, or the object is missing.
-    BLAME_INVALIDATED_ERRORS = ("no such path", "has only", "bad object")
-
-    def _filter_outdated(self, threads, pr_repo, pr_number):
-        """Drop the threads Gitea would render as outdated.
-
-        Gitea marks a code comment invalidated when its anchor no
-        longer blames to the comment's commit on the PR head:
-        ``checkInvalidation`` blames ``TreePath`` at
-        ``UnsignedLine()`` on the head ref and invalidates on blame
-        failure or when the blamed commit differs from
-        ``CommitSHA``. The REST API does not expose that flag
-        (``PullReviewComment`` carries no invalidated field), so
-        the check is replicated here with ``git blame`` in the
-        worker's checkout: same path, same line, same head sha,
-        same comparison.
-
-        A thread is only dropped when it can be POSITIVELY proven
-        outdated. Every undeterminable case (no head sha, head sha
-        not present locally after a fetch attempt, comment without
-        ``commit_id``/line, unparsable blame output, blame failing
-        for a non-invalidation reason, blame landing on a
-        shallow-clone boundary commit) keeps the thread, so a
-        harness problem can never silently discard work.
-        """
-        if not threads:
-            return threads
-        head_sha = ((self.gitea._payload.get("pull_request") or {})
-                    .get("head") or {}).get("sha") or ""
-        if not head_sha:
-            pr_data = self.gitea.get_pr(pr_repo, pr_number) or {}
-            head_sha = ((pr_data.get("head") or {}).get("sha") or "")
-        if not head_sha:
-            log("pr-comment: outdated check skipped (no head sha)")
-            return threads
-        repo_dir = self.shoggoth._resolve_review_repo_dir(pr_repo,
-                                                          pr_number)
-        if not repo_dir or not os.path.isdir(os.path.join(repo_dir,
-                                                          ".git")):
-            log(f"pr-comment: outdated check skipped "
-                f"(no git repo at {repo_dir})")
-            return threads
-        # Sub-repositories are materialized as shallow clones
-        # (wshandler update -p shallow) and blame against a
-        # grafted history stops at the boundary commit -- every
-        # line then attributes to the tip, so a comment made on
-        # any commit other than the tip falsely looks outdated.
-        # Fetch full history first: the call is an idempotent
-        # no-op for full clones (the same one _pr_review makes on
-        # this tree), and _thread_outdated still treats a
-        # boundary attribution as inconclusive when the fetch
-        # fails.
-        self.shoggoth._unshallow(repo_dir)
-        git = Git(repo_dir)
-        # Blame marks boundary commits with a ``^`` prefix. Inside
-        # a still-shallow clone that is a graft point -- the walk
-        # stopped at the truncated history, so the line may
-        # predate the blamed commit and the attribution proves
-        # nothing. Outside a shallow clone the only boundary is
-        # the repository's root commit, whose attribution is
-        # conclusive. The flag is read AFTER the unshallow so a
-        # successful fetch flips it to the conclusive case.
-        shallow = (git.raw("rev-parse", "--is-shallow-repository",
-                           check=False).stdout.strip() == "true")
-        verify = f"{head_sha}^{{commit}}"
-        if git.raw("rev-parse", "--verify", verify,
-                   check=False).returncode != 0:
-            head_ref = ((self.gitea._payload.get("pull_request") or {})
-                        .get("head") or {}).get("ref") or ""
-            fetched = (self.shoggoth._ensure_remote_ref(
-                repo_dir, head_ref, pr_number) if head_ref else False)
-            if not fetched or git.raw("rev-parse", "--verify", verify,
-                                      check=False).returncode != 0:
-                log(f"pr-comment: outdated check skipped "
-                    f"(head {head_sha[:12]} unavailable in {repo_dir})")
-                return threads
-        kept = []
-        for thread in threads:
-            path = thread.get("path")
-            line = thread.get("line")
-            commit_id = thread.get("commit_id") or ""
-            if not path or not line or not commit_id:
-                kept.append(thread)
-                continue
-            if self._thread_outdated(git, head_sha, path, line,
-                                     commit_id, shallow):
-                log(f"pr-comment: skipping outdated thread "
-                    f"{path}:{line} (comment commit {commit_id[:12]})")
-                continue
-            kept.append(thread)
-        return kept
-
-    def _thread_outdated(self, git, head_sha, path, line, commit_id,
-                         shallow):
-        result = git.raw("blame", "-L", f"{line},{line}", head_sha,
-                         "--", path, check=False)
-        if result.returncode != 0:
-            stderr = result.stderr or ""
-            return any(msg in stderr
-                       for msg in self.BLAME_INVALIDATED_ERRORS)
-        first_line = (result.stdout or "").split("\n", 1)[0]
-        if first_line.startswith("^"):
-            # Boundary commit. In a still-shallow clone the blame
-            # walk stopped at the graft point, so the line may
-            # predate the blamed commit -- Gitea blames against
-            # full history and would attribute it further back,
-            # so the comparison can neither prove nor disprove
-            # outdatedness and the thread is kept. Outside a
-            # shallow clone the boundary is the repository's root
-            # commit and the attribution is conclusive.
-            if shallow:
-                return False
-            first_line = first_line[1:]
-        m = re.match(r"^([0-9a-f]{7,40})\b", first_line)
-        if m is None:
-            return False
-        blamed = m.group(1)
-        return not (blamed == commit_id
-                    or commit_id.startswith(blamed)
-                    or blamed.startswith(commit_id))
+            path, line, is_command_comment=self._is_command_comment,
+            **kwargs)
 
     def _review_line_context(self, pr_repo, path, line):
         if not path or not line:
@@ -663,6 +542,7 @@ class PrUpdateCommand(CommandBase):
         pr_repo = self.shoggoth.working_repo
         pr_branch = self.shoggoth.working_branch
         task_subject = self.shoggoth.task_subject
+        repo_dir = self.shoggoth._resolve_working_repo_dir(pr_repo)
         log(f"pr-comment: repo={pr_repo} pr={pr_number} branch={pr_branch}")
 
         # Trigger-scoped addressing: when the triggering comment is
@@ -684,16 +564,6 @@ class PrUpdateCommand(CommandBase):
                 is_command_comment=self._is_command_comment)
             log(f"pr-comment: unresolved comments="
                 f"{len(unresolved) if unresolved else 0}")
-            # Outdated threads (their anchor line no longer blames
-            # to the comment's commit on the PR head) are dropped
-            # from the backlog sweep: Gitea itself renders them as
-            # invalidated and the anchor is no longer actionable.
-            # The trigger-scoped branch above is deliberately NOT
-            # filtered -- a trusted user commenting in a stale
-            # thread is a fresh instruction that outranks the
-            # staleness of its anchor.
-            unresolved = self._filter_outdated(unresolved, pr_repo,
-                                               pr_number)
 
         if not unresolved:
             print("No unresolved review comments")
@@ -729,8 +599,9 @@ class PrUpdateCommand(CommandBase):
                 task_context = (
                     f" for the task \"{task_subject}\""
                     if task_subject else "")
-                line_context = self._review_line_context(
-                    pr_repo, c_path, c_line)
+                line_context = (
+                    "" if comment.get("original") else
+                    self._review_line_context(pr_repo, c_path, c_line))
                 context_block = (
                     f"Source line {c_line}:\n{line_context}\n\n"
                     if line_context else "")
@@ -741,6 +612,7 @@ class PrUpdateCommand(CommandBase):
                     f"{c_body}. Use the codebase-memory skill to understand "
                     f"the code context around the comment. "
                     f"Leave all changes uncommitted in the working tree. "
+                    f"{self._source_tree_guidance(repo_dir)} "
                     f"Do not post comments, reviews, or replies via Gitea MCP tools."
                 )
                 rc = self.agent.prompt_with_retry(prompt, resume=True,
@@ -1047,20 +919,22 @@ class PrUpdateCommand(CommandBase):
         thread_path = None
         thread_line = None
         thread_review_id = None
+        thread_original = False
         if command == "do":
             comment_id = comment.get("id")
             if comment_id is not None:
                 match = self.gitea.find_review_comment_by_id(
                     pr_repo, pr_number, comment_id)
                 if match is not None:
-                    thread_path = match.get("path")
-                    thread_line = match.get("position")
+                    thread_path, thread_line, thread_original = (
+                        Gitea.review_comment_anchor(match))
                     thread_review_id = match.get("pull_request_review_id")
         try:
             if command == "do":
+                kwargs = {"thread_original": True} if thread_original else {}
                 handler(pr_repo, pr_number, pr_url,
                         thread_path, thread_line, thread_review_id,
-                        comment_id)
+                        comment_id, **kwargs)
             else:
                 handler(pr_repo, pr_number, pr_url)
         except Exception as e:
@@ -1176,7 +1050,8 @@ class PrUpdateCommand(CommandBase):
 
     def _slash_do(self, pr_repo, pr_number, pr_url,
                   thread_path=None, thread_line=None,
-                  thread_review_id=None, thread_comment_id=None):
+                  thread_review_id=None, thread_comment_id=None,
+                  thread_original=False):
         """``/do`` — execute the instructions in the
         inline-review-comment conversation the user
         replied to.
@@ -1280,9 +1155,10 @@ class PrUpdateCommand(CommandBase):
         log(f"slash-do: fetching conversation at "
             f"review={thread_review_id} {thread_path}:{thread_line} "
             f"for pr={pr_url}")
+        kwargs = {"original": True} if thread_original else {}
         thread = self.gitea.get_pr_review_thread(
             pr_repo, pr_number, thread_review_id, thread_path, thread_line,
-            is_command_comment=self._is_command_comment)
+            is_command_comment=self._is_command_comment, **kwargs)
         if thread is None:
             # No unresolved comments at this anchor
             # (the conversation was the only one and
@@ -1305,15 +1181,18 @@ class PrUpdateCommand(CommandBase):
         # the body, its review anchor, and the non-empty source
         # line, not the PR URL or the rest of the PR's comments.
         location = f"{thread_path}:{thread_line}"
-        line_context = self._review_line_context(
-            pr_repo, thread_path, thread_line)
+        repo_dir = self.shoggoth._resolve_working_repo_dir(pr_repo)
+        line_context = (
+            "" if thread_original else
+            self._review_line_context(pr_repo, thread_path, thread_line))
         context_block = (
             f"Source line {thread_line}:\n{line_context}\n\n"
             if line_context else "")
         prompt = (
             f"Address the following review comment at {location}:\n\n"
             f"{context_block}"
-            f"Comment:\n{thread.get('body', '')}"
+            f"Comment:\n{thread.get('body', '')}\n\n"
+            f"{self._source_tree_guidance(repo_dir)}"
         )
         thread_id = thread.get("id")
 
@@ -1607,9 +1486,7 @@ class PrUpdateCommand(CommandBase):
         posted via ``_slash_failed``.
 
         ``tool_profile`` defaults to ``"full"`` (the agent is free
-        to inspect the workspace for context); ``cwd`` is the repo
-        directory so file references in the prompt resolve to the
-        PR branch's checkout.
+        to inspect the workspace for context).
         """
         self.agent.start_session("pr-squash")
         try:
@@ -1618,6 +1495,7 @@ class PrUpdateCommand(CommandBase):
                 f"commits in PR {pr_url} (repo `{pr_repo}`, "
                 f"PR #{pr_number}, branch `{pr_branch}`, target "
                 f"`{base_ref}`).\n\n"
+                f"{self._source_tree_guidance(repo_dir)}\n\n"
                 f"The cumulative diff is stored in `{diff_path}`. "
                 f"Read that file before generating the message.\n\n"
                 f"Use a concise imperative subject of 50-72 characters "
@@ -1629,7 +1507,7 @@ class PrUpdateCommand(CommandBase):
             )
             rc = self.agent.prompt_with_retry(
                 prompt, timeout=Agent.AGENT_TIMEOUT,
-                cwd=repo_dir, retry_label="pr-squash",
+                retry_label="pr-squash",
                 json_schema=SQUASH_MESSAGE_SCHEMA)
             if rc != 0:
                 log(f"slash-squash: agent rc={rc}", file=sys.stderr)
@@ -2385,8 +2263,9 @@ class PrUpdateCommand(CommandBase):
                 file=sys.stderr)
 
     def _rebase_agent_result(self, prompt, repo_dir, resume, label):
+        prompt = f"{self._source_tree_guidance(repo_dir)}\n\n{prompt}"
         rc = self.agent.prompt_with_retry(
-            prompt, timeout=Agent.AGENT_TIMEOUT, cwd=repo_dir,
+            prompt, timeout=Agent.AGENT_TIMEOUT,
             resume=resume, retry_label=label, json_schema=REBASE_AGENT_SCHEMA)
         if rc != 0:
             log(f"slash-rebase: {label} agent rc={rc}", file=sys.stderr)
@@ -2413,11 +2292,12 @@ class PrUpdateCommand(CommandBase):
             f"preserve. Later prompts will ask you to resolve conflicts "
             f"and validate the complete rebased PR against this model.\n\n"
             f"Useful commands include:\n"
-            f"- `git log --oneline --reverse "
+            f"- `git -C {repo_dir} log --oneline --reverse "
             f"{context['merge_base']}..{context['target_ref']}`\n"
-            f"- `git diff --stat "
+            f"- `git -C {repo_dir} diff --stat "
             f"{context['merge_base']}..{context['target_ref']}`\n"
-            f"- `git diff {context['merge_base']}..{context['target_ref']}`\n\n"
+            f"- `git -C {repo_dir} diff "
+            f"{context['merge_base']}..{context['target_ref']}`\n\n"
             f"Do not modify files. Return status `learned` and a concise "
             f"summary of the target changes and risky areas.\n"
         )
@@ -2546,7 +2426,8 @@ class PrUpdateCommand(CommandBase):
             f"Merge-base: `{context['merge_base']}`\n"
             f"Target history and diff: `{context['target_diff']}`\n\n"
             f"Conflicted paths:\n{paths}\n\n"
-            f"Re-read the target context and inspect `git status`, the "
+            f"Re-read the target context and inspect "
+            f"`git -C {repo_dir} status`, the "
             f"current commit being replayed, both sides of each conflict, "
             f"and the relevant target-branch code. Preserve the intent of "
             f"the PR commit while treating target-branch structure and "
@@ -2592,7 +2473,8 @@ class PrUpdateCommand(CommandBase):
             f"Original PR head: `{context['original_head']}`\n"
             f"Target history and diff: `{context['target_diff']}`\n"
             f"Original PR diff: `{context['original_diff']}`\n\n"
-            f"Inspect `git diff {context['target_ref']}..HEAD`, the "
+            f"Inspect `git -C {repo_dir} diff "
+            f"{context['target_ref']}..HEAD`, the "
             f"original PR diff, the target context, and relevant target "
             f"code. Verify that the complete PR preserves its original "
             f"intent without undoing or bypassing target-branch changes.\n\n"

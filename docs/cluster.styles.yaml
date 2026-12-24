@@ -11,11 +11,6 @@ nodes:
   tags: []
 - id:
   - ''
-  - kube_diagrams_label_scope
-  style: hh_diagrams_base
-  tags: []
-- id:
-  - ''
   - kube_diagrams_custom_node
   style: hh_diagrams_aws_enablement_managed_services
   tags: []
@@ -62,6 +57,15 @@ nodes:
 - id:
   - ''
   - kube_diagrams_cluster_post_delete
+  style: hh_diagrams_scope
+  tags: []
+  graphviz:
+    bgcolor: '#EBF3E7'
+    fillcolor: '#EBF3E7'
+    style: dotted,rounded
+- id:
+  - ''
+  - kube_diagrams_cluster_post_install_pre_upgrade
   style: hh_diagrams_scope
   tags: []
   graphviz:

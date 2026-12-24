@@ -99,14 +99,30 @@ class Agent:
     # Env-var names whose values must NEVER leak to the qwen subprocess:
     # stripping these from the inherited env before Popen() keeps
     # injected secrets (default AI token) out of the model context. The
-    # Gitea / Redmine / LDAP / SSH tokens are read from K8s directly, so
-    # they need no filtering here.
+    # Gitea / Redmine / LDAP tokens are read from K8s directly. Git
+    # authentication can also be inherited through SSH_AUTH_SOCK,
+    # askpass helpers, or GIT_CONFIG_*; none may reach the agent.
     # SHOGGOTH_VAULT_TOKEN is filtered as a defensive measure: this
     # module does not read it, but it must not leak to the agent either.
     SECRET_ENV_KEYS = frozenset([
         "SHOGGOTH_VAULT_TOKEN",
         "SHOGGOTH_AI_DEFAULT_TOKEN",
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "GITEA_TOKEN",
+        "GITEA_SERVER_TOKEN",
+        "GITEA_SLAVE_TOKEN",
+        "GIT_ASKPASS",
+        "GIT_SSH",
+        "GIT_SSH_COMMAND",
+        "GIT_SSH_VARIANT",
+        "SSH_AGENT_PID",
+        "SSH_ASKPASS",
+        "SSH_ASKPASS_REQUIRE",
+        "SSH_AUTH_SOCK",
+        "SSH_ID_RSA",
     ])
+    SECRET_ENV_PREFIXES = ("GIT_CONFIG_",)
 
     ANTI_LEAK_DIRECTIVE = (
         "Do not emit thinking markup (e.g., <thinking>, <thought>, or any "
@@ -117,7 +133,8 @@ class Agent:
     @staticmethod
     def _filter_qwen_env():
         return {k: v for k, v in os.environ.items()
-                if k not in Agent.SECRET_ENV_KEYS}
+                if k not in Agent.SECRET_ENV_KEYS
+                and not k.startswith(Agent.SECRET_ENV_PREFIXES)}
 
     @staticmethod
     def _extract_review_json(text):
@@ -335,8 +352,6 @@ class Agent:
             f"tool_profile={self.tool_profile}")
         self.otlp.start_session(event_type)
 
-        self.qwen_env = self._filter_qwen_env()
-
         # System settings for the qwen subprocess: permission denials plus
         # the litellm MCP gateway. The gateway cannot come from the agent
         # plugin — qwen's Agent Plugins v1 loader rejects the plugin's
@@ -357,7 +372,6 @@ class Agent:
         try:
             with open(settings_path, "w") as f:
                 json.dump(system_settings, f)
-            self.qwen_env["QWEN_CODE_SYSTEM_SETTINGS_PATH"] = settings_path
             self._qwen_settings_path = settings_path
             log(f"start_session: wrote qwen system settings to {settings_path} "
                 f"({len(deny_rules)} deny rules, mcp gateway {mcp_url})")
@@ -436,12 +450,16 @@ class Agent:
             finally:
                 stream.close()
 
+        qwen_env = self._filter_qwen_env()
+        if self._qwen_settings_path:
+            qwen_env["QWEN_CODE_SYSTEM_SETTINGS_PATH"] = self._qwen_settings_path
+
         self.otlp.reset()
         qwen = subprocess.Popen(
             cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            env=self.qwen_env,
+            env=qwen_env,
         )
         stdout_thread = threading.Thread(
             target=_pump, args=(qwen.stdout, "stdout"), daemon=True)

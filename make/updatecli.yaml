@@ -1,4 +1,4 @@
-# Bump every pinned version in this tree.
+# Bump managed pinned versions in this tree.
 #
 # Updatecli's designed flow is "read a version from a registry, write it into a
 # file": there is no clone, no branch, no commit and no pull request. The scm is
@@ -26,7 +26,7 @@
 # submodule pointer is a gitlink in the superproject's index — so they are pinned
 # in shoggoth/crd/versions.yaml and checked out by the `update` target in
 # make/chore.mk. See docs/alternatives.md.
-name: Bump pinned versions
+name: Bump managed pinned versions
 
 scms:
   local:
@@ -37,10 +37,46 @@ sources:
     kind: dockerimage
     spec:
       image: postgres
-      tagfilter: '^\d+(\.\d+)*-alpine$'
+      tagfilter: '^18\.\d+-alpine$'
       versionfilter:
         kind: regex/semver
-        regex: '^(\d+(?:\.\d+)*)-alpine$'
+        regex: '^(18\.\d+)-alpine$'
+  zulip:
+    kind: dockerimage
+    spec:
+      image: ghcr.io/zulip/zulip-server
+      tagfilter: '^\d+\.\d+-\d+$'
+      versionfilter:
+        kind: regex/semver
+        regex: '^(\d+\.\d+-\d+)$'
+  zulip-postgresql:
+    kind: dockerimage
+    spec:
+      image: ghcr.io/zulip/zulip-postgresql
+      tagfilter: '^\d+(\.\d+)*$'
+      versionfilter:
+        kind: semver
+  redis:
+    kind: dockerimage
+    spec:
+      image: redis
+      tagfilter: '^\d+(\.\d+)*$'
+      versionfilter:
+        kind: semver
+  rabbitmq:
+    kind: dockerimage
+    spec:
+      image: rabbitmq
+      tagfilter: '^\d+(\.\d+){1,2}$'
+      versionfilter:
+        kind: semver
+  memcached:
+    kind: dockerimage
+    spec:
+      image: memcached
+      tagfilter: '^\d+(\.\d+)*$'
+      versionfilter:
+        kind: semver
   redmine:
     kind: dockerimage
     spec:
@@ -313,20 +349,6 @@ sources:
       versionfilter:
         kind: regex/semver
         regex: '^v([0-9]+)$'
-  ansible-posix:
-    kind: gittag
-    spec:
-      url: https://github.com/ansible-collections/ansible.posix.git
-      lsremote: true
-      versionfilter:
-        kind: semver
-  ansible-kubernetes-core:
-    kind: gittag
-    spec:
-      url: https://github.com/ansible-collections/kubernetes.core.git
-      lsremote: true
-      versionfilter:
-        kind: semver
   crd-argo-workflows:
     kind: gittag
     spec:
@@ -354,6 +376,49 @@ targets:
         - shoggoth/chart/templates/redmine.yaml
       matchpattern: 'image: postgres:([A-Za-z0-9][A-Za-z0-9._-]*)'
       replacepattern: 'image: postgres:{{ source "postgres" }}'
+  zulip:
+    kind: file
+    sourceid: zulip
+    spec:
+      file: shoggoth/chart/templates/zulip.yaml
+      matchpattern: 'image: ghcr\.io/zulip/zulip-server:([A-Za-z0-9][A-Za-z0-9._-]*)'
+      replacepattern: 'image: ghcr.io/zulip/zulip-server:{{ source "zulip" }}'
+  zulip-postgresql:
+    kind: file
+    sourceid: zulip-postgresql
+    dependson:
+      - target#zulip
+    spec:
+      file: shoggoth/chart/templates/zulip.yaml
+      matchpattern: 'image: ghcr\.io/zulip/zulip-postgresql:([A-Za-z0-9][A-Za-z0-9._-]*)'
+      replacepattern: 'image: ghcr.io/zulip/zulip-postgresql:{{ source "zulip-postgresql" }}'
+  redis:
+    kind: file
+    sourceid: redis
+    dependson:
+      - target#zulip-postgresql
+    spec:
+      file: shoggoth/chart/templates/zulip.yaml
+      matchpattern: 'image: redis:([A-Za-z0-9][A-Za-z0-9._-]*)'
+      replacepattern: 'image: redis:{{ source "redis" }}-alpine'
+  rabbitmq:
+    kind: file
+    sourceid: rabbitmq
+    dependson:
+      - target#redis
+    spec:
+      file: shoggoth/chart/templates/zulip.yaml
+      matchpattern: 'image: rabbitmq:([A-Za-z0-9][A-Za-z0-9._-]*)'
+      replacepattern: 'image: rabbitmq:{{ source "rabbitmq" }}'
+  memcached:
+    kind: file
+    sourceid: memcached
+    dependson:
+      - target#rabbitmq
+    spec:
+      file: shoggoth/chart/templates/zulip.yaml
+      matchpattern: 'image: memcached:([A-Za-z0-9][A-Za-z0-9._-]*)'
+      replacepattern: 'image: memcached:{{ source "memcached" }}-alpine'
   redmine:
     kind: file
     sourceid: redmine
@@ -624,22 +689,6 @@ targets:
       file: .github/workflows/docker-tools.yml
       matchpattern: 'uses: docker/build-push-action@(v[0-9.]+)'
       replacepattern: 'uses: docker/build-push-action@{{ source "action-build-push" }}'
-  ansible-posix:
-    kind: file
-    sourceid: ansible-posix
-    spec:
-      file: ansible/requirements.yml
-      matchpattern: '(  - name: ansible\.posix\n    version: )[0-9.]+'
-      replacepattern: '${1}{{ source "ansible-posix" }}'
-  ansible-kubernetes-core:
-    kind: file
-    sourceid: ansible-kubernetes-core
-    dependson:
-      - target#ansible-posix
-    spec:
-      file: ansible/requirements.yml
-      matchpattern: '(  - name: kubernetes\.core\n    version: )[0-9.]+'
-      replacepattern: '${1}{{ source "ansible-kubernetes-core" }}'
   gadget-tag:
     kind: file
     sourceid: inspektor-gadget

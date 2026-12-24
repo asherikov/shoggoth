@@ -364,6 +364,14 @@ data:
           grafana:
             id_token:
               - 'groups'
+          zulip:
+            id_token:
+              - 'email'
+              - 'email_verified'
+              - 'preferred_username'
+              - 'given_name'
+              - 'family_name'
+              - 'name'
         # CONSENT MODE IS 'implicit' ON EVERY CLIENT, AND THE SPELLING IS
         # THE WHOLE POINT. `auto` looks like the value that means "do not
         # ask", and it is not: it is a legacy alias that Authelia rewrites to
@@ -638,4 +646,20 @@ data:
             authorization_policy: 'one_factor'
             consent_mode: 'implicit'
             claims_policy: 'openbao'
+          - client_id: 'zulip'
+            client_name: 'Zulip'
+            client_secret: '{{ `{{ secret "/config/secrets/zulip-client-secret" }}` }}'
+            redirect_uris:
+              - 'https://zulip.{{ .Values.identity.domain }}/complete/oidc/'
+            scopes:
+              - 'openid'
+              - 'profile'
+              - 'email'
+            grant_types:
+              - 'authorization_code'
+            response_types:
+              - 'code'
+            authorization_policy: 'one_factor'
+            consent_mode: 'implicit'
+            claims_policy: 'zulip'
 {{- end }}

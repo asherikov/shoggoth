@@ -92,6 +92,8 @@ data:
         file_log/k8s:
             include:
                 - /var/log/pods/*/*/*.log
+            exclude:
+                - /var/log/pods/kube-system_coredns-*/*/*.log
             include_file_path: true
             include_file_name: false
             start_at: end

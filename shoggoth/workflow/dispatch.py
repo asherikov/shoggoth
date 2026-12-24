@@ -44,7 +44,7 @@ def main():
     parser.add_argument("original_command",
                         help="The webhook's original command (`pr-update` / "
                              "`task` / `ci-failure` / `sandbox` / "
-                             "`pr-merged`)")
+                             "`shoggoth-sandbox` / `pr-merged`)")
     parser.add_argument("task_id", nargs="?", default=None,
                         help="Redmine task ID (used by the `task` command)")
     parsed = parser.parse_args()

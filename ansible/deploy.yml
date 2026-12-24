@@ -116,6 +116,28 @@
     # -----------------------------------------------------------------------
     # Pass 1 — CRDs
     # -----------------------------------------------------------------------
+    - name: Migrate ESO stored objects to v1
+      ansible.builtin.shell: |
+        set -euo pipefail
+        for KIND in externalsecrets clusterexternalsecrets secretstores clustersecretstores; do
+          FULL_KIND="${KIND}.external-secrets.io"
+          CRD_NAME=$(kubectl get crd "${FULL_KIND}" --ignore-not-found -o name)
+          if [ -n "${CRD_NAME}" ]; then
+            STORED_VERSIONS=$(kubectl get crd "${FULL_KIND}" -o jsonpath='{.status.storedVersions}')
+            case "${STORED_VERSIONS}" in
+              *v1beta1*)
+                kubectl get "${FULL_KIND}" --all-namespaces -o json | kubectl replace -f -
+                kubectl patch crd "${FULL_KIND}" --subresource=status --type=merge \
+                  -p '{"status":{"storedVersions":["v1"]}}'
+                ;;
+            esac
+          fi
+        done
+      args:
+        executable: /bin/bash
+      changed_when: true
+      delegate_to: localhost
+
     - name: Apply the CRDs server-side
       ansible.builtin.command:
         # One invocation per file rather than one invocation with every `-f`:

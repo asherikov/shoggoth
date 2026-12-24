@@ -52,14 +52,13 @@ LDAP base DN, derived from identity.domain.
   s.local -> dc=s,dc=local
 
 `ldap.baseDn` may only restate that value, never replace it. The osixia
-server bootstraps its suffix from LDAP_DOMAIN, which openldap.yaml sets to
-identity.domain — so the directory that ends up created is always the derived
-DN. Any other baseDn left every DN the chart emits (ADMIN_DN, all LDIF entries,
-the bind DNs in gitea/redmine/openbao/phpldapadmin) pointing at a suffix that
-was never created. That failure was silent: init.sh runs as a postStart hook
-whose command ends in `echo` with only `set -o pipefail`, so its `exit 1` never
-fails the hook, and the readinessProbe gates on a sentinel that the aborted
-script never touches — the pod sat NotReady with an unprovisioned directory.
+server bootstraps its suffix from OPENLDAP_BOOTSTRAP_SUFFIX, which
+openldap.yaml sets to the derived DN — so the directory that ends up created is
+always the derived DN. Any other baseDn left every DN the chart emits
+(ADMIN_DN, all LDIF entries, the bind DNs in gitea/redmine/openbao/phpldapadmin)
+pointing at a suffix that was never created. init.sh runs as a postStart
+hook whose failures propagate to the kubelet, and the readinessProbe gates on
+a sentinel that the script creates only after provisioning completes.
 
 Rather than reconcile at runtime, refuse to render the disagreement.
 */}}
@@ -70,7 +69,7 @@ Rather than reconcile at runtime, refuse to render the disagreement.
 {{- end -}}
 {{- if .Values.ldap.baseDn -}}
 {{- if ne .Values.ldap.baseDn $derived -}}
-{{- fail (printf "ldap.baseDn (%q) disagrees with identity.domain (%q -> %q). The openldap container bootstraps its suffix from LDAP_DOMAIN=identity.domain, so it would serve %q while every DN this chart emits targets %q and nothing would bind. Set ldap.baseDn to %q or leave it empty." .Values.ldap.baseDn .Values.identity.domain $derived $derived .Values.ldap.baseDn $derived) -}}
+{{- fail (printf "ldap.baseDn (%q) disagrees with identity.domain (%q -> %q). The openldap container bootstraps its suffix from OPENLDAP_BOOTSTRAP_SUFFIX=%q, so it would serve %q while every DN this chart emits targets %q and nothing would bind. Set ldap.baseDn to %q or leave it empty." .Values.ldap.baseDn .Values.identity.domain $derived $derived $derived .Values.ldap.baseDn $derived) -}}
 {{- end -}}
 {{- end -}}
 {{- $derived -}}
@@ -99,6 +98,10 @@ hyphenated naming.
 {{- end -}}
 {{- end -}}
 {{- if $enabled -}}1{{- end -}}
+{{- end -}}
+
+{{- define "shoggoth.zulipShoggothBotEnabled" -}}
+{{- if and (include "shoggoth.isServiceEnabled" (list . "argo-workflows")) (include "shoggoth.isServiceEnabled" (list . "argo-webhook-receiver")) (include "shoggoth.isServiceEnabled" (list . "argo-server")) (include "shoggoth.isServiceEnabled" (list . "web-internal")) -}}1{{- end -}}
 {{- end -}}
 
 {{/*

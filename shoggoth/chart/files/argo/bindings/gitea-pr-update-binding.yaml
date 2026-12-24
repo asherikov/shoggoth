@@ -91,10 +91,20 @@ spec:
       annotations:
         workflows.argoproj.io/title: >-
           (trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/sandbox" ||
-           trim(string(payload.comment == nil ? "" : payload.comment.body)) startsWith "/sandbox ") ? "sandbox" :
-          trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/help" ? "help" :
-          trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/rebase" ? "rebase" :
-          "pr-update"
+           trim(string(payload.comment == nil ? "" : payload.comment.body)) matches "^/sandbox([[:space:]]|$)") ? "sandbox" :
+          (trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/help" ||
+           trim(string(payload.comment == nil ? "" : payload.comment.body)) matches "^/help([[:space:]]|$)") ? "help" :
+          (trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/review" ||
+           trim(string(payload.comment == nil ? "" : payload.comment.body)) matches "^/review([[:space:]]|$)") ? "review" :
+          (trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/squash" ||
+           trim(string(payload.comment == nil ? "" : payload.comment.body)) matches "^/squash([[:space:]]|$)") ? "squash" :
+          (trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/rebase" ||
+           trim(string(payload.comment == nil ? "" : payload.comment.body)) matches "^/rebase([[:space:]]|$)") ? "rebase" :
+          (trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/drop" ||
+           trim(string(payload.comment == nil ? "" : payload.comment.body)) matches "^/drop([[:space:]]|$)") ? "drop" :
+          (trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/do" ||
+           trim(string(payload.comment == nil ? "" : payload.comment.body)) matches "^/do([[:space:]]|$)") ? "do" :
+          "pull request"
     workflowTemplateRef:
       name: command-handler
     arguments:
@@ -115,3 +125,21 @@ spec:
       - name: payload
         valueFrom:
           event: 'payload'
+      - name: SHOGGOTH_NOTIFICATION_COMMAND
+        valueFrom:
+          event: >-
+            (trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/sandbox" ||
+             trim(string(payload.comment == nil ? "" : payload.comment.body)) matches "^/sandbox([[:space:]]|$)") ? "sandbox" :
+            (trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/help" ||
+             trim(string(payload.comment == nil ? "" : payload.comment.body)) matches "^/help([[:space:]]|$)") ? "help" :
+            (trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/review" ||
+             trim(string(payload.comment == nil ? "" : payload.comment.body)) matches "^/review([[:space:]]|$)") ? "review" :
+            (trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/squash" ||
+             trim(string(payload.comment == nil ? "" : payload.comment.body)) matches "^/squash([[:space:]]|$)") ? "squash" :
+            (trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/rebase" ||
+             trim(string(payload.comment == nil ? "" : payload.comment.body)) matches "^/rebase([[:space:]]|$)") ? "rebase" :
+            (trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/drop" ||
+             trim(string(payload.comment == nil ? "" : payload.comment.body)) matches "^/drop([[:space:]]|$)") ? "drop" :
+            (trim(string(payload.comment == nil ? "" : payload.comment.body)) == "/do" ||
+             trim(string(payload.comment == nil ? "" : payload.comment.body)) matches "^/do([[:space:]]|$)") ? "do" :
+            "pull request"

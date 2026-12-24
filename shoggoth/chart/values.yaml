@@ -102,6 +102,19 @@ authelia:
     # continuous use still dies at 12h and re-authenticates.
     expiration: "12h"
 
+zulip:
+  administrator: zulip-admin@example.com
+  realmName: Shoggoth
+  realmStringId: ""
+  notificationsStream: notifications
+  loadBalancerIps: ""
+  ai:
+    stream: ai
+    model: shoggoth-default
+    maxTokens: 512
+  shoggoth:
+    stream: shoggoth
+
 # Per-service enable flags. Each key is spelled the same as the `app:` label of
 # the workload it gates, so a `--set services.<key>.enabled=false` maps
 # one-to-one. A "false" flag emits *no* resources for that service.
@@ -154,12 +167,12 @@ services:
   secret-store-write:         { enabled: true }
   shared-cache:               { enabled: true }
   slave-dind:                 { enabled: true }
-  slave-term:                 { enabled: true }
   tempo:                      { enabled: true }
   victoria-metrics:           { enabled: true }
   web-external:               { enabled: true }
   web-internal:               { enabled: true }
   wireguard:                  { enabled: true }
+  zulip:                      { enabled: true }
 
 # Inspektor Gadget — the eBPF service-map collector behind the per-instance
 # traffic series. Rendered by templates/gadget.yaml and gated on
@@ -178,14 +191,14 @@ gadget:
   # mirror and only falls back to upstream when the mirror misses; IfNotPresent
   # keeps a daemon restart from re-pulling.
   image: ghcr.io/inspektor-gadget/inspektor-gadget
-  tag: v0.58.0
+  tag: v0.59.1
   pullPolicy: IfNotPresent
   # The gadget OCI image the daemon pulls for this instance's collector. NOT
   # covered by that mirror: the daemon pulls it itself, through its own `oci`
   # operator into the `oci` emptyDir, and containerd's registries.yaml
   # configures containerd rather than the daemon's registry client. This image
   # needs a direct path to ghcr.io from the pod network.
-  gadgetImage: ghcr.io/inspektor-gadget/gadget/top_tcp:v0.58.0
+  gadgetImage: ghcr.io/inspektor-gadget/gadget/top_tcp:v0.59.1
   # The otel-metrics endpoint. A single spelling, consumed by the daemon's
   # listen address, the Service below and the otelcol scrape job in
   # templates/otelcol.yaml, so the consumers cannot drift apart. It is also

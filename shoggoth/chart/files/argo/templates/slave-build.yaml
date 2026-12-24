@@ -20,6 +20,8 @@ spec:
       - name: slave-build-mutex
   arguments:
     parameters:
+    - name: SHOGGOTH_NOTIFICATION_COMMAND
+      value: "slave image build"
     - name: SHOGGOTH_DOMAIN
       valueFrom:
         configMapKeyRef:

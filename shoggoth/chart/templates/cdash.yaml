@@ -447,7 +447,7 @@ spec:
       # fine — the emptyDir below is world-writable.
       initContainers:
       - name: cdash-ca-bundle
-        image: kitware/cdash:v5.6.0
+        image: kitware/cdash:v5.7.0
         imagePullPolicy: IfNotPresent
         command:
         - /bin/bash
@@ -472,7 +472,7 @@ spec:
       {{- end }}
       containers:
       - name: cdash
-        image: kitware/cdash:v5.6.0
+        image: kitware/cdash:v5.7.0
         imagePullPolicy: IfNotPresent
         command:
         - /cdash/entrypoint-wrapper.sh

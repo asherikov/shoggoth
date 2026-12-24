@@ -37,6 +37,10 @@ views:
     nodes:
       - client_host
       - client_browser
+      - internet
+      - internet_pypi
+      - internet_apt
+      - internet_huggingface
       - shoggoth_client_anchor
       - Project_shoggoth
       - Project_shoggoth/Helm_Chart_shoggoth
@@ -45,6 +49,7 @@ views:
       - Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn/Group_git-ci
       - Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn/Group_workflow
       - Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn/Group_user-tools
+      - Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn/Group_communication
       - Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn/Group_ai
       - Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn/Group_telemetry
       - Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn/Group_auth
@@ -55,10 +60,10 @@ views:
       - gitea/shoggoth/Deployment/apps/v1
       - git-pages/shoggoth/Deployment/apps/v1
       - argo-server/shoggoth/Deployment/apps/v1
-      - slave-term/shoggoth/Deployment/apps/v1
       - cdash/shoggoth/Deployment/apps/v1
       - it-tools/shoggoth/Deployment/apps/v1
       - fusion/shoggoth/Deployment/apps/v1
+      - zulip/shoggoth/StatefulSet/apps/v1
       - redmine/shoggoth/Deployment/apps/v1
       - localai/shoggoth/Deployment/apps/v1
       - basic-memory-ui/shoggoth/Deployment/apps/v1
@@ -71,6 +76,8 @@ views:
     edge_tags:
       - shoggoth_vpn_ui
       - shoggoth_vpn_ui_layout
+      - internet_packages
+      - internet_models
     graphviz:
       rankdir: LR
       splines: ortho
@@ -82,11 +89,38 @@ views:
       - client_apt
       - client_ccache
       - client_docker
+      - internet
+      - internet_registries
+      - internet_pypi
+      - internet_apt
     neighbours: direct_with_parents
     edge_tags:
       - default
       - shoggoth_vpn_caching
       - shoggoth_vpn_caching_layout
+      - internet_registry
+      - internet_packages
+    graphviz:
+      rankdir: LR
+      splines: ortho
+  - id: shoggoth_vpn_ai
+    style: hh_diagrams_view
+    nodes:
+      - client_host
+      - ai_agent
+      - litellm/shoggoth/Deployment/apps/v1
+      - internet
+      - internet_llm
+      - internet_huggingface
+      - internet_web
+    neighbours: direct_with_parents
+    edge_tags:
+      - default
+      - shoggoth_exposure_vpn
+      - shoggoth_vpn_ai_layout
+      - internet_llm
+      - internet_models
+      - internet_scraping
     graphviz:
       rankdir: LR
       splines: ortho

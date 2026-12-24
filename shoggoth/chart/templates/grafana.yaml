@@ -246,7 +246,7 @@ spec:
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
       containers:
       - name: grafana
-        image: grafana/grafana:13.3.1
+        image: grafana/grafana:13.4.1
         imagePullPolicy: IfNotPresent
         securityContext:
           runAsUser: 0

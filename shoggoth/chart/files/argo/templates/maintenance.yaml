@@ -42,6 +42,8 @@ spec:
   # secret-bootstrap-step).
   arguments:
     parameters:
+    - name: SHOGGOTH_NOTIFICATION_COMMAND
+      value: "maintenance"
     - name: SHOGGOTH_DOMAIN
       valueFrom:
         configMapKeyRef:

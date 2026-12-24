@@ -24,6 +24,8 @@ spec:
       - name: github-mirror-sync-mutex
   arguments:
     parameters:
+    - name: SHOGGOTH_NOTIFICATION_COMMAND
+      value: "GitHub mirror sync"
     # Required by the submit-time validator (workflow/validate/validate.go):
     # templates referencing {{workflow.parameters.SHOGGOTH_*}} must resolve
     # to a declared parameter here. Values are fetched from the

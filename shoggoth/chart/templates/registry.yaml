@@ -68,6 +68,7 @@ data:
       "storage": {
         "rootDirectory": "/var/lib/zot",
         "gc": true,
+        "gcInterval": "24h",
         "retention": {
           "policies": [
             {

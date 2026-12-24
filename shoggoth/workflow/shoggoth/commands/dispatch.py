@@ -2,6 +2,7 @@
 """Part of the shoggoth workflow package; see the package __init__ for the module map."""
 import hashlib
 import json
+import os
 import secrets as _secrets
 import sys
 import time
@@ -123,12 +124,13 @@ class DispatchCommand(CommandBase):
     # Dispatcher's workflow outputs. Keyed by the argo
     # ``outputs.parameters[*].name`` in the
     # `command-handler` DAG.
-    OUTPUTS = ("command", "should_run_worker")
+    OUTPUTS = ("command", "should_run_worker", "result")
 
     # File paths the dispatcher writes each output to.
     OUTPUT_PATHS = {
         "command": "/tmp/dispatch-cmd",
         "should_run_worker": "/tmp/dispatch-should-run-worker",
+        "result": "/tmp/dispatch-result",
     }
 
     def __init__(self, args, gitea, redmine):
@@ -179,6 +181,7 @@ class DispatchCommand(CommandBase):
     def execute(self):
         log(f"dispatch: original_command={self.original_command}")
         self._emit_output("command", self.original_command)
+        self._emit_output("result", "")
 
         # The single Gitea binding (gitea-pr-update-binding.yaml)
         # always passes ``original_command == "pr-update"``; slash-
@@ -200,6 +203,9 @@ class DispatchCommand(CommandBase):
             return
         if self.original_command == "pr-merged":
             self._handle_pr_merged()
+            return
+        if self.original_command == "shoggoth-sandbox":
+            self._handle_shoggoth_sandbox()
             return
         die(f"dispatch: unknown command {self.original_command!r} "
             f"(add a branch in DispatchCommand.execute)")
@@ -587,29 +593,9 @@ class DispatchCommand(CommandBase):
             # blast-radius as the existing ttyd web terminal,
             # which is also reachable by anyone with the PR
             # comment URL.
-            self._apply_sandbox_pod(
+            self._run_sandbox(
                 sandbox_id, project_repo, repo_type, pr_branch,
                 pr_number, sub_repo, distro)
-            self._apply_sandbox_service(sandbox_id)
-            # Snapshot the pod state immediately after apply,
-            # BEFORE the wait starts. If the pod fails and the
-            # cleanup sidecar deletes it during the 120 s wait
-            # window, the post-wait diagnostic probes return
-            # NotFound and the user gets a "pod was deleted"
-            # diagnostic with no real data. The pre-wait
-            # snapshot is a fallback: even if it's older than
-            # the post-wait snapshot would have been, it
-            # surfaces the most common failure modes
-            # (init-container errors, image-pull failures,
-            # ssh-keyscan timeouts) that all manifest in the
-            # early lifecycle. The snapshot is fetched after
-            # a short sleep so the kubelet has time to
-            # populate container statuses (the pod's
-            # ``status.containerStatuses`` is empty
-            # immediately after ``kubectl apply``).
-            pre_wait_state = self._snapshot_sandbox_pod(sandbox_id)
-            self._wait_sandbox_ready(
-                sandbox_id, pre_wait_state=pre_wait_state)
 
             body = self._format_sandbox_pr_comment(
                 sandbox_url, sandbox_id)
@@ -691,6 +677,47 @@ class DispatchCommand(CommandBase):
             # signal that ``argo-server`` translates to a
             # Failed workflow status in the UI.
             die(f"sandbox: bringup failed: {e}")
+
+    def _run_sandbox(self, sandbox_id, project_repo, repo_type,
+                     pr_branch, pr_number, sub_repo, distro):
+        self._apply_sandbox_pod(
+            sandbox_id, project_repo, repo_type, pr_branch,
+            pr_number, sub_repo, distro)
+        self._apply_sandbox_service(sandbox_id)
+        pre_wait_state = self._snapshot_sandbox_pod(sandbox_id)
+        self._wait_sandbox_ready(
+            sandbox_id, pre_wait_state=pre_wait_state)
+        return self._sandbox_url_for(sandbox_id)
+
+    def _handle_shoggoth_sandbox(self):
+        try:
+            self._handle_shoggoth_sandbox_inner()
+        finally:
+            self._emit_output("should_run_worker", "false")
+
+    def _handle_shoggoth_sandbox_inner(self):
+        event = json.loads(os.environ["ZULIP_PAYLOAD"])
+        message = event["message"]
+        parts = message["content"].strip().split()
+        if len(parts) != 2 or parts[0] != "/sandbox":
+            raise ValueError("shoggoth: usage: /sandbox <distro>")
+        distro = self._parse_sandbox_distro(parts)
+        sandbox_id = self._sandbox_id(message["id"])
+        log(f"dispatch: shoggoth-sandbox: launching sandbox id={sandbox_id} "
+            f"distro={distro} without a repository checkout")
+        try:
+            sandbox_url = self._run_sandbox(
+                sandbox_id, None, "", "", None, "", distro)
+        except _SandboxPodNotReadyError as e:
+            log(f"dispatch: shoggoth-sandbox: pod {e.sandbox_id} did "
+                f"not become Ready", file=sys.stderr)
+            log(f"dispatch: shoggoth-sandbox: diagnostic:\n"
+                f"{e.diagnostic}", file=sys.stderr)
+            die(f"shoggoth-sandbox: pod {e.sandbox_id} did not become "
+                f"Ready within the wait budget")
+        self._emit_output(
+            "result",
+            self._format_sandbox_pr_comment(sandbox_url, sandbox_id))
 
     def _post_sandbox_failure(self):
         """Post the one generic ``/sandbox`` failure comment.
@@ -786,7 +813,10 @@ class DispatchCommand(CommandBase):
 
     def _sandbox_distro_from_body(self):
         comment = (self.gitea._payload or {}).get("comment") or {}
-        parts = (comment.get("body") or "").split()
+        return self._parse_sandbox_distro(
+            (comment.get("body") or "").split())
+
+    def _parse_sandbox_distro(self, parts):
         if len(parts) > 2:
             raise ValueError(
                 "sandbox: usage: /sandbox [distro]; supported distros: "
@@ -800,13 +830,14 @@ class DispatchCommand(CommandBase):
                 f"{', '.join(slash_commands.SANDBOX_DISTROS)}")
         return distro
 
-    def _sandbox_id(self):
+    def _sandbox_id(self, event_id=None):
         """Generate a unique sandbox identifier."""
-        comment = (self.gitea._payload or {}).get("comment") or {}
-        comment_id = str(comment.get("id") or "")
+        if event_id is None:
+            comment = (self.gitea._payload or {}).get("comment") or {}
+            event_id = comment.get("id") or ""
         nonce = _secrets.token_hex(8)
         digest = hashlib.sha256(
-            f"{comment_id}:{nonce}".encode()).hexdigest()
+            f"{event_id}:{nonce}".encode()).hexdigest()
         return digest[:self.SANDBOX_ID_LEN]
 
     def _sandbox_name(self, sandbox_id):
@@ -929,15 +960,15 @@ class DispatchCommand(CommandBase):
                 names.add(key[:-1].rsplit("/", 1)[-1])
         return names
 
-    def _apply_sandbox_pod(self, sandbox_id, project_repo, repo_type,
-                           pr_branch, pr_number, sub_repo,
+    def _apply_sandbox_pod(self, sandbox_id, project_repo=None, repo_type="",
+                           pr_branch="", pr_number=None, sub_repo="",
                            distro=slash_commands.SANDBOX_DEFAULT_DISTRO):
         """kubectl-apply the sandbox Pod manifest.
 
         Pod layout:
 
           * ``git-cred`` sidecar -- same shared sidecar as the
-            worker pod / slave-term Deployment; populates
+            worker and sandbox pods; populates
             ``/shoggoth/git-cred`` with ssh-keyscan,
             ssh-agent, and git-credential-cache.
           * ``sandbox`` container -- the sandbox itself: it
@@ -1243,12 +1274,14 @@ class DispatchCommand(CommandBase):
                         "command": ["/usr/bin/python3"],
                         "args": [
                             SANDBOX_PATH, "sandbox",
+                        ] + ([
                             "--repo", project_repo,
                             "--type", repo_type,
                             "--branch", pr_branch,
                             "--pr", str(pr_number or ""),
-                        ] + ([ "--subrepo", sub_repo] if sub_repo
-                             else []),
+                        ] if project_repo else []) + ([
+                            "--subrepo", sub_repo,
+                        ] if sub_repo else []),
                         "ports": [
                             {"containerPort": self.SANDBOX_TTYD_PORT,
                              "name": "http"},
@@ -1454,19 +1487,20 @@ class DispatchCommand(CommandBase):
                             "seccompProfile":
                                 {"type": "RuntimeDefault"},
                         },
-                        # No source-space volume: the workspace is
+                        # No source-space volume: PR workspaces are
                         # materialized into the image's own
                         # /ccws/workspace/src, exactly like the
-                        # worker pod does. The volume only existed
-                        # because the ttyd container materialized
-                        # the workspace and the sshd container
-                        # served the user's session out of it -- two
-                        # containers, one filesystem. With both
-                        # servers in this container there is nothing
-                        # to share, and the image's /ccws/workspace
-                        # is already owned by ccws, so the
-                        # unprivileged materialization can create
-                        # src/ in it.
+                        # worker pod does; repository-less Zulip
+                        # sandboxes stay in /ccws. The volume only
+                        # existed because the ttyd container
+                        # materialized the workspace and the sshd
+                        # container served the user's session out of
+                        # it -- two containers, one filesystem. With
+                        # both servers in this container there is
+                        # nothing to share, and the image's
+                        # /ccws/workspace is already owned by ccws,
+                        # so the unprivileged materialization can
+                        # create src/ in it.
                         "volumeMounts": [
                             {"name": "git-cred",
                              "mountPath": "/shoggoth/git-cred"},
@@ -1584,7 +1618,7 @@ class DispatchCommand(CommandBase):
                      }},
                     # The shared build cache: the same PVC the CI
                     # pods (the command-handler worker step and
-                    # slave-test), slave-term and slave-dind mount at
+                    # slave-test), sandbox pods and slave-dind mount at
                     # /cache, so every environment that runs the
                     # ccws tooling shares one pip/ccws/apt cache.
                     # ReadWriteOnce like every other consumer's --

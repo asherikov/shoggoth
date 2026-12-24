@@ -47,18 +47,6 @@ edges:
     style_notag: shoggoth_api_call
   - link: [mcp-gitea/shoggoth/Deployment/apps/v1, gitea/shoggoth/Deployment/apps/v1, shoggoth_mcp_gitea_gitea]
     style_notag: shoggoth_api_call
-  - link: [slave-term/shoggoth/Deployment/apps/v1, apt-cache/shoggoth/Deployment/apps/v1, shoggoth_slave_term_apt_cache]
-    style_notag: shoggoth_cache
-  - link: [slave-term/shoggoth/Deployment/apps/v1, gitea/shoggoth/Deployment/apps/v1, shoggoth_slave_term_gitea]
-    style_notag: shoggoth_api_call
-  - link: [slave-term/shoggoth/Deployment/apps/v1, web-internal/shoggoth/Deployment/apps/v1, shoggoth_slave_term_web_internal]
-    style_notag: shoggoth_service_dependency
-  - link: [slave-term/shoggoth/Deployment/apps/v1, git-pages/shoggoth/Deployment/apps/v1, shoggoth_slave_term_git_pages]
-    style_notag: shoggoth_api_call
-  - link: [slave-term/shoggoth/Deployment/apps/v1, litellm/shoggoth/Deployment/apps/v1, shoggoth_slave_term_litellm]
-    style_notag: shoggoth_api_call
-  - link: [slave-term/shoggoth/Deployment/apps/v1, cdash/shoggoth/Deployment/apps/v1, shoggoth_slave_term_cdash]
-    style_notag: shoggoth_api_call
   - link: [gitea-runner/shoggoth/Deployment/apps/v1, slave-dind/shoggoth/Deployment/apps/v1, shoggoth_gitea_runner_slave_dind]
     style_notag: shoggoth_api_call
   - link: [slave-dind/shoggoth/Deployment/apps/v1, registry/shoggoth/Deployment/apps/v1, shoggoth_slave_dind_registry]
@@ -120,6 +108,25 @@ edges:
   - link: [tempo/shoggoth/StatefulSet/apps/v1, victoria-metrics/shoggoth/Deployment/apps/v1, shoggoth_tempo_victoria_metrics]
     style_notag: shoggoth_telemetry
 
+  - link: [registry/shoggoth/Deployment/apps/v1, internet_registries, shoggoth_registry_internet_registries]
+    tags: [internet, internet_registry]
+    style_notag: shoggoth_api_call
+  - link: [web-internal/shoggoth/Deployment/apps/v1, internet_pypi, shoggoth_web_internal_internet_pypi]
+    tags: [internet, internet_packages]
+    style_notag: shoggoth_api_call
+  - link: [apt-cache/shoggoth/Deployment/apps/v1, internet_apt, shoggoth_apt_cache_internet_apt]
+    tags: [internet, internet_packages]
+    style_notag: shoggoth_api_call
+  - link: [litellm/shoggoth/Deployment/apps/v1, internet_llm, shoggoth_litellm_internet_llm]
+    tags: [internet, internet_llm]
+    style_notag: shoggoth_api_call
+  - link: [localai/shoggoth/Deployment/apps/v1, internet_huggingface, shoggoth_localai_internet_huggingface]
+    tags: [internet, internet_models]
+    style_notag: shoggoth_api_call
+  - link: [crawl4ai/shoggoth/Deployment/apps/v1, internet_web, shoggoth_crawl4ai_internet_web]
+    tags: [internet, internet_scraping]
+    style_notag: shoggoth_api_call
+
   - link: [basic-memory-ui/shoggoth/Deployment/apps/v1, basic-memory/shoggoth/Deployment/apps/v1, shoggoth_basic_memory_ui_basic_memory]
     style_notag: shoggoth_service_dependency
   - link: [litellm/shoggoth/Deployment/apps/v1, crawl4ai/shoggoth/Deployment/apps/v1, shoggoth_litellm_crawl4ai]
@@ -148,8 +155,6 @@ edges:
     style_notag: shoggoth_proxy_service
   - link: [web-internal/shoggoth/Deployment/apps/v1, argo-server/shoggoth/Deployment/apps/v1, shoggoth_web_internal_argo_server]
     style_notag: shoggoth_proxy_service
-  - link: [slave-term/shoggoth/Deployment/apps/v1, redmine/shoggoth/Deployment/apps/v1, shoggoth_slave_term_redmine]
-    style_notag: shoggoth_api_call
 
   - link: [basic-memory/shoggoth/Deployment/apps/v1, otelcol/shoggoth/DaemonSet/apps/v1, shoggoth_basic_memory_otelcol]
     style_notag: shoggoth_telemetry
@@ -294,6 +299,11 @@ edges:
     style_notag: shoggoth_service_dependency
     graphviz:
       constraint: false
+  - link: [client_browser, zulip/shoggoth/StatefulSet/apps/v1, shoggoth_client_browser_zulip]
+    tags: [shoggoth_exposure_vpn, shoggoth_vpn_ui]
+    style_notag: shoggoth_service_dependency
+    graphviz:
+      constraint: false
   - link: [client_browser, it-tools/shoggoth/Deployment/apps/v1, shoggoth_client_browser_it_tools]
     tags: [shoggoth_exposure_vpn, shoggoth_vpn_ui]
     style_notag: shoggoth_service_dependency
@@ -305,11 +315,6 @@ edges:
     graphviz:
       constraint: false
   - link: [client_browser, openbao/shoggoth/StatefulSet/apps/v1, shoggoth_client_browser_openbao]
-    tags: [shoggoth_exposure_vpn, shoggoth_vpn_ui]
-    style_notag: shoggoth_service_dependency
-    graphviz:
-      constraint: false
-  - link: [client_browser, slave-term/shoggoth/Deployment/apps/v1, shoggoth_client_browser_slave_term]
     tags: [shoggoth_exposure_vpn, shoggoth_vpn_ui]
     style_notag: shoggoth_service_dependency
     graphviz:
@@ -334,13 +339,13 @@ edges:
     style_notag: shoggoth_telemetry
     graphviz:
       constraint: false
-  - link: [client_host, Project_shoggoth/Helm_Chart_shoggoth/Exposure_vpn, shoggoth_client_vpn]
+  - link: [client_host, litellm/shoggoth/Service/v1, shoggoth_client_vpn]
     tags: [shoggoth_layout_external, shoggoth_exposure_vpn]
     style_notag: kube_diagrams_link_invisible
     graphviz:
       dir: forward
       constraint: true
-  - link: [client_host, Project_shoggoth/Helm_Chart_shoggoth/Exposure_public, shoggoth_client_public]
+  - link: [client_host, web-external/shoggoth/Service/v1, shoggoth_client_public]
     tags: [shoggoth_layout_external, shoggoth_exposure_public]
     style_notag: kube_diagrams_link_invisible
     graphviz:

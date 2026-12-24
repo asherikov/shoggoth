@@ -1054,7 +1054,7 @@ spec:
             cpu: 1000m
       containers:
       - name: controller
-        image: quay.io/argoproj/workflow-controller:v4.1.6
+        image: quay.io/argoproj/workflow-controller:v4.1.8
         imagePullPolicy: IfNotPresent
         args:
         - --configmap
@@ -1165,6 +1165,10 @@ data:
   SHOGGOTH_NAMESPACE: {{ .Release.Namespace }}
   SHOGGOTH_GITHUB_ORG: {{ .Values.identity.githubOrg }}
   SHOGGOTH_INSTANCE_DIR: {{ .Values.identity.instanceDir }}
+  SHOGGOTH_NOTIFICATION_SOURCE: {{ "argo" | quote }}
+  SHOGGOTH_NOTIFICATION_PAYLOAD: {{ "{}" | quote }}
+  SHOGGOTH_ZULIP_NOTIFICATIONS_STREAM: {{ .Values.zulip.notificationsStream | quote }}
+  SHOGGOTH_ZULIP_ENABLED: {{ if (include "shoggoth.isServiceEnabled" (list . "zulip")) }}"true"{{ else }}"false"{{ end }}
   # Custom CoreDNS service IP. The
   # dispatcher template propagates this to the sandbox pod
   # spec so the pod uses the same DNS as the slave
@@ -1236,7 +1240,26 @@ data:
           value: {{ .Values.identity.githubOrg }}
         - name: SHOGGOTH_INSTANCE_DIR
           value: {{ .Values.identity.instanceDir }}
+        - name: SHOGGOTH_NOTIFICATION_SOURCE
+          value: argo
+        - name: SHOGGOTH_NOTIFICATION_PAYLOAD
+          value: "{}"
+        - name: SHOGGOTH_NOTIFICATION_COMMAND
+          value: ""
+        - name: SHOGGOTH_ZULIP_NOTIFICATIONS_STREAM
+          value: {{ .Values.zulip.notificationsStream | quote }}
+        - name: SHOGGOTH_ZULIP_ENABLED
+          value: {{ if (include "shoggoth.isServiceEnabled" (list . "zulip")) }}"true"{{ else }}"false"{{ end }}
+        - name: SHOGGOTH_NOTIFY
+          value: "true"
       serviceAccountName: argo
+      {{- if (include "shoggoth.isServiceEnabled" (list . "zulip")) }}
+      hooks:
+        exit:
+          templateRef:
+            name: notification-exit
+            template: run
+      {{- end }}
       # Workflow-level volumes for every workflow. The workflow-scripts
       # hostPath carries the ansible host_state rsync of workflow/
       # (/var/lib/rancher/k3s/storage/<instanceDir>/workflow-scripts/);
@@ -1365,7 +1388,7 @@ spec:
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
       containers:
       - name: argo-server
-        image: quay.io/argoproj/argocli:v4.1.6
+        image: quay.io/argoproj/argocli:v4.1.8
         imagePullPolicy: IfNotPresent
         command:
         # --secure=false is REQUIRED for the Gitea/Redmine webhook path.

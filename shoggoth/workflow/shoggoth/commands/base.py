@@ -11,6 +11,44 @@ class CommandBase:
         self.agent = agent
         self.shoggoth = shoggoth
 
+    def _source_tree_guidance(self, repo_dir=None, allow_sibling_reads=False):
+        source_space = os.path.abspath(self.shoggoth.repo_dir)
+        target = os.path.abspath(repo_dir or source_space)
+        if allow_sibling_reads:
+            if self.shoggoth.type == "ccws":
+                return (
+                    f"The ccws source space is {source_space}. "
+                    f"The target source tree is {target}. "
+                    f"Use absolute paths under {target} for all source edits. "
+                    f"You may read other repositories under {source_space} "
+                    f"for context. Do not clone, create, or modify any "
+                    f"checkout outside {target}. Run ccws commands from /ccws."
+                )
+            return (
+                f"The target source tree is {target}. "
+                f"Use absolute paths under {target} for all source edits. "
+                f"You may read other checkouts for context. Do not clone, "
+                f"create, or modify any checkout outside {target}."
+            )
+        if self.shoggoth.type == "ccws":
+            guidance = (
+                f"The ccws source space is {source_space}. "
+                f"The target source tree is {target}. "
+                f"Use absolute paths under {target} for all source reads "
+                f"and edits. Do not clone, create, or modify any checkout "
+                f"outside the source space. Run ccws commands from /ccws."
+            )
+            if target != source_space:
+                sibling = os.path.join(
+                    os.path.dirname(source_space), os.path.basename(target))
+                guidance += f" Do not use the sibling checkout {sibling}."
+            return guidance
+        return (
+            f"The target source tree is {target}. "
+            f"Use absolute paths under {target} for all source reads and "
+            f"edits. Do not clone, create, or modify any other checkout."
+        )
+
     @staticmethod
     def _stage_and_commit_ccws(repo_dir, modified_repos, commit_msg):
         """Stage each sub-repo's working tree and commit via the wshandler wrapper.

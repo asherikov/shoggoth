@@ -72,7 +72,7 @@ spec:
       serviceAccountName: web-external
       containers:
       - name: angie
-        image: docker.angie.software/angie:1.12.4
+        image: docker.angie.software/angie:1.12.7
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: {{ .Values.network.webExternal.hostPort }}

@@ -104,3 +104,6 @@ spec:
       - name: payload
         valueFrom:
           event: 'payload'
+      - name: SHOGGOTH_NOTIFICATION_COMMAND
+        valueFrom:
+          event: '"pull request merge"'

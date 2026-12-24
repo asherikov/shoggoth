@@ -35,15 +35,16 @@
   `SECRET_KEY_BASE`, so the `secret-key-base` volume has to be mounted for
   the hook as well as for the image entrypoint.
 
-  Another key in that same ConfigMap, `sso_suite_zeitwerk.rb`, is not run by
-  that hook and is not mounted where it ends up either: a `redmine-zeitwerk-fix`
-  initContainer copies it into a writable emptyDir and the app container mounts
-  it from there at `config/initializers/`, because it has to exist before the
-  boot it repairs and the image's entrypoint chowns `config/` before it execs
-  rails. The key's own comment and the initContainer's give the mechanism in
-  full; the short form is that the `plugins` volume is mounted unconditionally,
-  so the vendored `redmine_sso_suite` plugin is always present and always eager
-  loaded, and the workaround therefore cannot be gated on anything.
+  Two keys in that same ConfigMap, `sso_suite_zeitwerk.rb` and
+  `additional_environment.rb`, are not run by that hook and are not mounted
+  where they end up either: a `redmine-config-overrides` initContainer copies
+  them into a writable emptyDir and the app container mounts them under
+  `config/`, because they have to exist before the boot and the image's
+  entrypoint chowns `config/` before it execs rails. The Zeitwerk key's own
+  comment and the initContainer's give the mechanism in full; the short form
+  is that the `plugins` volume is mounted unconditionally, so the vendored
+  `redmine_sso_suite` plugin is always present and always eager loaded, and
+  the workaround therefore cannot be gated on anything.
 
   ${SHOGGOTH_ADMIN_PASSWORD}, ${SECRET_KEY_BASE}, ${REDMINE_SECRET_KEY_BASE_FILE},
   ${LDAP_BIND_DN}, ${LDAP_BIND_PASSWORD}, ${LDAP_HOST} and the bare shell vars
@@ -394,12 +395,15 @@ data:
     # fails on a read-only file, find exits non-zero, and `set -Eeo pipefail`
     # ends the entrypoint before `exec gosu redmine … rails server` — the pod
     # logs "chown: config/initializers/sso_suite_zeitwerk.rb: Read-only file
-    # system" and never boots. So the redmine-zeitwerk-fix initContainer
+    # system" and never boots. So the redmine-config-overrides initContainer
     # copies this key into a writable emptyDir, and the app container mounts
     # that file from there.
     Rails.autoloaders.main.do_not_eager_load(
         Rails.root.join('plugins/redmine_sso_suite/lib/redmine_sso_suite/version.rb')
     )
+
+  additional_environment.rb: |
+    config.log_level = :warn
 
 ---
 {{- if (include "shoggoth.isServiceEnabled" (list . "redmine-db")) }}
@@ -556,7 +560,7 @@ spec:
         secret.reloader.stakater.com/reload: redmine-db-password,redmine-secret-key-base,openldap-ldapauth-password,authelia-secrets
     spec:
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
-      # Installs the Zeitwerk workaround from the redmine-init ConfigMap into a
+      # Installs Redmine config overrides from the redmine-init ConfigMap into a
       # writable volume, because a ConfigMap mount cannot serve as the file
       # itself: configMapVolume.GetAttributes() reports ReadOnly, and the
       # kubelet ORs that into every mount of the volume
@@ -571,30 +575,35 @@ spec:
       # the pod logs the chown error and nothing else. Hence a copy into an
       # emptyDir, owned and moded here so the find has nothing left to do.
       #
-      # Ungated, like the mount: the plugins volume is unconditional, so the
+      # Ungated, like the mounts: the plugins volume is unconditional, so the
       # Zeitwerk crash exists with or without authelia.
       #
       # Same image as the app container on purpose: the layer is already on
       # the node, so this costs no pull and no second image to track.
       initContainers:
-      - name: redmine-zeitwerk-fix
-        image: redmine:7.0.3-alpine3.24
+      - name: redmine-config-overrides
+        image: redmine:7.0.4-alpine3.24
         imagePullPolicy: IfNotPresent
         command:
         - /bin/sh
         - -c
         - |
           set -eu
-          cp /shoggoth/redmine/sso_suite_zeitwerk.rb /zeitwerk-fix/sso_suite_zeitwerk.rb
-          chown redmine:redmine /zeitwerk-fix/sso_suite_zeitwerk.rb
-          chmod 0644 /zeitwerk-fix/sso_suite_zeitwerk.rb
+          cp /shoggoth/redmine/sso_suite_zeitwerk.rb /config-overrides/sso_suite_zeitwerk.rb
+          cp /shoggoth/redmine/additional_environment.rb /config-overrides/additional_environment.rb
+          chown redmine:redmine /config-overrides/*
+          chmod 0644 /config-overrides/*
         volumeMounts:
         - name: init-script
           mountPath: /shoggoth/redmine/sso_suite_zeitwerk.rb
           subPath: sso_suite_zeitwerk.rb
           readOnly: true
-        - name: zeitwerk-fix
-          mountPath: /zeitwerk-fix
+        - name: init-script
+          mountPath: /shoggoth/redmine/additional_environment.rb
+          subPath: additional_environment.rb
+          readOnly: true
+        - name: config-overrides
+          mountPath: /config-overrides
         resources:
           requests:
             memory: 32Mi
@@ -617,7 +626,7 @@ spec:
       # Same image as the app container on purpose: the layer is already on
       # the node, so this costs no pull and no second image to track.
       - name: redmine-ca-bundle
-        image: redmine:7.0.3-alpine3.24
+        image: redmine:7.0.4-alpine3.24
         imagePullPolicy: IfNotPresent
         command:
         - /bin/sh
@@ -642,7 +651,7 @@ spec:
       {{- end }}
       containers:
       - name: redmine
-        image: redmine:7.0.3-alpine3.24
+        image: redmine:7.0.4-alpine3.24
         imagePullPolicy: IfNotPresent
         args:
         - rails
@@ -761,17 +770,20 @@ spec:
         # above mounts every vendored plugin regardless, so redmine_sso_suite
         # is present and breaks the eager load either way.
         #
-        # From the zeitwerk-fix emptyDir, NOT from the ConfigMap key the Ruby
-        # lives in: a ConfigMap volume is mounted read-only by the kubelet no
+        # From the config-overrides emptyDir, NOT from the ConfigMap key the
+        # Ruby lives in: a ConfigMap volume is mounted read-only by the kubelet no
         # matter what the volumeMount says, and the image's entrypoint chowns
         # config/ before it execs rails — the chown fails on a read-only file
-        # and kills the boot before it starts. See the initContainer. The file
-        # is therefore deliberately not readOnly here either: it has to be
+        # and kills the boot before it starts. See the initContainer. The files
+        # are therefore deliberately not readOnly here either: they have to be
         # chown-able, and the initContainer has already put the right owner
-        # and mode on it.
-        - name: zeitwerk-fix
+        # and mode on them.
+        - name: config-overrides
           mountPath: /usr/src/redmine/config/initializers/sso_suite_zeitwerk.rb
           subPath: sso_suite_zeitwerk.rb
+        - name: config-overrides
+          mountPath: /usr/src/redmine/config/additional_environment.rb
+          subPath: additional_environment.rb
         - name: db-password
           mountPath: /run/secrets/redmine_db_password
           subPath: password
@@ -838,11 +850,11 @@ spec:
         hostPath:
           path: /var/lib/rancher/k3s/storage/{{ .Values.identity.instanceDir }}/redmine-plugins
           type: DirectoryOrCreate
-      # Where the redmine-zeitwerk-fix initContainer installs the initializer
-      # the app container mounts at config/initializers/. Writable, because
-      # the image's entrypoint chowns config/ before it execs rails and the
-      # chown has to succeed; see the initContainer's comment.
-      - name: zeitwerk-fix
+      # Where the redmine-config-overrides initContainer installs the files the
+      # app container mounts under config/. Writable, because the image's
+      # entrypoint chowns config/ before it execs rails and the chown has to
+      # succeed; see the initContainer's comment.
+      - name: config-overrides
         emptyDir: {}
       - name: db-password
         secret:

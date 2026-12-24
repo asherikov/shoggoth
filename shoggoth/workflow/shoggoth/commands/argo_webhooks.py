@@ -50,14 +50,6 @@ class SetupArgoWebhooks(GiteaCommand):
             return
 
         webhooks = [
-            # gitea-ci-failure is intentionally NOT registered: the
-            # WorkflowEventBinding kind has no equivalent kill switch
-            # (active by default once registered). To re-enable
-            # CI-failure dispatch in the future, re-register the
-            # binding and re-introduce the entry below — with the
-            # maintainer understanding that every workflow_run:
-            # failure event will spawn a command-handler pod.
-            #
             # Webhook URL points at api.<DOMAIN>/argo/, not argo.<DOMAIN>:
             # see SetupArgoWebhooks for the gateway and token contract.
             #
@@ -82,6 +74,10 @@ class SetupArgoWebhooks(GiteaCommand):
             # Resolved.
             (f"http://api.{self.gitea.domain}/argo/api/v1/events/{self.namespace}/gitea-pr-merged",
              ["pull_request"]),
+            (f"http://api.{self.gitea.domain}/argo/api/v1/events/{self.namespace}/gitea-ci-failure",
+             ["workflow_run"]),
+            (f"http://api.{self.gitea.domain}/argo/api/v1/events/{self.namespace}/gitea-ci-notifications",
+             ["workflow_run"]),
         ]
 
         for project in projects:
@@ -157,6 +153,7 @@ class SetupRedmineWebhooks(GiteaCommand):
             die(f"redmine-webhooks completed with {self.errors} error(s)")
 class SetupRedmineArgoWebhooks:
     EVENTS = ["issue.created", "issue.updated"]
+    NOTIFICATION_EVENTS = ["issue.updated"]
 
     def __init__(self, redmine):
         self.redmine = redmine
@@ -168,6 +165,9 @@ class SetupRedmineArgoWebhooks:
         # argo-webhook-receiver token); see SetupArgoWebhooks.
         self.WEBHOOK_URL = (
             f"http://api.{domain}/argo/api/v1/events/{self.namespace}/redmine-task-processor"
+        )
+        self.NOTIFICATION_WEBHOOK_URL = (
+            f"http://api.{domain}/argo/api/v1/events/{self.namespace}/redmine-status-notification"
         )
         self.errors = 0
 
@@ -189,17 +189,24 @@ class SetupRedmineArgoWebhooks:
         if existing is None:
             die("Failed to list Redmine webhooks")
 
+        managed_urls = {self.WEBHOOK_URL, self.NOTIFICATION_WEBHOOK_URL}
         for hook in existing:
             hook_id = hook.get("id")
-            if hook_id is not None:
+            if hook_id is not None and hook.get("url") in managed_urls:
                 print(f"Removing existing webhook (id={hook_id})")
-                self.redmine.delete_webhook(hook_id)
+                if self.redmine.delete_webhook(hook_id) is None:
+                    self.errors += 1
 
-        print(f"Creating webhook: {self.WEBHOOK_URL} for {len(project_ids)} project(s)")
-        result = self.redmine.create_webhook(self.WEBHOOK_URL, self.EVENTS,
-                                             project_ids=project_ids)
-        if result is None:
-            self.errors += 1
+        webhooks = [
+            (self.WEBHOOK_URL, self.EVENTS),
+            (self.NOTIFICATION_WEBHOOK_URL, self.NOTIFICATION_EVENTS),
+        ]
+        for url, events in webhooks:
+            print(f"Creating webhook: {url} for {len(project_ids)} project(s)")
+            result = self.redmine.create_webhook(url, events,
+                                                 project_ids=project_ids)
+            if result is None:
+                self.errors += 1
 
         if self.errors:
             die(f"redmine-argo-webhooks completed with {self.errors} error(s)")

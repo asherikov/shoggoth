@@ -156,6 +156,13 @@ class Gitea(HttpApiClient):
     def get_ci_workflow_name(self):
         return self._payload.get("workflow", {}).get("name", "")
 
+    def get_open_pull_requests(self, repo):
+        items, error = self.get_list(
+            f"repos/{repo}/pulls", params={"state": "open"})
+        if error is not None:
+            die(f"failed to list open pull requests for {repo}: {error}")
+        return items
+
     # get/post/patch/delete/put/status inherited from HttpApiClient.
 
     # ----- CI logs (workflow) ----------------------------------------
@@ -256,18 +263,38 @@ class Gitea(HttpApiClient):
             return
         return result
 
+    @staticmethod
+    def review_comment_anchor(comment):
+        position = comment.get("position") or 0
+        original_position = comment.get("original_position") or 0
+        if position:
+            return comment.get("path", "unknown"), position, False
+        if original_position:
+            return comment.get("path", "unknown"), original_position, True
+        return comment.get("path", "unknown"), None, False
+
+    @staticmethod
+    def _matches_review_anchor(comment, path, line, original):
+        if comment.get("path") != path:
+            return False
+        if original:
+            return (not (comment.get("position") or 0)
+                    and (comment.get("original_position") or 0) == line)
+        return (comment.get("position") or 0) == line
+
     def get_unresolved_review_comments(self, repo, pr_number,
                                        is_command_comment=None):
         """Return the PR's unresolved review-comment threads.
 
         Each returned thread is a dict with ``id`` (the root
         comment's id, the resolve target), ``review_id``, ``path``,
-        ``line`` (the ``position`` value Gitea reports, i.e. the
-        file line the comment anchors to), ``body`` (comment
-        bodies combined and sorted by comment id) and
-        ``commit_id`` (the root comment's ``CommitSHA``). Threads
-        are scoped by review, path and position, matching Gitea's
-        conversation model.
+        ``line`` (the ``position`` value for current-side comments or
+        ``original_position`` for old-side comments), ``original``
+        (whether the anchor is on the old side), ``body`` (comment
+        bodies combined and sorted by comment id) and ``commit_id``
+        (the root comment's ``CommitSHA``). Threads are scoped by
+        review, path, line and side, matching Gitea's conversation
+        model.
         Resolution is evaluated per THREAD, not per comment:
         Gitea resolves a conversation by writing
         ``resolve_doer_id`` onto the single root comment row
@@ -303,10 +330,9 @@ class Gitea(HttpApiClient):
                 f"repos/{repo}/pulls/{pr_number}/reviews/{review_id}/comments",
                 params={"page": page, "limit": limit}))
             for c in comments:
-                path = c.get("path", "unknown")
-                line = c.get("position")
+                path, line, original = self.review_comment_anchor(c)
                 comment_id = c.get("id") if line is None else None
-                thread_key = (review_id, path, line, comment_id)
+                thread_key = (review_id, path, line, original, comment_id)
                 threads.setdefault(thread_key, []).append(c)
 
         result = []
@@ -319,7 +345,7 @@ class Gitea(HttpApiClient):
                     if not is_command_comment(c.get("body", ""))]
                 if not thread_comments:
                     continue
-            review_id, path, line, _ = thread_key
+            review_id, path, line, original, _ = thread_key
             has_trusted = any(
                 c.get("user", {}).get("login") in trusted_users
                 for c in thread_comments)
@@ -335,6 +361,7 @@ class Gitea(HttpApiClient):
                 "review_id": review_id,
                 "path": path,
                 "line": line,
+                "original": original,
                 "body": combined_body,
                 "commit_id": root_comment.get("commit_id") or "",
             })
@@ -342,7 +369,7 @@ class Gitea(HttpApiClient):
         return result
 
     def get_pr_review_thread(self, repo, pr_number, review_id, path, line,
-                             is_command_comment=None):
+                             is_command_comment=None, original=False):
         """Fetch a SINGLE review-comment thread on a PR,
         identified by its ``(review_id, path, line)`` anchor.
         Returns a thread dict with the combined body of all
@@ -376,7 +403,8 @@ class Gitea(HttpApiClient):
         Returned thread dict shape (matches
         ``get_unresolved_review_comments`` so the
         downstream ``/do`` handler can use either
-        source interchangeably):
+        source interchangeably). ``original`` selects
+        old-side anchors stored in ``original_position``:
 
           - ``id``: the id of the FIRST comment in
             the thread (used by ``resolve_comment``
@@ -407,7 +435,7 @@ class Gitea(HttpApiClient):
             params={"page": page, "limit": limit}))
         thread_comments = [
             c for c in comments
-            if c.get("path") == path and c.get("position") == line
+            if self._matches_review_anchor(c, path, line, original)
         ]
 
         if any(c.get("resolver") for c in thread_comments):
@@ -430,6 +458,7 @@ class Gitea(HttpApiClient):
             "review_id": review_id,
             "path": path,
             "line": line,
+            "original": original,
             "body": combined_body,
             "commit_id": root_comment.get("commit_id") or "",
         }

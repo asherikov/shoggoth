@@ -223,13 +223,6 @@ data:
                 proxy_set_header Authorization "Bearer ${ARGO_WEBHOOK_TOKEN}";
             }
         }
-        # --- slave-term: served directly via coreDNS rewrite
-        # *.{SHOGGOTH_DOMAIN} -> {{ .Release.Namespace }}.svc.cluster.local
-        # (see dns.yaml: rewrite stop name suffix {{ .Values.identity.domain }} {{ .Release.Namespace }}.svc.cluster.local)
-        # so slave-term.{{ .Values.identity.domain }} resolves straight to the slave-term Service ClusterIP.
-        # nginx intentionally does NOT proxy websocket here: long-lived ttyd sessions should
-        # not be gated by nginx read_timeout, and bypassing angie removes a hop from the path.
-        # Clients on the VPN connect directly to the pod's port 80.
     }
 
 ---
@@ -281,6 +274,7 @@ data:
             <li><a href="http://wireguard.{{ .Values.identity.domain }}/">wireguard</a> - WireGuard VPN web management UI (also reachable from outside the VPN through web-external)</li>
             <li><a href="http://git.{{ .Values.identity.domain }}/">git</a> - Gitea git service</li>
             <li><a href="http://redmine.{{ .Values.identity.domain }}/">redmine</a> - Redmine issue tracker</li>
+            <li><a href="https://zulip.{{ .Values.identity.domain }}/">zulip</a> - Team chat and incident notification streams</li>
             <li><a href="http://argo.{{ .Values.identity.domain }}/">argo</a> - Argo Workflows (workflow orchestration, no authentication)</li>
             <li><a href="http://cdash.{{ .Values.identity.domain }}/">cdash</a> - CDash test result dashboard</li>
             <li><a href="http://registry.{{ .Values.identity.domain }}/v2/_catalog">registry</a> - Container image registry (zot)</li>
@@ -295,9 +289,8 @@ data:
             <li><a href="http://it-tools.{{ .Values.identity.domain }}/">it-tools</a> - Online tools for developers (timezone, date, ical and geo-coordinates converters)</li>
             <li><a href="http://fusion.{{ .Values.identity.domain }}/">fusion</a> - RSS feed reader (no authentication, VPN only)</li>
             <li><a href="http://grafana.{{ .Values.identity.domain }}/">grafana</a> - Observability dashboard (traces, metrics, logs)</li>
-            <li><a href="http://slave-term.{{ .Values.identity.domain }}/">slave-term</a> - Interactive web terminal (ttyd + tmux + Qwen Code)</li>
             <li><a href="http://phpldapadmin.{{ .Values.identity.domain }}/">phpldapadmin</a> - LDAP directory web UI</li>
-            <li><a href="https://authelia.{{ .Values.identity.domain }}/">authelia</a> - SSO portal and OIDC provider (single-factor LDAP login; Grafana, Gitea, Redmine, CDash and OpenBao log in through it)</li>
+            <li><a href="https://authelia.{{ .Values.identity.domain }}/">authelia</a> - SSO portal and OIDC provider (single-factor LDAP login; Grafana, Gitea, Redmine, CDash, OpenBao and Zulip log in through it)</li>
             <li><a href="http://openbao.{{ .Values.identity.domain }}/">openbao</a> - Secret management UI (OIDC login via Authelia, admins group only; token login kept for operators)</li>
         </ul>
         <div class="download">
@@ -570,7 +563,7 @@ spec:
           mountPath: /data/python_cache
       containers:
       - name: angie
-        image: docker.angie.software/angie:1.12.4
+        image: docker.angie.software/angie:1.12.7
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 80

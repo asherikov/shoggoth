@@ -425,6 +425,11 @@ data:
     fi
     for path in \
         redmine/db-password \
+        zulip/postgres-password \
+        zulip/rabbitmq-password \
+        zulip/memcached-password \
+        zulip/redis-password \
+        zulip/secret-key \
         cdash/db-password \
         redmine/secret-key-base \
         openldap/admin-password \
@@ -447,7 +452,12 @@ data:
         authelia/client-gitea-secret \
         authelia/client-redmine-secret \
         authelia/client-cdash-secret \
-        authelia/client-openbao-secret
+        authelia/client-openbao-secret \
+        authelia/client-zulip-secret \
+        zulip/notifications-bot-api-key \
+        zulip/ai-webhook-token \
+        zulip/ai-bot-api-key \
+        zulip/shoggoth-bot-api-key
     do
         if bao_get_value "$path" >/dev/null 2>&1; then
             SKIPPED=$((SKIPPED + 1))
@@ -508,6 +518,9 @@ data:
                 PRIV=$(cat /tmp/authelia-jwks.pem; printf x); PRIV="${PRIV%x}"
                 bao_put_value "$path" "${PRIV}"
                 rm -f /tmp/authelia-jwks.pem
+                ;;
+            zulip/notifications-bot-api-key|zulip/ai-webhook-token|zulip/ai-bot-api-key|zulip/shoggoth-bot-api-key)
+                bao_put_value "$path" "$(openssl rand -hex 16)"
                 ;;
             *)
                 rm -f /tmp/kk /tmp/kk.pub 2>/dev/null || true
@@ -1376,7 +1389,7 @@ spec:
               mountPath: /openbao/file
       containers:
         - name: openbao
-          image: openbao/openbao:2.7.2
+          image: openbao/openbao:2.7.4
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 80
@@ -1441,7 +1454,7 @@ spec:
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: openbao-bootstrap
+  name: openbao-bootstrap-{{ .Release.Revision }}
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "shoggoth.labels" . | nindent 4 }}
@@ -1452,6 +1465,7 @@ metadata:
 spec:
   backoffLimit: 3
   activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 600
   template:
     metadata:
       labels:
@@ -1465,7 +1479,7 @@ spec:
         - name: wait-for-openbao
           image: asherikov/shoggoth_tools:host
           imagePullPolicy: IfNotPresent
-          command: ["sh", "-c"]
+          command: ["bash", "-c"]
           args:
             - |
                 set -euo pipefail

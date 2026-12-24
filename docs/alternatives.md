@@ -106,6 +106,7 @@ Constraint: CoreDNS rewrites the apex to web-internal and every `*.<domain>` to 
 | Argo Workflows | none | OIDC SSO (upstream Makefile wires a dex issuer) |
 | OpenBao | `auth/ldap` | JWT auth + OIDC discovery (optional) |
 | LiteLLM | master key | UI SSO documented; agents keep keys |
+| Zulip | generic OIDC via Authelia | email claim, automatic signup, closed registration |
 | wg-easy | password + 2FA | generic OIDC (below) |
 | Redmine, CDash, phpLDAPadmin | LDAP | stays LDAP (no OIDC in core) |
 
@@ -123,14 +124,14 @@ Verdict: Authelia in front of the existing OpenLDAP — new `authelia` Deploymen
 
 - **[OpenLDAP](https://www.openldap.org/)** (selected, via [osixia/openldap](https://hub.docker.com/r/osixia/openldap))
   - Full RFC 4511 LDAPv3 server with overlays (memberof, ppolicy, accesslog, syncprov)
-  - openldap `post_start` script creates OUs, users, and groups via `ldapadd`/`ldapmodify`; passwords as SSHA hashes from OpenBao
+  - openldap `postStart` hook creates OUs, users, and groups via `ldapadd`/`ldapmodify`; passwords as SSHA hashes from OpenBao
   - `slapo-memberof` overlay provides real (stored) `memberOf` attribute for group-based auth
   - Config admin (`cn=admin,cn=config`) for overlay and module management via `cn=config` tree
   - Used as auth source by Gitea (Admin API auth source), CDash (LdapRecord-Laravel env vars), Redmine (manual config), OpenBao (LDAP auth method with group→policy mapping)
   - + complete LDAP read/write — arbitrary schema, replication (syncrepl), access controls (ACLs), password policies
   - + largest ecosystem of tools, documentation, and client compatibility — everything works with OpenLDAP
   - + `slapo-memberof` overlay provides real (stored) `memberOf` attribute, not virtual
-  - + osixia image provides `_FILE` env vars for Docker secrets integration
+  - + Secrets mount as files; root passwords are hashed before bootstrap and account passwords are reapplied on start
   - - no built-in web UI — phpLDAPadmin deployed separately (see phpldapadmin service in docker-compose.yml)
   - - no REST/GraphQL API — all management via LDAP operations or `cn=config`
   - - complex configuration: overlay ordering, ACL syntax, index tuning
@@ -786,11 +787,11 @@ follow-up decision.
 
 - **[Gitea Runner](https://docs.gitea.com/runner/)** (selected)
   - Runs jobs as ephemeral kubernetes pods (`kubernetes://` labels) — each workflow run is its own pod, scheduled by the cluster; no DinD socket, no privileged container, no per-registry host bind-mount on the runner
-  - Job pod template in `shoggoth/k3s/gitea.yaml` (`gitea-runner-templates` ConfigMap) ships the shared `git-cred-bootstrap` sidecar + `init-git-cred-perms` initContainer from `slave-dind` / `slave-term` so ssh-agent + git-credential-cache are available inside every job pod via `SSH_AUTH_SOCK=/shoggoth/git-cred/ssh_auth_sock`
+  - Job pod template in `shoggoth/k3s/gitea.yaml` (`gitea-runner-templates` ConfigMap) ships the shared `git-cred-bootstrap` sidecar + `init-git-cred-perms` initContainer used by CI and workflow pods so ssh-agent + git-credential-cache are available inside every job pod via `SSH_AUTH_SOCK=/shoggoth/git-cred/ssh_auth_sock`
   - Job pods get `app.kubernetes.io/managed-by: gitea-runner` and the runner's UUID label so the idle cleanup pass can remove orphans; the runner ServiceAccount holds no Role at all — the `gitea-runner-bootstrap-wait` Role that backed its `wait-bootstrap` initContainer is gone, because the runner reaches its own `gitea-runner-token` through a Secret volume mount and the kubelet resolves that dependency natively. No `pods` / `pods/exec` / `pods/log` verbs, no access to other secrets; a runner-pod compromise cannot wipe `ssh-slave-private-key` or `openldap-admin-password`
   - + eliminates the privileged DinD that the Gitea runner previously required (DinD stays in place for Kestra's Docker task runner)
   - + containerd pulls job images via the existing Zot mirror wiring — first cold pull still fans out to upstream registries (see Zot cons), but the runner pod itself is unaffected
-  - + job pods share the same persistent `/cache` as `slave-term` and `slave-dind` (the single `shoggoth-shared-cache` PVC in `shoggoth/k3s/shared-cache.yaml`) — pip wheels, ccache, and `CCWS_CACHE` state survive between runs; actions/cache steps reach the runner's cache server via the headless `gitea-runner` Service in this namespace
+  - + job pods share the same persistent `/cache` as sandbox pods and `slave-dind` (the single `shoggoth-shared-cache` PVC in `shoggoth/k3s/shared-cache.yaml`) — pip wheels, ccache, and `CCWS_CACHE` state survive between runs; actions/cache steps reach the runner's cache server via the headless `gitea-runner` Service in this namespace
   - + job pod runs with the project's standard hardening: `runAsNonRoot: true`, `runAsUser: 1000`, `capabilities.drop: [ALL]`, `seccompProfile: RuntimeDefault` — same shape as `external-secrets.yaml` and `reloader.yaml`
   - - docker actions, `docker://` steps, and job-container `volumes` / `credentials` are unsupported; such workflows would need a separate DinD runner
   - - secrets/job logs visible to anyone with `get pods` / `get pods/log` in the namespace while a run is active (no DinD boundary)
@@ -1155,76 +1156,262 @@ Open items:
 
 ## Notifications
 
-shoggoth's services already produce a rich event stream (Kestra executions,
+shoggoth's services produce a rich event stream (Argo Workflows,
 Gitea PR/CI webhooks, Redmine issues, OpenBao unseal events, basic-memory
-write events), but humans currently have no aggregated view — failures
-only land in OTel/Loki traces. The Kestra flow skill's `## Example prompts`
-list (originally embedded in `shoggoth/k3s/web-internal.yaml` as the
-`kestra-flow-skill.md` ConfigMap data key, now removed since the migration
-to Argo Workflows) contains a
-string used as an LLM-prompt example —
-`"Add a Slack notification task to this existing flow when any task fails"` —
-that effectively describes the same notification gap, but no `# TODO`
-comment or work-item exists in the codebase behind it; this exact gap
-remains open with no in-tree tracker.
+write events). Argo Workflows, Gitea workflow-run events, and service
+notification events are aggregated into Zulip. OTel/Loki remain observability
+backends; Loki/Grafana is not used for notification-history search.
 
-The practical posture is a **notification router** (Apprise) feeding
-**one chat platform** as the primary destination, with the chat platform
-selected per the team's threading/search needs.
+The comparison uses these requirements:
+
+- shared notification ingestion from CI, Argo Workflows, and service webhooks;
+- browser SSO through Authelia OIDC;
+- AI chat through the existing OpenAI-compatible LiteLLM gateway or LocalAI;
+- minimal application and supporting-service footprint.
+
+AI chat is an in-platform capability: a bot or plugin in the selected chat
+service calls LiteLLM and replies in the existing room or channel. Standalone
+AI chat clients are excluded because they add a service without providing the
+shared notification channel. Model inference is excluded from the
+chat-platform footprint because LocalAI model and backend requirements can
+dominate it.
+
+The practical posture is **direct Zulip ingestion** into **one shared
+stream**. Argo's global exit hook reports workflow completion, and event
+bindings submit CI and service webhook payloads. Producers call Zulip's
+incoming-webhook API directly, so no notification router is required. AI
+access uses a Zulip event-queue client in the Zulip pod pointed at LiteLLM.
+
+### Current integration status
+
+| Requirement | Shoggoth status |
+| --- | --- |
+| Service notifications | Argo workflow exit notifications and CI/service event bindings send through Zulip's incoming-webhook API |
+| Browser SSO | Authelia generic OIDC maps the email claim, enables automatic signup, and keeps open registration closed |
+| AI chat | A Zulip event-queue client in the Zulip pod calls LiteLLM's configured `shoggoth-default` model; no standalone AI chat service |
+| Chart requests | Zulip and its dependencies request 1152Mi memory and 800m CPU; the AI and Shoggoth sidecars raise the pod requests to 1216Mi and 850m. Requests are not measured usage |
+| Supporting services | Only Zulip's required PostgreSQL, Redis, RabbitMQ, and Memcached are added; notifications and AI add no Deployment or Service |
 
 ### Notification routers (fan-out)
 
-- **[Apprise](https://github.com/caronc/apprise)** (MIT, recommended)
-  - + Python + CLI; 100+ targets (Zulip, Slack, Discord, Mattermost, Teams, XMPP, email, SMS, push, webhooks)
+- **[Apprise](https://github.com/caronc/apprise)** (BSD-2-Clause, fan-out alternative)
+  - + Python + CLI; targets include Zulip, Mattermost, Nextcloud Talk, Matrix, Gotify, Slack, Discord, XMPP, email, SMS, and generic webhooks
   - + one CLI call (`apprise -t SUBJECT -b BODY --tag shoggoth`) fits the existing `slave:noble` Argo runner
   - + destinations declared in `apprise.yml`, stored in OpenBao; chat-platform choice is *not* baked into workflow code
   - - no GUI; CLI only
 - <https://ntfy.sh/> (Apache-2.0)
   - + HTTP pub-sub only, very lightweight, mobile + web clients
-  - - no thread/archive model; useful as a *secondary* destination (mobile push), not as the primary chat
+  - - no native OIDC/SAML; Authelia forward-auth plus `auth-user-header` provides proxy-level SSO only
+  - - no thread/archive model; cache is not authoritative notification history and there is no full-text room-history search
+  - - useful as a *secondary* transport, not as the primary chat destination
 - <https://gotify.net/> (MIT)
-  - + server + Android client + CLI
-  - - one-way push; same shape as ntfy with a smaller ecosystem
+  - + single Go binary or container; SQLite by default; bundled web UI
+  - + native OIDC with documented Authelia support, mandatory PKCE, and optional local-auth disable
+  - + REST ingestion and Apprise support through `gotify://` / `gotifys://`
+  - - one-way, user-scoped notification inbox; no shared team room, threads, or message text search
 
 ### Self-hosted chat platforms (CI/DevOps notifications)
 
-- **[Zulip](https://zulip.com)** (Apache-2.0, recommended)
-  - + Apache-2.0, Docker deploy (`zulip/docker-zulip`), admin console; mature bot API and incoming webhooks
-  - + **stream × topic** two-axis model is purpose-built for CI notifications: one stream per source service (`#argo`, `#gitea-pr`, `#gitea-ci`, `#redmine`, `#openbao`, `#basic-memory`, `#backup`), one topic per incident
-  - + strong search across projects; mobile + desktop clients; full message history
-  - - integrations catalog covers GitHub/GitLab/Jenkins/Sentry/etc. but **no first-party Gitea integration** — wiring goes through Apprise + generic webhooks
+- **[Zulip](https://zulip.com)** (Apache-2.0, selected)
+  - + one shared stream with topics per source or incident; strong search across persistent message history
+  - + mature bot API, incoming webhooks, and Apprise integration
+  - + Zulip bots can call LiteLLM's OpenAI-compatible endpoint and post replies; the chart co-locates an event-queue client with Zulip
+  - + generic OIDC is wired through Authelia with email-claim account linking and automatic signup
+  - + the AI event-queue client runs as a sidecar in the Zulip pod and calls LiteLLM without another Deployment or Service
+  - - requires PostgreSQL, Redis, RabbitMQ, and Memcached; none has a supported removal path
+  - - deployment can be simplified by externalizing dependencies or co-locating them on a single VM, but the dependency set remains
 - <https://mattermost.com/> (MIT server, proprietary mobile SDKs)
-  - + Slack-compatible UI; familiar to most operators; voice channels in recent versions
-  - + Apache-2.0-equivalent server, Docker deploy, broad integrations
-  - - mobile clients use proprietary SDKs
-  - - threading is bolted on to Slack channels; less native than Zulip's stream × topic for CI
-- <https://element.io/> (Apache-2.0)
-  - + Matrix is federated (server-to-server); E2EE by default for rooms; rich mobile clients
-  - + bridging to Slack/Discord/XMPP/IRC available
-  - - persistent thread/search UX is not as first-class as Zulip
+  - + native generic OpenID Connect, with Authelia listed among supported providers
+  - + PostgreSQL full-text message search, incoming webhooks, bot REST API, and Apprise integration
+  - + bots can call LiteLLM's OpenAI-compatible endpoint and post replies into a channel
+  - + one shared channel matches the notification-room requirement
+  - - application plus PostgreSQL is operationally simpler than Zulip's dependency set, but still medium-weight
+  - - channel threading is less native than Zulip's stream × topic model
+- **[Nextcloud Talk](https://nextcloud.com/talk/)** (AGPL-3.0)
+  - + native OIDC through Nextcloud `user_oidc`; Authelia integration is documented
+  - + persistent conversation history, Apprise integration, and a bot-send REST API
+  - + a Talk bot can call LiteLLM and return AI replies in a conversation
+  - + incremental cost is low when Nextcloud already exists
+  - - requires the Nextcloud web/database stack and usually a TURN server
+  - - `allow_multiple_user_backends=0` forces the OIDC redirect, but `?direct=1` preserves a regular-login route
+  - - product-level message search is advertised; exact room-history search semantics should be validated against the Chat API
+- **[Element Web](https://element.io/)** with Synapse or Matrix Authentication Service (AGPL-3.0)
+  - + Synapse supports native OIDC and has a documented Authelia integration; MAS also documents Authelia
+  - + Cinny is a stable browser client; Apprise, Hookshot, and Matrix bot APIs provide notification ingestion
+  - + Matrix bots or application services can call LiteLLM and post AI replies to a room
+  - - Synapse plus PostgreSQL is medium-weight; MAS adds another service when used
+  - - room search is homeserver-local, visibility-filtered, and cannot search end-to-end encrypted ciphertext
 - <https://rocket.chat/> (SSPL newest / MIT older)
-  - + Slack-compatible + customer-support livechat built in (omnichannel routing)
-  - - SSPL license restricts SaaS distribution; redeploy-the-license checks apply
+  - + Slack-compatible UI, MongoDB text search, incoming webhooks, and bot APIs
+  - + bots or apps can call LiteLLM's OpenAI-compatible endpoint
+  - - generic OpenID Connect is configured through Custom OAuth, which is unavailable on Community workspaces
+  - - MongoDB and the commercial authentication features make it less attractive for this stack
+- **[Stoat](https://github.com/stoatchat/self-hosted)** (AGPL-3.0-family)
+  - + browser client, channel-scoped MongoDB text search, webhooks, bot API, and Apprise integration
+  - + bots can call LiteLLM's OpenAI-compatible endpoint
+  - - no shipped OIDC, SAML, or LDAP login and no password-disable switch
+  - - self-hosting requires MongoDB, Redis/Valkey, RabbitMQ, object storage, and multiple application services
+- **[Novu](https://docs.novu.co/community/self-hosting-novu/overview)** (MIT core, proprietary enterprise packages)
+  - + notification dashboard, embeddable inbox, REST event API, and outbound webhooks
+  - - self-hosted authentication is email/password only; OIDC/SAML is a Novu Cloud Enterprise feature
+  - - requires MongoDB, Redis, and S3-compatible object storage; operationally heavy and not a chat platform
+- **[Twake Chat](https://github.com/linagora/twake-on-matrix)** (AGPL-3.0-family)
+  - + Matrix client; inherits Synapse OIDC, Authelia support, and room-search behavior
+  - - not a standalone chat server; requires a Matrix homeserver and identity stack
+  - - production self-hosting topology and the current browser build need validation
+
+### Requirement comparison
+
+Authelia provides an OIDC provider. Native SSO means the browser redirects
+to the identity provider and the application validates the result before
+creating its own session. Proxy forward-auth, password injection,
+JWT-as-password, and LDAP password forms are not equivalent.
+
+Mattermost, Nextcloud Talk, Synapse/MAS, and Gotify explicitly document
+Authelia. Zulip's generic OIDC path is wired to Authelia with the completion
+callback and email claim configured. Rocket.Chat implements generic OIDC
+through Custom OAuth, which is unavailable on Community workspaces.
+
+| Platform | Native browser SSO | Authelia fit | Search/history | Notification integration | AI via LiteLLM/LocalAI | Assessment |
+| --- | --- | --- | --- | --- | --- | --- |
+| **[Zulip](https://zulip.readthedocs.io/en/latest/production/authentication-methods.html)** | Generic OIDC, SAML, social providers, LDAP, `REMOTE_USER` | Generic OIDC wired through Authelia | Strong persistent message search | Direct incoming-webhook API, Argo event bindings, bot API | Zulip event-queue client in the Zulip pod; no standalone chat AI service | Selected and wired; PostgreSQL + Redis + RabbitMQ + Memcached |
+| **[Mattermost](https://docs.mattermost.com/administration-guide/onboard/sso-openid-connect)** | Generic OIDC, SAML, LDAP, GitLab, Google, Entra ID | Explicitly listed among OIDC providers | PostgreSQL full-text message search | Apprise, incoming webhooks, bot REST API | Bot REST API; custom bot required | Application + PostgreSQL; best complete alternative |
+| **[Nextcloud Talk](https://www.authelia.com/integration/openid-connect/clients/nextcloud/)** | OIDC through Nextcloud `user_oidc` | Documented | Persistent history; search advertised, API semantics need validation | Apprise, Talk bot API | Talk bot; custom bot/plugin required | Full Nextcloud + database + usually TURN; conditional |
+| **[Element Web](https://element-hq.github.io/matrix-authentication-service/setup/sso.html) with Synapse/MAS** | OIDC through Synapse or MAS | Documented for Synapse and MAS | Homeserver-local search; no E2EE ciphertext search | Apprise, Hookshot, Matrix bots/application services | Matrix bot or application service; custom bridge required | Synapse + PostgreSQL; MAS optional; medium weight |
+| **[Rocket.Chat](https://docs.rocket.chat/docs/openid-connect)** | Custom OAuth/OIDC, SAML, CAS, LDAP | Protocol-compatible; not explicitly documented | MongoDB text search | Incoming webhooks, bot APIs | Bot or app; custom integration required | Application + MongoDB; Community SSO gap |
+| **[Gotify](https://gotify.net/docs/oidc)** | Native OIDC with PKCE | Documented | Persistent history; no message text search | Apprise, REST `POST /message` | None; not a shared chat client | Single service + SQLite; not shared chat |
+| **[ntfy](https://docs.ntfy.sh/config/)** | No native OIDC/SAML | Proxy-only through forward-auth | Cache-oriented; no full-text room-history search | Apprise, HTTP publishing, webhook templates | None; not a shared chat client | Single service; fails native SSO, search, and shared chat |
+| **[Novu](https://docs.novu.co/community/self-hosted-and-novu-cloud)** | None in self-hosted edition | Proxy-only for self-hosted | Persistent history; no documented full-text search | REST events, outbound webhooks | None; not a chat client | MongoDB + Redis + object storage; heavy |
+| **[Stoat](https://developers.stoat.chat/developers/api/authentication/)** | No shipped OIDC/SAML/LDAP | Unsupported | Channel-scoped MongoDB text search | Apprise, webhooks, bot API | Bot API; custom bot required | MongoDB + Redis/Valkey + RabbitMQ + object storage + application services; heavy |
+| **Waddle** | OIDC/OAuth2 public-PKCE schema | Inferred, not documented | Integrated search advertised; production readiness uncertain | Generic notification ingestion unverified | Unverified | Pre-launch; footprint unverified |
+| **XMPP browser clients** | No turnkey native browser OIDC | Custom bridge required | Server-dependent; see XMPP analysis | Apprise XMPP or custom components | Custom component or bot; no turnkey SSO | Server-dependent; not a drop-in replacement |
+
+### Lightweight-option verdict
+
+No lightweight option meets all requirements: native browser OIDC, shared
+notification ingestion, AI access through LiteLLM or LocalAI, and minimal
+supporting services.
+
+- **Mattermost** is the best complete chat replacement. It has native OIDC,
+  Authelia support, PostgreSQL full-text search, webhook/bot/Apprise
+  integration, and a bot path to LiteLLM without requiring Zulip's
+  Redis/RabbitMQ/Memcached dependencies.
+- **Zulip** remains the best topic-oriented notification room and now meets
+  the SSO, notification, and in-channel AI requirements. It is not minimal:
+  PostgreSQL, Redis, RabbitMQ, and Memcached are mandatory, and the AI bot
+  shares the Zulip pod to avoid another supporting service.
+- **Nextcloud Talk** is the best conditional option when Nextcloud already
+  exists. Its OIDC and Authelia integration are documented, its bot API can
+  call LiteLLM, but the surrounding Nextcloud stack and search semantics must
+  be accepted.
+- **Synapse + Cinny** is the best Matrix option. SSO, notification bots, and
+  search are viable, but the deployment is medium-weight, AI requires a bot or
+  application service, and search cannot cover encrypted ciphertext.
+- **Gotify** is the closest lightweight native-SSO inbox. It fails the shared
+  room, full-text history-search, and AI-chat requirements, so it is not a chat
+  replacement.
+- **ntfy** is the lightest transport, but Authelia protection is proxy-only and
+  history, search, shared-room, and AI-chat support are insufficient for the
+  primary destination.
+- **Standalone AI chat clients** are excluded: they add a service without
+  providing the shared notification room. AI must run through a bot or plugin
+  in the selected chat service.
+- **Novu**, **Stoat**, and **Waddle** do not close the gap: self-hosted Novu
+  lacks OIDC, Stoat lacks OIDC, and Waddle remains pre-launch with unverified
+  Authelia interoperability and production readiness.
 
 ### XMPP / Jabber (federated alternative)
 
-- <https://prosody.im/> (MIT/X11, recommended among XMPP servers)
-  - + MIT; ships in Debian/Ubuntu; lightweight Lua module API
-  - + mature XEP support: MUC (rooms), MAM (history), PubSub (fan-out), OMEMO (E2EE), MUC sub (room topics)
-  - + actively maintained (13.x line shipped 2026); most-used Prosody deployment is `meet.jit.si` (Jitsi)
-  - + same Prosody instance can back Jitsi Meet if shoggoth later adds audio/video
-  - - channel-style threading in the Zulip sense is built from MUC + MUC sub; workable but not first-class
-  - - mobile clients vary (Conversations, Gajim, Dino, Monal) — pick-and-test rather than get one polished triple
-  - - Apprise reaches XMPP through a server-side XMPP bot, not a plain incoming webhook
-- <https://github.com/igniterealtime/Openfire> (Apache 2.0)
-  - + Java XMPP server; admin web UI; long-running enterprise deployments
-  - - Java overhead; community-maintained only; less momentum than Prosody
-- <https://github.com/processone/ejabberd> (GPL-2.0)
-  - + Erlang XMPP server; very high concurrency; commercial MongooseIM fork exists
-  - - GPL-2.0 (not MIT/Apache); MongooseIM is AGPL-3.0
-- <https://github.com/tigase/tigase-server> (AGPL-3.0)
-  - + Java XMPP server with cluster-friendly design
-  - - AGPL-3.0; heavier configuration footprint
+XMPP provides the one-room model through a persistent MUC, but browser access,
+archive search, and identity integration are separate selections. Loki/Grafana
+is not a room-history search backend and is excluded from this design.
+
+#### Room-history search
+
+| Option | Search behavior | Assessment |
+| --- | --- | --- |
+| **Prosody (MIT/X11) + MAM** | MAM filters and pagination; no native message-body full-text search | Lightweight server, but unsuitable when authoritative room-history search is mandatory |
+| **ejabberd (GPL-2.0) + MySQL** | Native full-text MAM search, including MUC archives, through XEP-0431 | Simplest native server-side search option |
+| **ejabberd + PostgreSQL/Mnesia/SQLite/MSSQL** | No native message-body full-text search | No search advantage over Prosody |
+| **MongooseIM (AGPL-3.0) + Elasticsearch** | Authoritative server-side full-text MAM search | Strongest open-source search option; heavier operational footprint |
+| **Openfire (Apache-2.0) + Monitoring plugin** | Lucene-based archive search, including MUC | Integrated Java/admin option |
+| **Movim + PostgreSQL** | Full-text search over messages synchronized into Movim's local database | Useful browser search, but not an authoritative search of the server MAM archive |
+| **Waddle** | Integrated XEP-0431 search advertised | Only integrated search/SSO candidate found, but pre-launch with conflicting production-readiness evidence |
+
+XEP-0431 is Deferred and matching semantics are implementation-defined. MySQL
+full-text search also applies tokenizer, minimum-token, and stopword rules.
+The exact client/server pair must be tested with representative notification
+text.
+
+#### Browser clients
+
+- **[Fluux Messenger](https://github.com/processone/fluux-messenger)** supports
+  server-side XEP-0431 MAM search, but no native OIDC/OAuth login was found.
+- **[Xabber Web](https://www.xabber.com/)** supports server-side text search,
+  including ejabberd-style queries, but no OIDC flow.
+- **[Converse.js](https://conversejs.org/)** has the strongest generic web
+  integration ecosystem. Its stable UI has no full-text archive search; the
+  development branch exposes a headless `searchArchive` API that requires both
+  MAM and XEP-0431 support and can scope a query by JID. No stock browser search
+  UI or native OIDC authorization-code flow was found.
+- **[Movim](https://movim.eu/)** provides local PostgreSQL full-text search over
+  synchronized messages, not direct server-archive search, and has no native
+  OIDC login.
+- **Prose** synchronizes and paginates MAM archives, but no XEP-0431 full-text
+  search or native OIDC flow was found.
+- **XOWS** paginates MAM history, but no XEP-0431 full-text search or native
+  OIDC flow was found.
+- **Waddle** advertises integrated search and defines OIDC/OAuth2 public-PKCE
+  configuration, but remains pre-launch. Authelia interoperability is inferred,
+  and production readiness of durable history and search is unverified.
+
+#### True SSO
+
+For this design, true SSO means the browser obtains an Authelia access token
+through authorization code + PKCE, the XMPP session uses SASL `OAUTHBEARER`,
+and the XMPP server validates the token through Authelia UserInfo or
+introspection before mapping stable `iss` + `sub` identity to a JID. TLS is
+mandatory; shoggoth's internal CA can be reused.
+
+The following do not satisfy that definition:
+
+- Authelia forward-auth around the browser UI;
+- returning an XMPP password from an authenticated web endpoint;
+- JWT-as-password authentication;
+- anonymous BOSH prebind;
+- an Authelia-authenticated backend creating a BOSH session without XMPP
+  OAuth token validation;
+- MongooseIM's proprietary SASL `X-OAUTH`, whose tokens are issued and
+  validated by MongooseIM rather than an external OIDC provider.
+
+Existing building blocks:
+
+- **Prosody [`mod_auth_oauth_external`](https://modules.prosody.im/mod_auth_oauth_external.html)**
+  is the closest generic implementation. It supports `OAUTHBEARER` and
+  external UserInfo/introspection validation, but is Alpha, is not explicitly
+  tested with Authelia, requires stable claim-to-JID mapping and account
+  provisioning, and needs its ROPC path disabled. A browser OIDC
+  authorization-code flow is still required.
+- **[`oidc-xmpp/openfire-oidc`](https://codeberg.org/oidc-xmpp/openfire-oidc)**
+  is a proof of concept using nonstandard SASL `OAUTH2` and a custom Smack
+  library, not a production `OAUTHBEARER` integration.
+- **MongooseIM** provides proprietary `X-OAUTH`, PLAIN-based external script
+  authentication, JWT-as-password, and TLS-certificate `EXTERNAL`; none is
+  external OIDC `OAUTHBEARER`.
+- **Conversations** implements authorization code + PKCE and `OAUTHBEARER`,
+  but requires dynamic client registration, a nonempty client secret,
+  SASL2/FAST, and is not a browser client. Authelia does not match those
+  requirements as-is.
+- **Jitsi + Keycloak** is a Jitsi-specific JWT recipe, not general XMPP SSO
+  and not an Authelia integration.
+- **Waddle** defines OIDC/OAuth2 public-PKCE configuration and advertises
+  XEP-0431 search through a Waddle-specific session-to-XMPP bridge. Authelia
+  interoperability is inferred rather than documented, and production
+  readiness remains unverified.
+
+No maintained, turnkey Authelia-to-XMPP true-SSO integration was found.
+Tigase remains a general Java/cluster XMPP option, but no combined search/SSO
+advantage was established.
 
 ### IM backend (embeddable chat, not a Slack replacement)
 
@@ -1246,19 +1433,33 @@ selected per the team's threading/search needs.
 
 ### Layered posture for shoggoth
 
-The intended posture (no chat platform deployed today):
+The deployed posture:
 
-1. **Apprise** as the fan-out router inside each Argo task runner (`slave:noble`); tag config in OpenBao as `shoggoth/apprise/tags.yml`
-2. **Zulip** as the first destination — one stream per source service, one topic per incident; this addresses the notification gap noted above (no in-tree TODO exists at `web-internal.yaml:669` — only an LLM-prompt example string that was once in the deleted `kestra-flow-skill.md` ConfigMap data key).
-3. **`shoggoth.py` extension** — new step `setup_notification_streams` (alongside `setup_argo_webhooks`) to provision the stream set on first bringup
-4. **`main_shoggoth_maintenance.yml` extension** — a final task running `apprise --tag shoggoth ...` after each maintenance step; same runner, same OTel env block, no edits to existing tasks
-5. **`onFailure` notification tasks** on `gitea-pr-update`, `gitea-ci-failure`, `redmine-task-processor` — flows where the deleted kestra-flow-skill example prompt expected a Slack-style task
-6. Apprise tag config in OpenBao (`shoggoth/apprise/tags.yml`) keeps the chat-platform choice swappable: switching to Mattermost or XMPP later is a one-config change, not a refactor of Argo Workflows
+- **Zulip** is included in the shoggoth chart with its required PostgreSQL,
+  Redis, RabbitMQ, and Memcached services. All notifications share the
+  provisioned `notifications` stream.
+- **Argo workflow exit notifications** use a global lifecycle hook, so workflow
+  completion is reported without editing each workflow template.
+- **CI and service events** arrive through Argo event bindings and use the same
+  Zulip incoming-webhook API as workflow notifications. No Apprise process or
+  destination configuration is deployed.
+- **Authelia OIDC** authenticates Zulip users, maps the stable email claim, and
+  creates accounts automatically while open registration remains closed.
+- **AI chat** runs as a Zulip event-queue client in the Zulip pod. Its bot user
+  has Zulip's outgoing-webhook type, but the client receives events through
+  Zulip's event queue and opens no listening socket. It calls
+  `http://litellm:80/v1/chat/completions` with the configured `shoggoth-default`
+  model and replies in the private `ai` stream. It adds no Deployment or
+  Service.
+- **Resource isolation** keeps AI chat out of the notification path and adds
+  only the sidecar's 32Mi memory and 25m CPU requests to the Zulip pod.
 
 Open items:
-- pick Zulip vs Mattermost vs XMPP+Prosody based on team preference; Apprise stays as the bus regardless
-- confirm whether local LDAP users need to be mirrored into the chat platform; OpenBao already stores the admin token per service so the same flow can be reused
-- if audio/video incident response is later wanted, pair Prosody (XMPP) with Jitsi Meet — Prosody can serve both the chat and the Jitsi signaling
+- validate Zulip provisioning, OIDC login, notification delivery, and AI replies on a live cluster
+- measure actual Zulip resource use; if its dependency weight is unacceptable, evaluate Mattermost as the closest complete replacement
+- evaluate Gotify only if a one-way inbox is acceptable; shared delivery and authoritative text search remain unresolved
+- do not replace Zulip with XMPP until authoritative room-history search and true Authelia OIDC SSO are both demonstrated
+- if audio/video incident response is later wanted, evaluate Jitsi separately; its internal XMPP signaling does not solve notification history or SSO
 
 # Agentic Workflows
 
@@ -1864,9 +2065,9 @@ second.
     branch, no upstream to be in sync with. Works on a dirty tree
     mid-refactor.
   - + `file` targets use `matchpattern`/`replacepattern`, so a bump is a
-    surgical regex replacement rather than a YAML re-serialisation — the
-    comment-heavy `values.yaml` and `ansible/requirements.yml` come out
-    byte-identical apart from the tag.
+    surgical regex replacement rather than a YAML re-serialisation, keeping
+    comment-heavy files such as `values.yaml` byte-identical apart from the
+    tag.
   - + `file.content = reg.ReplaceAllString(...)` is a *global* replacement, so
     the three identical `external-secrets` lines and the two `angie` lines
     across two files are one target each, not three and two.
@@ -1892,12 +2093,12 @@ second.
     `--rm` container. That image
     does carry curl, git and a shell, so what keeps the pipeline off the
     network is the manifest rather than the base: `make/updatecli.yaml`
-    declares no `shell` or `git` resource and disables `scms.local`
-    outright, and its four action-version sources are the only ones that
-    touch the network at all. A new `source:` of another kind has to be
-    checked against that.
-  - - **the honest cost: 41 `sources` + 42 `targets` (655 lines) for this
-    tree**, against Renovate's two-line `extends` plus two `customManagers`.
+    declares no `shell` or `git` resource and disables `scms.local` outright;
+    its `gittag` sources read public remotes and its registry sources read
+    public registries. A new `source:` of another kind has to be checked
+    against that.
+  - - **the honest cost: a `source` and `target` declaration for every managed
+    pin**, against Renovate's two-line `extends` plus two `customManagers`.
     One source per image is not optional — a source emits one version, and a
     target consumes exactly one `sourceid`.
   - - **no submodule support, and no way to bolt it on.** A submodule pointer
@@ -1917,11 +2118,9 @@ second.
     alternative — vendoring the CRDs and downloading them from a `make`
     target — was rejected because it hides CRD schema changes inside a
     generated file instead of a submodule bump.
-  - - no Ansible Galaxy datasource. The two collections are read with
-    `gittag` + `lsremote` against `ansible-collections/*.git` instead, which
-    works because those repos' git tags match the Galaxy versions exactly
-    (`2.2.2`, `6.6.0`); `kubernetes.core` publishes no GitHub releases at all,
-    so `githubrelease` is not even an option.
+  - - Ansible collection pins in `ansible/requirements.yml` are maintained
+    manually and deliberately remain outside Updatecli, so a major
+    collection upgrade requires explicit review.
   - - the four GitHub Action pins need `gittag` + `regex/semver` with
     `regex: '^v([0-9]+)$'`: GitHub *releases* do not carry the moving major
     tags (`v7`, `v4`), only the full versions, so `githubrelease` would report

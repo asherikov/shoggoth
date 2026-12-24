@@ -1,7 +1,7 @@
 ---
 # command-handler — invoked by every webhook flow (gitea-pr-update,
-# gitea-pr-merged, redmine-task-processor; gitea-ci-failure
-# intentionally unregistered) via WorkflowEventBinding.
+# gitea-pr-merged, gitea-ci-failure, redmine-task-processor) via
+# WorkflowEventBinding.
 #
 # Single-flight, one shoggoth.py invocation per webhook. The workflow is a
 # two-step DAG:
@@ -28,7 +28,7 @@
 #      and emits argo outputs:
 #
 #        * ``command`` — the original command string (``pr-update``,
-#          ``task``, ``pr-merged``). Echoed back so the worker's
+#          ``task``, ``ci-failure``, ``pr-merged``). Echoed back so the worker's
 #          argv still carries the command name unchanged.
 #        * ``should_run_worker`` — ``"true"`` / ``"false"``. The
 #          DAG ``when:`` clause on the worker step gates on this.
@@ -50,7 +50,7 @@
 # Args (from the binding):
 #   script:   script to invoke (always shoggoth.py)
 #   command:  the original subcommand (``pr-update`` / ``task`` /
-#             ``pr-merged``). ``sandbox`` and ``help`` have no
+#             ``ci-failure`` / ``pr-merged``). ``sandbox`` and ``help`` have no
 #             binding-level command of their own: the single
 #             gitea-pr-update binding always passes ``"pr-update"``
 #             and the dispatcher's ``_handle_pr_update``
@@ -107,9 +107,13 @@ spec:
     parameters:
     - name: command
       value: "pr-update"
+    - name: SHOGGOTH_WORKFLOW_RETRY_LIMIT
+      value: "0"
     - name: task_id
       value: ""
     - name: payload
+      value: ""
+    - name: SHOGGOTH_NOTIFICATION_COMMAND
       value: ""
     # The ConfigMap-bound parameters below are required because
     # the submit-time validator (workflow/validate/validate.go,
@@ -164,6 +168,9 @@ spec:
           name: shoggoth-workflow-config
           key: SHOGGOTH_AGENT_TIMEOUT
   activeDeadlineSeconds: 14400
+  retryStrategy:
+    limit: "{{workflow.parameters.SHOGGOTH_WORKFLOW_RETRY_LIMIT}}"
+    retryPolicy: OnFailure
   # No workflow-level synchronization here -- the dispatcher
   # step (shoggoth_tools:host) is intentionally unconstrained
   # so multiple webhooks can validate in parallel. The
@@ -306,6 +313,9 @@ spec:
       - name: should_run_worker
         valueFrom:
           path: /tmp/dispatch-should-run-worker
+      - name: result
+        valueFrom:
+          path: /tmp/dispatch-result
     serviceAccountName: shoggoth-sandbox-spawner
     container:
       image: asherikov/shoggoth_tools:host
@@ -324,6 +334,8 @@ spec:
       - name: OTEL_EXPORTER_OTLP_ENDPOINT
         value: "http://otelcol:4318"
       - name: GITEA_PAYLOAD
+        value: "{{inputs.parameters.payload}}"
+      - name: ZULIP_PAYLOAD
         value: "{{inputs.parameters.payload}}"
       - name: SHOGGOTH_DOMAIN
         value: "{{workflow.parameters.SHOGGOTH_DOMAIN}}"

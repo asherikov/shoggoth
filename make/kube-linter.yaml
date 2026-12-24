@@ -355,9 +355,6 @@ customChecks:
 #                                    NAME, so a path is reported as one.
 #   host-network                      3 Deployments: registry, web-external,
 #                                    wireguard. Each binds a host port.
-#   job-ttl-seconds-after-finished     The openbao-bootstrap Job. The other
-#                                    three set 600. This one is a defect,
-#                                    not a decision — see the note below.
 #   no-read-only-root-fs              54 of 61 containers. The 7 that do set
 #                                    it are the ESO operator trio, gadget,
 #                                    headroom, reloader and secret-purge.
@@ -403,10 +400,6 @@ customChecks:
 # no-anti-affinity in particular is a guard rather than noise: it only
 # fires at replicas >= 2, and every Deployment and StatefulSet here sets 1.
 #
-# The openbao-bootstrap gap is left visible rather than papered over. It is
-# the one exclusion that is a defect and not a decision: it is excluded so
-# the gate is green, and written down so the next person reading this file
-# knows to fix templates/openbao-bootstrap.yaml instead of the config.
 checks:
   include:
     - dangling-networkpolicy
@@ -415,7 +408,6 @@ checks:
     - drop-net-raw-capability
     - env-var-secret
     - host-network
-    - job-ttl-seconds-after-finished
     - no-read-only-root-fs
     - privilege-escalation-container
     - privileged-container

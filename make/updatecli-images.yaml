@@ -16,18 +16,13 @@
 # runs from a lower id to a higher one in the order below, so it cannot form
 # a loop.
 #
-# Every source is `gittag` with `lsremote`, the same kind the other config
-# uses for the actions and the collections: one source kind covers all six,
-# and `git ls-remote` needs no clone. The Python packages are pinned from
-# their git tags rather than from a package registry because each project's
-# release tag is the version pip installs — ansible/ansible v2.22.0 is
-# ansible-core 2.22.0, mingrammer/diagrams v0.25.1 is diagrams 0.25.1 — so
-# the tag and the pin are the same number.
+# The Go binaries are pinned from their Git release tags with `gittag` and
+# `lsremote`. Their `regex/semver` filters compare the captured version but
+# preserve the original tag, including its leading `v`, in the source output.
 #
-# The `regex/semver` versionfilter carries a capture group for the bare
-# version, so the source emits `0.8.3` and the target's `replacepattern`
-# supplies the `v` prefix the ARG line needs. Without the group updatecli
-# would emit the whole tag and the ARG would end up `v`-less.
+# The Python packages are pinned from PyPI, matching pip's package resolver.
+# Their `pep440` filters prefer stable, non-yanked releases and emit bare
+# versions without a leading `v`.
 #
 # The base image's own packages — helm, kubectl, graphviz, python3, and the
 # py3-* packages the stage's apk list carries — are NOT here. They are
@@ -48,6 +43,7 @@ sources:
       lsremote: true
       versionfilter:
         kind: regex/semver
+        pattern: '*'
         regex: '^v([0-9]+\.[0-9]+\.[0-9]+)$'
   updatecli:
     kind: gittag
@@ -56,39 +52,36 @@ sources:
       lsremote: true
       versionfilter:
         kind: regex/semver
+        pattern: '*'
         regex: '^v([0-9]+\.[0-9]+\.[0-9]+)$'
   ansible-core:
-    kind: gittag
+    kind: pypi
     spec:
-      url: https://github.com/ansible/ansible.git
-      lsremote: true
+      name: ansible-core
       versionfilter:
-        kind: regex/semver
-        regex: '^v([0-9]+\.[0-9]+\.[0-9]+)$'
+        kind: pep440
+        pattern: '*'
   kubediagrams:
-    kind: gittag
+    kind: pypi
     spec:
-      url: https://github.com/philippemerle/KubeDiagrams.git
-      lsremote: true
+      name: KubeDiagrams
       versionfilter:
-        kind: regex/semver
-        regex: '^v?([0-9]+\.[0-9]+\.[0-9]+)$'
+        kind: pep440
+        pattern: '*'
   diagrams:
-    kind: gittag
+    kind: pypi
     spec:
-      url: https://github.com/mingrammer/diagrams.git
-      lsremote: true
+      name: diagrams
       versionfilter:
-        kind: regex/semver
-        regex: '^v?([0-9]+\.[0-9]+\.[0-9]+)$'
+        kind: pep440
+        pattern: '*'
   hiearch:
-    kind: gittag
+    kind: pypi
     spec:
-      url: https://github.com/asherikov/hiearch.git
-      lsremote: true
+      name: hiearch
       versionfilter:
-        kind: regex/semver
-        regex: '^v?([0-9]+\.[0-9]+\.[0-9]+)$'
+        kind: pep440
+        pattern: '*'
 
 targets:
   kube-linter:
@@ -96,7 +89,7 @@ targets:
     sourceid: kube-linter
     spec:
       file: shoggoth/data/dockerfiles/tools
-      matchpattern: '(ARG KUBE_LINTER_VERSION=v)[0-9.]+'
+      matchpattern: '(ARG KUBE_LINTER_VERSION=)\S+'
       replacepattern: '${1}{{ source "kube-linter" }}'
   updatecli:
     kind: file
@@ -105,7 +98,7 @@ targets:
       - target#kube-linter
     spec:
       file: shoggoth/data/dockerfiles/tools
-      matchpattern: '(ARG UPDATECLI_VERSION=v)[0-9.]+'
+      matchpattern: '(ARG UPDATECLI_VERSION=)\S+'
       replacepattern: '${1}{{ source "updatecli" }}'
   ansible-core:
     kind: file
@@ -114,7 +107,7 @@ targets:
       - target#updatecli
     spec:
       file: shoggoth/data/dockerfiles/tools
-      matchpattern: '(ARG ANSIBLE_CORE_VERSION=)[0-9.]+'
+      matchpattern: '(ARG ANSIBLE_CORE_VERSION=)\S+'
       replacepattern: '${1}{{ source "ansible-core" }}'
   kubediagrams:
     kind: file
@@ -123,7 +116,7 @@ targets:
       - target#ansible-core
     spec:
       file: shoggoth/data/dockerfiles/tools
-      matchpattern: '(ARG KUBEDIAGRAMS_VERSION=)[0-9.]+'
+      matchpattern: '(ARG KUBEDIAGRAMS_VERSION=)\S+'
       replacepattern: '${1}{{ source "kubediagrams" }}'
   diagrams:
     kind: file
@@ -132,7 +125,7 @@ targets:
       - target#kubediagrams
     spec:
       file: shoggoth/data/dockerfiles/tools
-      matchpattern: '(ARG DIAGRAMS_VERSION=)[0-9.]+'
+      matchpattern: '(ARG DIAGRAMS_VERSION=)\S+'
       replacepattern: '${1}{{ source "diagrams" }}'
   hiearch:
     kind: file
@@ -141,5 +134,5 @@ targets:
       - target#diagrams
     spec:
       file: shoggoth/data/dockerfiles/tools
-      matchpattern: '(ARG HIERARCH_VERSION=)[0-9.]+'
+      matchpattern: '(ARG HIERARCH_VERSION=)\S+'
       replacepattern: '${1}{{ source "hiearch" }}'

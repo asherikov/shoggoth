@@ -62,6 +62,12 @@ Secret; `templates/<name>-push.yaml` mirrors it back. The shape is fixed:
   whose value comes from a file (`.shoggoth.private/…`) is mirrored into
   OpenBao by the same phase instead, and the file stays authoritative.
 
+Zulip's PostgreSQL and RabbitMQ credentials are projected into
+`zulip-db-secrets` with `refreshPolicy: CreatedOnce`. Their StatefulSets do not
+watch that Secret because restarting an initialized database does not apply a
+new password. Rotate those passwords in the databases first, then update the
+Secret; Zulip watches it and reloads.
+
 ## Secret dependencies are native
 
 A pod that needs a Kubernetes Secret declares it the way Kubernetes is meant

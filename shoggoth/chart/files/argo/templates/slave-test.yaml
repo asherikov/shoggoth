@@ -48,6 +48,8 @@ spec:
   # its podSpecPatch.
   arguments:
     parameters:
+    - name: SHOGGOTH_NOTIFICATION_COMMAND
+      value: "slave test"
     - name: SHOGGOTH_DOMAIN
       valueFrom:
         configMapKeyRef:

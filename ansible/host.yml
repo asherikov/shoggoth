@@ -189,7 +189,7 @@
     # and not to the deploy.
     - name: Pull the registry image on the host
       ansible.builtin.command:
-        cmd: /run/current-system/sw/bin/k3s ctr images pull ghcr.io/project-zot/zot:v2.1.23
+        cmd: /run/current-system/sw/bin/k3s ctr images pull ghcr.io/project-zot/zot:v2.1.24
       register: shoggoth_host_zot
       become: true
       # `k3s ctr`, not `ctr`: the containerd socket the k3s unit owns is

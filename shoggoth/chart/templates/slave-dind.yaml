@@ -6,7 +6,7 @@
   documented in its own file.
 
   The /cache persistent storage is shared across CI consumers
-  (gitea-runner job pods and slave-term). See templates/shared-cache.yaml
+  (gitea-runner job pods and sandbox pods). See templates/shared-cache.yaml
   for the PVC definition.
 */}}
 {{- if (include "shoggoth.isServiceEnabled" (list . "slave-dind")) }}
@@ -173,7 +173,7 @@ spec:
         securityContext:
           runAsUser: 1000
       - name: dind
-        image: docker:29.9.3-dind
+        image: docker:29.10.2-dind
         imagePullPolicy: IfNotPresent
         securityContext:
           privileged: true

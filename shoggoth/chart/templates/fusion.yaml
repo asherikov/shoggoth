@@ -103,7 +103,7 @@ spec:
       automountServiceAccountToken: false
       containers:
       - name: fusion
-        image: ghcr.io/0x2e/fusion:1.3.0
+        image: ghcr.io/0x2e/fusion:1.3.2
         imagePullPolicy: IfNotPresent
         env:
         # Pinned to 80 so the Service needs no port remapping — the same

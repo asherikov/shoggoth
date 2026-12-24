@@ -161,7 +161,7 @@ spec:
       initContainers: []
       containers:
       - name: loki
-        image: grafana/loki:3.7.10
+        image: grafana/loki:3.7.11
         imagePullPolicy: IfNotPresent
         securityContext:
           runAsUser: 0

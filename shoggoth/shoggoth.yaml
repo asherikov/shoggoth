@@ -65,3 +65,6 @@ gitea:
 
 github:
   tokenFileRef: /shoggoth/private/github-token.txt
+
+zulip:
+  administrator: admin@s.local

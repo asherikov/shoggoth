@@ -45,7 +45,7 @@ clusters:
 nodes:
   ExternalSecret/external-secrets.io/v1:
     scope: Namespaced
-    custom_icon: make/kube-diagrams-icons/ExternalSecret.png
+    diagram_node_classname: diagrams.k8s.podconfig.Secret
     nodes: |
       secret_name = query_path(resource, "spec.target.name")
       if secret_name is not None:
@@ -134,6 +134,6 @@ nodes:
 
   SecretStore/external-secrets.io/v1:
     scope: Namespaced
-    custom_icon: make/kube-diagrams-icons/SecretStore.png
+    diagram_node_classname: diagrams.k8s.others.CRD
   SecretStore/external-secrets.io/v1alpha1: SecretStore/external-secrets.io/v1
   SecretStore/external-secrets.io/v1beta1: SecretStore/external-secrets.io/v1

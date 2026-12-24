@@ -36,6 +36,12 @@ edges:
       arrowsize: "0"
       penwidth: "0"
 
+  - link: [otelcol/shoggoth/DaemonSet/apps/v1, internet, shoggoth_layout_ai_internet]
+    tags: [shoggoth_vpn_ai_layout]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+
   - link: [client_browser, shoggoth_client_anchor, shoggoth_layout_client_browser]
     tags: [shoggoth_vpn_ui_layout]
     style_notag: shoggoth_layout_link
@@ -67,11 +73,6 @@ edges:
     style_notag: shoggoth_layout_link
     graphviz:
       constraint: true
-  - link: [shoggoth_client_anchor, slave-term/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_slave_term]
-    tags: [shoggoth_vpn_ui_layout]
-    style_notag: shoggoth_layout_link
-    graphviz:
-      constraint: true
   - link: [shoggoth_client_anchor, cdash/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_cdash]
     tags: [shoggoth_vpn_ui_layout]
     style_notag: shoggoth_layout_link
@@ -83,6 +84,11 @@ edges:
     graphviz:
       constraint: true
   - link: [shoggoth_client_anchor, fusion/shoggoth/Deployment/apps/v1, shoggoth_layout_anchor_fusion]
+    tags: [shoggoth_vpn_ui_layout]
+    style_notag: shoggoth_layout_link
+    graphviz:
+      constraint: true
+  - link: [shoggoth_client_anchor, zulip/shoggoth/StatefulSet/apps/v1, shoggoth_layout_anchor_zulip]
     tags: [shoggoth_vpn_ui_layout]
     style_notag: shoggoth_layout_link
     graphviz:

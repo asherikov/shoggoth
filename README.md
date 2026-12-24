@@ -14,6 +14,7 @@
     - [VPN exposure](#vpn-exposure)
       - [VPN UI](#vpn-ui)
       - [VPN caching](#vpn-caching)
+      - [VPN AI](#vpn-ai)
   - [Services outside of VPN](#services-outside-of-vpn)
   - [Service interaction diagram](#service-interaction-diagram)
   - [Interaction with the client and external
@@ -148,9 +149,6 @@ configurable domain, set to `s.local` by default.
   - `slave-dind.` – Docker-in-Docker service for CI and workflow executors: DinD
     daemon + ci-cache + git-cred sidecar (ssh-agent + git-credential-cache for
     every CI container).
-  - `slave-term.` — interactive web terminal:
-    <https://github.com/tsl0922/ttyd> + tmux + Qwen Code. Separate Deployment
-    that shares the git-cred-bootstrap sidecar with `slave-dind.`
   - `cdash.` — CDash test result dashboard <https://github.com/Kitware/CDash>.
   - `it-tools.` — collection of online tools for developers
     <https://github.com/sharevb/it-tools>: timezone, date, ical and
@@ -256,6 +254,14 @@ scopes.
 
 ![VPN caching](docs/shoggoth_vpn_caching.svg)
 
+#### VPN AI
+
+The VPN AI view shows the AI coding agent and LiteLLM with their direct service
+and telemetry connections, within the client scope, together with their public
+Internet dependencies.
+
+![VPN AI](docs/shoggoth_vpn_ai.svg)
+
 
 Monitoring
 ----------
@@ -327,9 +333,11 @@ key of `shoggoth/chart/templates/openldap.yaml`.
 ### Password management
 
 [OpenBao](https://openbao.org/) is the single source of truth for all account
-passwords. The `bringup` container generates SSHA password hashes and writes
-LDIF files; the openldap `post_start` script applies them on every container
-start.
+passwords. The `render-ldif` init container generates SSHA password hashes and
+writes LDIF files; the OpenLDAP `postStart` hook applies them on every container
+start. The `prepare-openldap` init container synchronizes both root bind
+password hashes from the same Secrets before slapd starts, so an existing PVC
+cannot retain a stale or randomly generated root password.
 
 Account passwords are auto-generated on first run and stored in OpenBao. The
 admin password is resolved in order of priority:
@@ -353,8 +361,8 @@ Groups are used to control access:
   policy mapping.
 
 The groups are seeded next to the accounts in
-`shoggoth/chart/templates/openldap.yaml`, and the memberof overlay that keeps
-`memberOf` current is configured by the same file's `post_start` script.
+`shoggoth/chart/templates/openldap.yaml`; the memberof overlay that keeps
+`memberOf` current is configured by the same file's `postStart` hook.
 
 ### OpenBao integration
 
@@ -374,6 +382,7 @@ are documented in the `openbao-bootstrap` script in
 | Grafana | OIDC via Authelia         | `admins` group members become Grafana server admins; local admin login kept |
 | Argo Workflows | None | No authentication at all: `--auth-mode server` with no login page, so every request to `argo.<domain>` is authorized as the `argo-server` ServiceAccount — see `shoggoth/chart/templates/argo-workflows.yaml` |
 | LiteLLM | None | No authentication at all: no master key is set, so every request is accepted and the bearer token each client sends is never validated — see `shoggoth/chart/templates/litellm.yaml` |
+| Zulip | OIDC via Authelia | Generic OIDC with email claim mapping and automatic signup; user registration is closed, notifications use a provisioned bot, and AI chat uses a Zulip event-queue client in the same pod |
 
 ### SSO
 
@@ -405,7 +414,7 @@ every client keys its account link on is resolved out of that database, so an
 `emptyDir` minted a new `sub` for every user on every boot. See
 `shoggoth/chart/templates/authelia.yaml`.
 
-OIDC clients: Grafana, Gitea, Redmine, CDash and OpenBao. The client
+OIDC clients: Grafana, Gitea, Redmine, CDash, OpenBao and Zulip. The client
 registrations, their scopes, consent modes and claims
 policies live in `shoggoth/chart/templates/authelia-config.yaml`; the secrets
 they need are seeded into OpenBao by the `openbao-bootstrap` Job and projected
@@ -435,6 +444,7 @@ documented in the template that configures it:
 | Redmine | `redmine_sso_suite` plugin, env-configured; a CA bundle is built for Ruby's OpenSSL     | `redmine.yaml`                    |
 | CDash   | Bundled PingIdentity Socialite driver; a CA bundle is built for PHP curl                | `cdash.yaml`                      |
 | OpenBao | `auth/oidc` mount written by the bootstrap Job; `oidc_discovery_ca_pem` carries the CA  | `openbao.yaml`                    |
+| Zulip   | Generic OpenID Connect backend; the in-cluster CA is added to the pod's trust store            | `zulip.yaml`                      |
 
 Some clients read the ID token rather than the userinfo response and carry
 a claims policy in `authelia-config.yaml`; Gitea and CDash read userinfo only
@@ -519,6 +529,19 @@ zot starts on every pod restart; if a registry pull ever hangs and
 `kubectl logs deploy/registry -p` shows no progress, restart the pod to clear
 the stale state. The pod’s persistent volume is preserved across restarts, so no
 cached images are lost.
+
+The container image registry (zot) also encounters upstream issue
+[\#4869](https://github.com/project-zot/zot/issues/4869): garbage collection
+repeatedly logs `skipping missing manifest blob while collecting referenced
+blobs` for children of sparse multi-platform indexes created by on-demand sync.
+Platform and attestation manifests that have not been pulled are intentionally
+absent, so these warnings do not indicate cache corruption and GC continues.
+The upstream issue remains open. The storage GC interval is set to 24 hours
+(`gcInterval: 24h`), which reduces the frequency of the warnings without
+eliminating them. Adding `platforms` to the sync configuration does not fix
+this for on-demand sync. Until an upstream fix is available, filter the warning
+in log collection, use `gcTimeWindow` to schedule GC off-peak, or upgrade to a
+release containing the fix.
 
 Service Usage Examples
 ----------------------
@@ -620,6 +643,52 @@ MCP section above).
 
 Push static sites using Gitea Actions, refer to `./examples/git-pages.yml` for
 an example.
+
+### Zulip Chat Server
+
+Access Zulip through the VPN at `https://zulip.<domain>/` (for the default
+instance, `https://zulip.s.local/`). The realm uses that root host, so
+`zulip.realmStringId` stays empty. The chart runs Zulip with the PostgreSQL,
+RabbitMQ, Memcached and Redis services it requires and persists all durable
+state. Zulip's PostgreSQL image supplies PGroonga and the full-text-search
+dictionaries that a generic image would need added separately. No separate
+notification proxy or AI chat service is deployed.
+
+Users sign in through Authelia's generic OpenID Connect backend. The initial
+organization administrator is `zulip.administrator` in `shoggoth/shoggoth.yaml`;
+open registration remains closed and additional users are created through OIDC
+sign-in. Email addresses in Shoggoth are placeholders used as identities, not
+delivery addresses. Zulip therefore uses Django's dummy email backend: SMTP is
+not required, no mail is sent, and password-reset or notification emails are
+unavailable.
+
+The provisioning hook creates the shared `notifications` stream, a notification
+bot and a private `ai` stream. Argo Workflows send workflow-completion messages
+to the stream, and CI and service events are submitted by the Argo event
+bindings. Messages go directly to Zulip's incoming-webhook API as a single
+status line linked to the corresponding workflow, CI run, or service page.
+Argo messages use the form `[ARGO SUCCESS sandbox command](<workflow-url>)`;
+the command label identifies the operation, such as `sandbox`, `pull request`,
+`container pull`, or `slave image build`. CI and service messages use the same
+concise linked-line format.
+
+The provisioning hook sets the realm's default notification sound to `none`.
+New users inherit this default; existing users retain their own preference.
+
+Redmine task status changes use a separate Argo notification binding, keeping
+notifications independent of task automation. Each message links the task and
+shows its subject, new status, and acting user; changes made by the local
+administrator account (`Redmine Admin` in Redmine's native webhook payload)
+are excluded. Running `redmine-argo-webhooks` registers the task-processor and
+status-notification hooks and replaces only those Shoggoth-managed hooks.
+
+AI chat is a Zulip event-queue client running in the Zulip pod. The bot user
+has Zulip's outgoing-webhook type, but the client receives events through
+Zulip's event queue and opens no listening socket. Mention
+`@**AI**` in the private AI stream; it calls the configured LiteLLM model
+(`shoggoth-default` by default) and replies in the same topic. Its settings are
+under `zulip.ai` in `shoggoth/chart/values.yaml`, and the bot exists only when
+LiteLLM is enabled.
 
 Server Management
 -----------------
@@ -774,6 +843,7 @@ Destructive operations live next door:
 ``` bash
 make purge INSTANCE=<name>   # delete namespace, cluster RBAC, host data
 make wipe_openbao           # wipe OpenBao raft + unseal-key secret
+make k3s_cleanup_stale_deployments   # delete stale ESO deployments from default
 make k3s_purge_orphans      # report and delete CRs the chart does not render
 make drop_image_tag IMAGE=<repo> TAG=<tag>   # evict a registry tag
 ```

@@ -195,6 +195,7 @@ class TaskCommand(CommandBase):
         prompt = (
             f"Execute the following task: {task_subject}\n\n"
             f"{json.dumps(task_data, indent=2)}\n\n"
+            f"{self._source_tree_guidance()}\n\n"
             f"Use the codebase-memory skill to explore the codebase and "
             f"understand the relevant code before making changes.\n\n"
             f"Leave all changes uncommitted in the working tree.\n\n"
@@ -255,6 +256,7 @@ class TaskCommand(CommandBase):
         prompt = (
             f"Answer the following question: {task_subject}\n\n"
             f"{json.dumps(task_data, indent=2)}\n\n"
+            f"{self._source_tree_guidance()}\n\n"
             f"Use the codebase-memory skill to explore the codebase and "
             f"answer the question from the source code.\n\n"
             f"Do not modify the working tree: this is a support "

@@ -409,9 +409,9 @@ class Shoggoth:
         workspace itself whose files sit in one sub-repo still has
         its branch -- and its commits -- in the workspace root.
 
-        Falls back to ``self.repo_dir`` when the sub-repository is
-        not materialized, so the caller fails on the missing branch
-        rather than on a missing directory.
+        A missing sub-repository is an error: falling back to the
+        workspace root would make callers operate on a tree that does
+        not contain the PR's working branch.
         """
         if self.type != "ccws":
             return self.repo_dir
@@ -420,8 +420,10 @@ class Shoggoth:
             # the PR's repository is the one holding the branch.
             path = os.path.join(self.repo_dir,
                                 pr_repo.rsplit("/", 1)[-1])
-            if os.path.isdir(os.path.join(path, ".git")):
-                log(f"_resolve_working_repo_dir: branch lives in "
-                    f"sub-repo {pr_repo}")
-                return path
+            if not os.path.isdir(os.path.join(path, ".git")):
+                die(f"repository {pr_repo} is not materialized in the "
+                    f"workspace at {path}")
+            log(f"_resolve_working_repo_dir: branch lives in "
+                f"sub-repo {pr_repo}")
+            return path
         return self.repo_dir

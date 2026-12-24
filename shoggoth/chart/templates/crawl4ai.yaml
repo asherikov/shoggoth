@@ -64,7 +64,7 @@ spec:
       initContainers: []
       containers:
       - name: crawl4ai
-        image: unclecode/crawl4ai:0.9.5
+        image: unclecode/crawl4ai:0.9.6
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 80

@@ -3,7 +3,7 @@ name: shoggoth
 description: Shoggoth self-hosted agentic development multitool (single-node K3s).
 type: application
 # Chart version. Bump it on any change to what the chart renders.
-version: 0.9.12
+version: 0.9.37
 appVersion: "0.1.1"
 home: https://github.com/asherikov/shoggoth
 sources:
@@ -23,7 +23,7 @@ dependencies: []
 # Minimum Kubernetes version.
 #
 #   * container-level `restartPolicy: Always` (native sidecar ordering):
-#     openbao.yaml (the unseal sidecar) and slave-term.yaml (git-cred). GA.
+#     openbao.yaml (the unseal sidecar). GA.
 #   * pod-level `spec.ttlSecondsAfterFinished`: zz-crd-ready-wait.yaml. GA.
 kubeVersion: ">=1.34.0-0"
 icon: https://raw.githubusercontent.com/asherikov/shoggoth/main/docs/shoggoth.svg

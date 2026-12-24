@@ -10,7 +10,7 @@
   The script reads SHOGGOTH_DOMAIN from the pod environment; the guard below
   reports an unset value.
 */}}
-{{- if or (include "shoggoth.isServiceEnabled" (list . "slave-dind")) (include "shoggoth.isServiceEnabled" (list . "slave-term")) (include "shoggoth.isServiceEnabled" (list . "argo-workflows")) }}
+{{- if or (include "shoggoth.isServiceEnabled" (list . "slave-dind")) (include "shoggoth.isServiceEnabled" (list . "argo-workflows")) (include "shoggoth.isServiceEnabled" (list . "sandbox-spawner")) }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -63,7 +63,7 @@ data:
     }
 
     # ${SHOGGOTH_DOMAIN} is injected as a pod env var by the sidecar's
-    # container spec (see slave-dind.yaml / slave-term.yaml env: entries);
+    # container spec (see slave-dind.yaml / argo-workflows.yaml env: entries);
     # this script reads it via `${SHOGGOTH_DOMAIN:-<unset>}` below.
     echo "git-cred-bootstrap: starting (pod=$(hostname -s 2>/dev/null || echo unknown), domain=${SHOGGOTH_DOMAIN:-<unset>})" >&2
 

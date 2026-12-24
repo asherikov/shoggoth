@@ -66,3 +66,41 @@ nodes:
     scope: host
     style_notag: hh_diagrams_onprem_container_containerd
 
+  - id: ["Internet", internet]
+    tags: ["internet"]
+    style_notag: hh_diagrams_scope
+    graphviz:
+      fillcolor: "#E3F2FD"
+      width: 5
+      height: 2
+
+  - id: ["Container registries", internet_registries]
+    tags: ["internet"]
+    scope: internet
+    style_notag: hh_diagrams_onprem_container_docker
+
+  - id: ["PyPI", internet_pypi]
+    tags: ["internet"]
+    scope: internet
+    style_notag: hh_diagrams_programming_language_python
+
+  - id: ["APT repositories", internet_apt]
+    tags: ["internet"]
+    scope: internet
+    style_notag: hh_diagrams_generic_os_debian
+
+  - id: ["LLM provider", internet_llm]
+    tags: ["internet"]
+    scope: internet
+    style_notag: hh_diagrams_saas_saas
+
+  - id: ["Hugging Face", internet_huggingface]
+    tags: ["internet"]
+    scope: internet
+    style_notag: hh_diagrams_saas_saas
+
+  - id: ["Public web", internet_web]
+    tags: ["internet"]
+    scope: internet
+    style_notag: hh_diagrams_onprem_network_internet
+

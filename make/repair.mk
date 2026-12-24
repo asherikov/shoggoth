@@ -31,6 +31,27 @@ wipe_openbao: tunnel_up
 	-$(TOOLS_CLIENT_KUBECTL) delete secret openbao-unseal-key -n ${INSTANCE} --ignore-not-found=true
 
 
+SANDBOX_MAX_AGE_S?=14400
+.PHONY: repair_sandboxes
+repair_sandboxes: tunnel_up
+	set -eu; \
+	NOW=$$(date +%s); \
+	MAX_AGE=${SANDBOX_MAX_AGE_S}; \
+	SANDBOX_PODS_JSON=$$($(TOOLS_CLIENT_KUBECTL) -n ${INSTANCE} get pods -l app=shoggoth-coding-agent-sandbox -o json); \
+	SANDBOX_POD_NAMES=$$(printf '%s' "$${SANDBOX_PODS_JSON}" | $(TOOLS_CLIENT_JQ) -r --argjson now "$${NOW}" --argjson max_age "$${MAX_AGE}" '.items[] | select((.metadata.creationTimestamp | fromdateiso8601) < ($$now - $$max_age)) | .metadata.name'); \
+	if [ -n "$${SANDBOX_POD_NAMES}" ]; then \
+		printf '%s\n' "$${SANDBOX_POD_NAMES}" | xargs -r $(TOOLS_CLIENT_KUBECTL) -n ${INSTANCE} delete pod --grace-period=30 --timeout=120s --ignore-not-found; \
+	fi; \
+	SANDBOX_SERVICES_JSON=$$($(TOOLS_CLIENT_KUBECTL) -n ${INSTANCE} get svc -l app=shoggoth-coding-agent-sandbox -o json); \
+	SANDBOX_SERVICE_NAMES=$$(printf '%s' "$${SANDBOX_SERVICES_JSON}" | $(TOOLS_CLIENT_JQ) -r '.items[].metadata.name'); \
+	for SANDBOX_SERVICE in $${SANDBOX_SERVICE_NAMES}; do \
+		SANDBOX_POD=$$($(TOOLS_CLIENT_KUBECTL) -n ${INSTANCE} get pod "$${SANDBOX_SERVICE}" --ignore-not-found -o name); \
+		if [ -z "$${SANDBOX_POD}" ]; then \
+			$(TOOLS_CLIENT_KUBECTL) -n ${INSTANCE} delete svc "$${SANDBOX_SERVICE}" --ignore-not-found; \
+		fi; \
+	done
+
+
 # Clear the `kubernetes` service's endpoint records for good — by removing the
 # master leases that keep putting them back. host_install_nixos runs the same
 # play automatically after a rebuild; these targets are the explicit recovery
@@ -100,3 +121,12 @@ k3s_ensure_endpoint: ssh_agent_setup
 	done; \
 	echo "FAIL: kubernetes endpoint did not become readable and match $${NODE_IP}: endpoints='$${ENDPOINT_IPS:-<none>}' endpointslice='$${SLICE_IPS:-<none>}'" >&2; \
 	exit 1
+
+K3S_STALE_DEPLOYMENT_NAMESPACE?=default
+K3S_STALE_DEPLOYMENTS?=external-secrets-cert-controller external-secrets-webhook
+
+.PHONY: k3s_cleanup_stale_deployments
+k3s_cleanup_stale_deployments: tunnel_up
+	set -eu; \
+	test "$(K3S_STALE_DEPLOYMENT_NAMESPACE)" != "$(INSTANCE)" || { echo "refusing to delete stale deployments from active namespace $(INSTANCE)" >&2; exit 1; }; \
+	$(TOOLS_CLIENT_KUBECTL) -n $(K3S_STALE_DEPLOYMENT_NAMESPACE) delete deployment $(K3S_STALE_DEPLOYMENTS) --ignore-not-found=true --wait=true --timeout=120s

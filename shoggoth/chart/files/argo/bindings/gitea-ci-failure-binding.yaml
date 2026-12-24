@@ -1,0 +1,40 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowEventBinding
+metadata:
+  name: gitea-ci-failure
+  namespace: shoggoth
+  labels:
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
+    shoggoth.io/group: workflow
+    shoggoth.io/exposure: vpn
+    app.kubernetes.io/part-of: shoggoth-argo
+spec:
+  event:
+    selector: |
+      discriminator == "gitea-ci-failure" &&
+      payload.workflow_run.status == "completed" &&
+      payload.workflow_run.conclusion == "failure"
+  submit:
+    metadata:
+      generateName: '"ci-failure-"'
+      annotations:
+        workflows.argoproj.io/title: '"ci-failure"'
+    workflowTemplateRef:
+      name: command-handler
+    arguments:
+      parameters:
+      - name: command
+        valueFrom:
+          event: '"ci-failure"'
+      - name: SHOGGOTH_WORKFLOW_RETRY_LIMIT
+        value: "3"
+      - name: task_id
+        valueFrom:
+          event: '""'
+      - name: payload
+        valueFrom:
+          event: 'payload'
+      - name: SHOGGOTH_NOTIFICATION_COMMAND
+        valueFrom:
+          event: '"CI failure repair"'

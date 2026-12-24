@@ -1096,15 +1096,6 @@ edges:
     fontsize: '10'
     tooltip: "spec.selector:\n  app: registry"
 - link:
-  - slave-term/shoggoth/Service/v1
-  - slave-term/shoggoth/Deployment/apps/v1
-  - 30:slave-term/shoggoth/Service/v138:slave-term/shoggoth/Deployment/apps/v1|1
-  style_notag: kube_diagrams_link_selector
-  graphviz:
-    xlabel: 80/TCP
-    fontsize: '10'
-    tooltip: "spec.selector:\n  app: slave-term"
-- link:
   - tempo/shoggoth/Service/v1
   - tempo/shoggoth/StatefulSet/apps/v1
   - 25:tempo/shoggoth/Service/v134:tempo/shoggoth/StatefulSet/apps/v1|1
@@ -1137,7 +1128,7 @@ edges:
   - 32:web-internal/shoggoth/Service/v140:web-internal/shoggoth/Deployment/apps/v1|1
   style_notag: kube_diagrams_link_selector
   graphviz:
-    xlabel: 80/TCP
+    xlabel: "80/TCP\n8080/TCP"
     fontsize: '10'
     tooltip: "spec.selector:\n  app: web-internal"
 - link:
@@ -1176,6 +1167,51 @@ edges:
     xlabel: 51821/TCP
     fontsize: '10'
     tooltip: "spec.selector:\n  app: wireguard"
+- link:
+  - zulip/shoggoth/Service/v1
+  - zulip/shoggoth/StatefulSet/apps/v1
+  - 25:zulip/shoggoth/Service/v134:zulip/shoggoth/StatefulSet/apps/v1|1
+  style_notag: kube_diagrams_link_selector
+  graphviz:
+    xlabel: 443->https/TCP
+    fontsize: '10'
+    tooltip: "spec.selector:\n  app: zulip"
+- link:
+  - zulip-db/shoggoth/Service/v1
+  - zulip-db/shoggoth/StatefulSet/apps/v1
+  - 28:zulip-db/shoggoth/Service/v137:zulip-db/shoggoth/StatefulSet/apps/v1|1
+  style_notag: kube_diagrams_link_selector
+  graphviz:
+    xlabel: 5432/TCP
+    fontsize: '10'
+    tooltip: "spec.selector:\n  app: zulip-db"
+- link:
+  - zulip-redis/shoggoth/Service/v1
+  - zulip-redis/shoggoth/StatefulSet/apps/v1
+  - 31:zulip-redis/shoggoth/Service/v140:zulip-redis/shoggoth/StatefulSet/apps/v1|1
+  style_notag: kube_diagrams_link_selector
+  graphviz:
+    xlabel: 6379/TCP
+    fontsize: '10'
+    tooltip: "spec.selector:\n  app: zulip-redis"
+- link:
+  - zulip-rabbitmq/shoggoth/Service/v1
+  - zulip-rabbitmq/shoggoth/StatefulSet/apps/v1
+  - 34:zulip-rabbitmq/shoggoth/Service/v143:zulip-rabbitmq/shoggoth/StatefulSet/apps/v1|1
+  style_notag: kube_diagrams_link_selector
+  graphviz:
+    xlabel: 5672/TCP
+    fontsize: '10'
+    tooltip: "spec.selector:\n  app: zulip-rabbitmq"
+- link:
+  - zulip-memcached/shoggoth/Service/v1
+  - zulip-memcached/shoggoth/Deployment/apps/v1
+  - 35:zulip-memcached/shoggoth/Service/v143:zulip-memcached/shoggoth/Deployment/apps/v1|1
+  style_notag: kube_diagrams_link_selector
+  graphviz:
+    xlabel: 11211/TCP
+    fontsize: '10'
+    tooltip: "spec.selector:\n  app: zulip-memcached"
 - link:
   - gadget/shoggoth/DaemonSet/apps/v1
   - gadget/shoggoth/ServiceAccount/v1
@@ -1351,8 +1387,8 @@ edges:
     tooltip: "spec.template.spec.volumes[3].secret:\n  secretName: cdash-db-password"
 - link:
   - cdash/shoggoth/Deployment/apps/v1
-  - openldap-ldapauth-password/shoggoth/Secret/v1
-  - 33:cdash/shoggoth/Deployment/apps/v145:openldap-ldapauth-password/shoggoth/Secret/v1|1
+  - cdash-app-key/shoggoth/Secret/v1
+  - 33:cdash/shoggoth/Deployment/apps/v132:cdash-app-key/shoggoth/Secret/v1|1
   style_notag: kube_diagrams_link_reference
   graphviz:
     tooltip: "spec.template.spec.containers:\n- args:\n  - start-website\n  command:\n\
@@ -1459,116 +1495,116 @@ edges:
       \    readOnly: true"
 - link:
   - cdash/shoggoth/Deployment/apps/v1
-  - cdash-db-password/shoggoth/Secret/v1
-  - 33:cdash/shoggoth/Deployment/apps/v136:cdash-db-password/shoggoth/Secret/v1|2
-  style_notag: kube_diagrams_link_reference
-  graphviz:
-    tooltip: "spec.template.spec.containers:\n- args:\n  - start-website\n  command:\n\
-      \  - /cdash/entrypoint-wrapper.sh\n  env:\n  - name: APP_URL\n    value: http://cdash.s.local\n\
-      \  - name: APP_KEY\n    valueFrom:\n      secretKeyRef:\n        key: app-key\n\
-      \        name: cdash-app-key\n  - name: DB_HOST\n    value: cdash-db\n  - name:\
-      \ DB_PORT\n    value: '5432'\n  - name: DB_DATABASE\n    value: cdash\n  - name:\
-      \ DB_USERNAME\n    value: cdash\n  - name: DB_PASSWORD\n    valueFrom:\n   \
-      \   secretKeyRef:\n        key: password\n        name: cdash-db-password\n\
-      \  - name: QUEUE_CONNECTION\n    value: database\n  - name: CDASH_AUTHENTICATION_PROVIDER\n\
-      \    value: ldap\n  - name: LOGIN_FIELD\n    value: Username\n  - name: LDAP_HOSTS\n\
-      \    value: openldap\n  - name: LDAP_PORT\n    value: '389'\n  - name: LDAP_PROVIDER\n\
-      \    value: openldap\n  - name: LDAP_LOCATE_USERS_BY\n    value: uid\n  - name:\
-      \ LDAP_USERNAME\n    value: uid=ldapauth,ou=people,dc=s,dc=local\n  - name:\
-      \ LDAP_PASSWORD\n    valueFrom:\n      secretKeyRef:\n        key: password\n\
-      \        name: openldap-ldapauth-password\n  - name: LDAP_BASE_DN\n    value:\
-      \ dc=s,dc=local\n  - name: USER_CREATE_PROJECTS\n    value: 'true'\n  - name:\
-      \ TOKEN_DURATION\n    value: '0'\n  - name: OPENLDAP_SLAVE_PASSWORD\n    valueFrom:\n\
-      \      secretKeyRef:\n        key: password\n        name: openldap-slave-password\n\
-      \  - name: PINGIDENTITY_ENABLE\n    value: 'true'\n  - name: PINGIDENTITY_CLIENT_ID\n\
-      \    value: cdash\n  - name: PINGIDENTITY_CLIENT_SECRET\n    valueFrom:\n  \
-      \    secretKeyRef:\n        key: cdash-client-secret\n        name: authelia-secrets\n\
-      \  - name: PINGIDENTITY_DOMAIN\n    value: https://authelia.s.local\n  - name:\
-      \ PINGIDENTITY_AUTH_ENDPOINT\n    value: /api/oidc/authorization\n  - name:\
-      \ PINGIDENTITY_TOKEN_ENDPOINT\n    value: /api/oidc/token\n  - name: PINGIDENTITY_USER_ENDPOINT\n\
-      \    value: /api/oidc/userinfo\n  - name: PINGIDENTITY_DISPLAY_NAME\n    value:\
-      \ Sign in with Authelia\n  - name: SSL_CERT_FILE\n    value: /etc/shoggoth-ca/ca-certificates.crt\n\
-      \  - name: OTEL_TRACES_EXPORTER\n    value: otlp\n  - name: OTEL_EXPORTER_OTLP_ENDPOINT\n\
-      \    value: http://otelcol:4318\n  - name: LOG_LEVEL\n    value: warning\n \
-      \ - name: SHOGGOTH_DOMAIN\n    value: s.local\n  - name: SHOGGOTH_NAMESPACE\n\
-      \    valueFrom:\n      fieldRef:\n        fieldPath: metadata.namespace\n  image:\
-      \ kitware/cdash:v5.6.0\n  imagePullPolicy: IfNotPresent\n  lifecycle:\n    postStart:\n\
-      \      exec:\n        command:\n        - /bin/bash\n        - -c\n        -\
-      \ 'set -o pipefail\n\n          LOG=/cdash/storage/cdash-init.log\n\n      \
-      \    exec > >(tee -a \"${LOG}\" > /proc/1/fd/1) 2>&1\n\n          echo \"===\
-      \ cdash-init start $(date -Iseconds) ===\"\n\n          /bin/bash /shoggoth/cdash/init.sh\n\
-      \n          echo \"=== cdash-init exit $? $(date -Iseconds) ===\"\n\n      \
-      \    '\n  livenessProbe:\n    failureThreshold: 6\n    httpGet:\n      path:\
-      \ /login\n      port: 80\n    initialDelaySeconds: 30\n    periodSeconds: 10\n\
-      \  name: cdash\n  ports:\n  - containerPort: 80\n    name: http\n  readinessProbe:\n\
-      \    failureThreshold: 30\n    httpGet:\n      path: /login\n      port: 80\n\
-      \    initialDelaySeconds: 15\n    periodSeconds: 10\n  resources:\n    limits:\n\
-      \      cpu: 1000m\n      memory: 512Mi\n    requests:\n      cpu: 200m\n   \
-      \   memory: 256Mi\n  volumeMounts:\n  - mountPath: /cdash/storage\n    name:\
-      \ storage\n  - mountPath: /cdash/entrypoint-wrapper.sh\n    name: entrypoint-script\n\
-      \    readOnly: true\n    subPath: entrypoint-wrapper.sh\n  - mountPath: /shoggoth/cdash/init.sh\n\
-      \    name: init-script\n    readOnly: true\n    subPath: init.sh\n  - mountPath:\
-      \ /run/secrets/cdash_db_password\n    name: db-password\n    readOnly: true\n\
-      \    subPath: password\n  - mountPath: /etc/shoggoth-ca\n    name: ca-bundle\n\
-      \    readOnly: true"
-- link:
-  - cdash/shoggoth/Deployment/apps/v1
-  - cdash-app-key/shoggoth/Secret/v1
-  - 33:cdash/shoggoth/Deployment/apps/v132:cdash-app-key/shoggoth/Secret/v1|1
-  style_notag: kube_diagrams_link_reference
-  graphviz:
-    tooltip: "spec.template.spec.containers:\n- args:\n  - start-website\n  command:\n\
-      \  - /cdash/entrypoint-wrapper.sh\n  env:\n  - name: APP_URL\n    value: http://cdash.s.local\n\
-      \  - name: APP_KEY\n    valueFrom:\n      secretKeyRef:\n        key: app-key\n\
-      \        name: cdash-app-key\n  - name: DB_HOST\n    value: cdash-db\n  - name:\
-      \ DB_PORT\n    value: '5432'\n  - name: DB_DATABASE\n    value: cdash\n  - name:\
-      \ DB_USERNAME\n    value: cdash\n  - name: DB_PASSWORD\n    valueFrom:\n   \
-      \   secretKeyRef:\n        key: password\n        name: cdash-db-password\n\
-      \  - name: QUEUE_CONNECTION\n    value: database\n  - name: CDASH_AUTHENTICATION_PROVIDER\n\
-      \    value: ldap\n  - name: LOGIN_FIELD\n    value: Username\n  - name: LDAP_HOSTS\n\
-      \    value: openldap\n  - name: LDAP_PORT\n    value: '389'\n  - name: LDAP_PROVIDER\n\
-      \    value: openldap\n  - name: LDAP_LOCATE_USERS_BY\n    value: uid\n  - name:\
-      \ LDAP_USERNAME\n    value: uid=ldapauth,ou=people,dc=s,dc=local\n  - name:\
-      \ LDAP_PASSWORD\n    valueFrom:\n      secretKeyRef:\n        key: password\n\
-      \        name: openldap-ldapauth-password\n  - name: LDAP_BASE_DN\n    value:\
-      \ dc=s,dc=local\n  - name: USER_CREATE_PROJECTS\n    value: 'true'\n  - name:\
-      \ TOKEN_DURATION\n    value: '0'\n  - name: OPENLDAP_SLAVE_PASSWORD\n    valueFrom:\n\
-      \      secretKeyRef:\n        key: password\n        name: openldap-slave-password\n\
-      \  - name: PINGIDENTITY_ENABLE\n    value: 'true'\n  - name: PINGIDENTITY_CLIENT_ID\n\
-      \    value: cdash\n  - name: PINGIDENTITY_CLIENT_SECRET\n    valueFrom:\n  \
-      \    secretKeyRef:\n        key: cdash-client-secret\n        name: authelia-secrets\n\
-      \  - name: PINGIDENTITY_DOMAIN\n    value: https://authelia.s.local\n  - name:\
-      \ PINGIDENTITY_AUTH_ENDPOINT\n    value: /api/oidc/authorization\n  - name:\
-      \ PINGIDENTITY_TOKEN_ENDPOINT\n    value: /api/oidc/token\n  - name: PINGIDENTITY_USER_ENDPOINT\n\
-      \    value: /api/oidc/userinfo\n  - name: PINGIDENTITY_DISPLAY_NAME\n    value:\
-      \ Sign in with Authelia\n  - name: SSL_CERT_FILE\n    value: /etc/shoggoth-ca/ca-certificates.crt\n\
-      \  - name: OTEL_TRACES_EXPORTER\n    value: otlp\n  - name: OTEL_EXPORTER_OTLP_ENDPOINT\n\
-      \    value: http://otelcol:4318\n  - name: LOG_LEVEL\n    value: warning\n \
-      \ - name: SHOGGOTH_DOMAIN\n    value: s.local\n  - name: SHOGGOTH_NAMESPACE\n\
-      \    valueFrom:\n      fieldRef:\n        fieldPath: metadata.namespace\n  image:\
-      \ kitware/cdash:v5.6.0\n  imagePullPolicy: IfNotPresent\n  lifecycle:\n    postStart:\n\
-      \      exec:\n        command:\n        - /bin/bash\n        - -c\n        -\
-      \ 'set -o pipefail\n\n          LOG=/cdash/storage/cdash-init.log\n\n      \
-      \    exec > >(tee -a \"${LOG}\" > /proc/1/fd/1) 2>&1\n\n          echo \"===\
-      \ cdash-init start $(date -Iseconds) ===\"\n\n          /bin/bash /shoggoth/cdash/init.sh\n\
-      \n          echo \"=== cdash-init exit $? $(date -Iseconds) ===\"\n\n      \
-      \    '\n  livenessProbe:\n    failureThreshold: 6\n    httpGet:\n      path:\
-      \ /login\n      port: 80\n    initialDelaySeconds: 30\n    periodSeconds: 10\n\
-      \  name: cdash\n  ports:\n  - containerPort: 80\n    name: http\n  readinessProbe:\n\
-      \    failureThreshold: 30\n    httpGet:\n      path: /login\n      port: 80\n\
-      \    initialDelaySeconds: 15\n    periodSeconds: 10\n  resources:\n    limits:\n\
-      \      cpu: 1000m\n      memory: 512Mi\n    requests:\n      cpu: 200m\n   \
-      \   memory: 256Mi\n  volumeMounts:\n  - mountPath: /cdash/storage\n    name:\
-      \ storage\n  - mountPath: /cdash/entrypoint-wrapper.sh\n    name: entrypoint-script\n\
-      \    readOnly: true\n    subPath: entrypoint-wrapper.sh\n  - mountPath: /shoggoth/cdash/init.sh\n\
-      \    name: init-script\n    readOnly: true\n    subPath: init.sh\n  - mountPath:\
-      \ /run/secrets/cdash_db_password\n    name: db-password\n    readOnly: true\n\
-      \    subPath: password\n  - mountPath: /etc/shoggoth-ca\n    name: ca-bundle\n\
-      \    readOnly: true"
-- link:
-  - cdash/shoggoth/Deployment/apps/v1
   - openldap-slave-password/shoggoth/Secret/v1
   - 33:cdash/shoggoth/Deployment/apps/v142:openldap-slave-password/shoggoth/Secret/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.template.spec.containers:\n- args:\n  - start-website\n  command:\n\
+      \  - /cdash/entrypoint-wrapper.sh\n  env:\n  - name: APP_URL\n    value: http://cdash.s.local\n\
+      \  - name: APP_KEY\n    valueFrom:\n      secretKeyRef:\n        key: app-key\n\
+      \        name: cdash-app-key\n  - name: DB_HOST\n    value: cdash-db\n  - name:\
+      \ DB_PORT\n    value: '5432'\n  - name: DB_DATABASE\n    value: cdash\n  - name:\
+      \ DB_USERNAME\n    value: cdash\n  - name: DB_PASSWORD\n    valueFrom:\n   \
+      \   secretKeyRef:\n        key: password\n        name: cdash-db-password\n\
+      \  - name: QUEUE_CONNECTION\n    value: database\n  - name: CDASH_AUTHENTICATION_PROVIDER\n\
+      \    value: ldap\n  - name: LOGIN_FIELD\n    value: Username\n  - name: LDAP_HOSTS\n\
+      \    value: openldap\n  - name: LDAP_PORT\n    value: '389'\n  - name: LDAP_PROVIDER\n\
+      \    value: openldap\n  - name: LDAP_LOCATE_USERS_BY\n    value: uid\n  - name:\
+      \ LDAP_USERNAME\n    value: uid=ldapauth,ou=people,dc=s,dc=local\n  - name:\
+      \ LDAP_PASSWORD\n    valueFrom:\n      secretKeyRef:\n        key: password\n\
+      \        name: openldap-ldapauth-password\n  - name: LDAP_BASE_DN\n    value:\
+      \ dc=s,dc=local\n  - name: USER_CREATE_PROJECTS\n    value: 'true'\n  - name:\
+      \ TOKEN_DURATION\n    value: '0'\n  - name: OPENLDAP_SLAVE_PASSWORD\n    valueFrom:\n\
+      \      secretKeyRef:\n        key: password\n        name: openldap-slave-password\n\
+      \  - name: PINGIDENTITY_ENABLE\n    value: 'true'\n  - name: PINGIDENTITY_CLIENT_ID\n\
+      \    value: cdash\n  - name: PINGIDENTITY_CLIENT_SECRET\n    valueFrom:\n  \
+      \    secretKeyRef:\n        key: cdash-client-secret\n        name: authelia-secrets\n\
+      \  - name: PINGIDENTITY_DOMAIN\n    value: https://authelia.s.local\n  - name:\
+      \ PINGIDENTITY_AUTH_ENDPOINT\n    value: /api/oidc/authorization\n  - name:\
+      \ PINGIDENTITY_TOKEN_ENDPOINT\n    value: /api/oidc/token\n  - name: PINGIDENTITY_USER_ENDPOINT\n\
+      \    value: /api/oidc/userinfo\n  - name: PINGIDENTITY_DISPLAY_NAME\n    value:\
+      \ Sign in with Authelia\n  - name: SSL_CERT_FILE\n    value: /etc/shoggoth-ca/ca-certificates.crt\n\
+      \  - name: OTEL_TRACES_EXPORTER\n    value: otlp\n  - name: OTEL_EXPORTER_OTLP_ENDPOINT\n\
+      \    value: http://otelcol:4318\n  - name: LOG_LEVEL\n    value: warning\n \
+      \ - name: SHOGGOTH_DOMAIN\n    value: s.local\n  - name: SHOGGOTH_NAMESPACE\n\
+      \    valueFrom:\n      fieldRef:\n        fieldPath: metadata.namespace\n  image:\
+      \ kitware/cdash:v5.6.0\n  imagePullPolicy: IfNotPresent\n  lifecycle:\n    postStart:\n\
+      \      exec:\n        command:\n        - /bin/bash\n        - -c\n        -\
+      \ 'set -o pipefail\n\n          LOG=/cdash/storage/cdash-init.log\n\n      \
+      \    exec > >(tee -a \"${LOG}\" > /proc/1/fd/1) 2>&1\n\n          echo \"===\
+      \ cdash-init start $(date -Iseconds) ===\"\n\n          /bin/bash /shoggoth/cdash/init.sh\n\
+      \n          echo \"=== cdash-init exit $? $(date -Iseconds) ===\"\n\n      \
+      \    '\n  livenessProbe:\n    failureThreshold: 6\n    httpGet:\n      path:\
+      \ /login\n      port: 80\n    initialDelaySeconds: 30\n    periodSeconds: 10\n\
+      \  name: cdash\n  ports:\n  - containerPort: 80\n    name: http\n  readinessProbe:\n\
+      \    failureThreshold: 30\n    httpGet:\n      path: /login\n      port: 80\n\
+      \    initialDelaySeconds: 15\n    periodSeconds: 10\n  resources:\n    limits:\n\
+      \      cpu: 1000m\n      memory: 512Mi\n    requests:\n      cpu: 200m\n   \
+      \   memory: 256Mi\n  volumeMounts:\n  - mountPath: /cdash/storage\n    name:\
+      \ storage\n  - mountPath: /cdash/entrypoint-wrapper.sh\n    name: entrypoint-script\n\
+      \    readOnly: true\n    subPath: entrypoint-wrapper.sh\n  - mountPath: /shoggoth/cdash/init.sh\n\
+      \    name: init-script\n    readOnly: true\n    subPath: init.sh\n  - mountPath:\
+      \ /run/secrets/cdash_db_password\n    name: db-password\n    readOnly: true\n\
+      \    subPath: password\n  - mountPath: /etc/shoggoth-ca\n    name: ca-bundle\n\
+      \    readOnly: true"
+- link:
+  - cdash/shoggoth/Deployment/apps/v1
+  - openldap-ldapauth-password/shoggoth/Secret/v1
+  - 33:cdash/shoggoth/Deployment/apps/v145:openldap-ldapauth-password/shoggoth/Secret/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.template.spec.containers:\n- args:\n  - start-website\n  command:\n\
+      \  - /cdash/entrypoint-wrapper.sh\n  env:\n  - name: APP_URL\n    value: http://cdash.s.local\n\
+      \  - name: APP_KEY\n    valueFrom:\n      secretKeyRef:\n        key: app-key\n\
+      \        name: cdash-app-key\n  - name: DB_HOST\n    value: cdash-db\n  - name:\
+      \ DB_PORT\n    value: '5432'\n  - name: DB_DATABASE\n    value: cdash\n  - name:\
+      \ DB_USERNAME\n    value: cdash\n  - name: DB_PASSWORD\n    valueFrom:\n   \
+      \   secretKeyRef:\n        key: password\n        name: cdash-db-password\n\
+      \  - name: QUEUE_CONNECTION\n    value: database\n  - name: CDASH_AUTHENTICATION_PROVIDER\n\
+      \    value: ldap\n  - name: LOGIN_FIELD\n    value: Username\n  - name: LDAP_HOSTS\n\
+      \    value: openldap\n  - name: LDAP_PORT\n    value: '389'\n  - name: LDAP_PROVIDER\n\
+      \    value: openldap\n  - name: LDAP_LOCATE_USERS_BY\n    value: uid\n  - name:\
+      \ LDAP_USERNAME\n    value: uid=ldapauth,ou=people,dc=s,dc=local\n  - name:\
+      \ LDAP_PASSWORD\n    valueFrom:\n      secretKeyRef:\n        key: password\n\
+      \        name: openldap-ldapauth-password\n  - name: LDAP_BASE_DN\n    value:\
+      \ dc=s,dc=local\n  - name: USER_CREATE_PROJECTS\n    value: 'true'\n  - name:\
+      \ TOKEN_DURATION\n    value: '0'\n  - name: OPENLDAP_SLAVE_PASSWORD\n    valueFrom:\n\
+      \      secretKeyRef:\n        key: password\n        name: openldap-slave-password\n\
+      \  - name: PINGIDENTITY_ENABLE\n    value: 'true'\n  - name: PINGIDENTITY_CLIENT_ID\n\
+      \    value: cdash\n  - name: PINGIDENTITY_CLIENT_SECRET\n    valueFrom:\n  \
+      \    secretKeyRef:\n        key: cdash-client-secret\n        name: authelia-secrets\n\
+      \  - name: PINGIDENTITY_DOMAIN\n    value: https://authelia.s.local\n  - name:\
+      \ PINGIDENTITY_AUTH_ENDPOINT\n    value: /api/oidc/authorization\n  - name:\
+      \ PINGIDENTITY_TOKEN_ENDPOINT\n    value: /api/oidc/token\n  - name: PINGIDENTITY_USER_ENDPOINT\n\
+      \    value: /api/oidc/userinfo\n  - name: PINGIDENTITY_DISPLAY_NAME\n    value:\
+      \ Sign in with Authelia\n  - name: SSL_CERT_FILE\n    value: /etc/shoggoth-ca/ca-certificates.crt\n\
+      \  - name: OTEL_TRACES_EXPORTER\n    value: otlp\n  - name: OTEL_EXPORTER_OTLP_ENDPOINT\n\
+      \    value: http://otelcol:4318\n  - name: LOG_LEVEL\n    value: warning\n \
+      \ - name: SHOGGOTH_DOMAIN\n    value: s.local\n  - name: SHOGGOTH_NAMESPACE\n\
+      \    valueFrom:\n      fieldRef:\n        fieldPath: metadata.namespace\n  image:\
+      \ kitware/cdash:v5.6.0\n  imagePullPolicy: IfNotPresent\n  lifecycle:\n    postStart:\n\
+      \      exec:\n        command:\n        - /bin/bash\n        - -c\n        -\
+      \ 'set -o pipefail\n\n          LOG=/cdash/storage/cdash-init.log\n\n      \
+      \    exec > >(tee -a \"${LOG}\" > /proc/1/fd/1) 2>&1\n\n          echo \"===\
+      \ cdash-init start $(date -Iseconds) ===\"\n\n          /bin/bash /shoggoth/cdash/init.sh\n\
+      \n          echo \"=== cdash-init exit $? $(date -Iseconds) ===\"\n\n      \
+      \    '\n  livenessProbe:\n    failureThreshold: 6\n    httpGet:\n      path:\
+      \ /login\n      port: 80\n    initialDelaySeconds: 30\n    periodSeconds: 10\n\
+      \  name: cdash\n  ports:\n  - containerPort: 80\n    name: http\n  readinessProbe:\n\
+      \    failureThreshold: 30\n    httpGet:\n      path: /login\n      port: 80\n\
+      \    initialDelaySeconds: 15\n    periodSeconds: 10\n  resources:\n    limits:\n\
+      \      cpu: 1000m\n      memory: 512Mi\n    requests:\n      cpu: 200m\n   \
+      \   memory: 256Mi\n  volumeMounts:\n  - mountPath: /cdash/storage\n    name:\
+      \ storage\n  - mountPath: /cdash/entrypoint-wrapper.sh\n    name: entrypoint-script\n\
+      \    readOnly: true\n    subPath: entrypoint-wrapper.sh\n  - mountPath: /shoggoth/cdash/init.sh\n\
+      \    name: init-script\n    readOnly: true\n    subPath: init.sh\n  - mountPath:\
+      \ /run/secrets/cdash_db_password\n    name: db-password\n    readOnly: true\n\
+      \    subPath: password\n  - mountPath: /etc/shoggoth-ca\n    name: ca-bundle\n\
+      \    readOnly: true"
+- link:
+  - cdash/shoggoth/Deployment/apps/v1
+  - cdash-db-password/shoggoth/Secret/v1
+  - 33:cdash/shoggoth/Deployment/apps/v136:cdash-db-password/shoggoth/Secret/v1|2
   style_notag: kube_diagrams_link_reference
   graphviz:
     tooltip: "spec.template.spec.containers:\n- args:\n  - start-website\n  command:\n\
@@ -1732,6 +1768,54 @@ edges:
     tooltip: "spec.template.spec.volumes[1].persistentVolumeClaim:\n  claimName: gitea-data"
 - link:
   - gitea/shoggoth/Deployment/apps/v1
+  - authelia-secrets/shoggoth/Secret/v1
+  - 33:gitea/shoggoth/Deployment/apps/v135:authelia-secrets/shoggoth/Secret/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.template.spec.containers:\n- env:\n  - name: SHOGGOTH_DOMAIN\n\
+      \    value: s.local\n  - name: LDAP_BASE_DN\n    value: dc=s,dc=local\n  - name:\
+      \ LDAP_HOST\n    value: openldap\n  - name: LDAP_BIND_DN\n    value: uid=ldapauth,ou=people,dc=s,dc=local\n\
+      \  - name: LDAP_BIND_PASSWORD\n    valueFrom:\n      secretKeyRef:\n       \
+      \ key: password\n        name: openldap-ldapauth-password\n  - name: SHOGGOTH_ADMIN_PASSWORD\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: password\n        name: openldap-admin-password\n\
+      \  - name: GITEA_OAUTH_CLIENT_SECRET\n    valueFrom:\n      secretKeyRef:\n\
+      \        key: gitea-client-secret\n        name: authelia-secrets\n  - name:\
+      \ OTEL_TRACES_EXPORTER\n    value: otlp\n  - name: GITEA__overall__APP_NAME\n\
+      \    value: git.s.local\n  - name: GITEA__repository__FORCE_PRIVATE\n    value:\
+      \ 'false'\n  - name: GITEA__repository__USE_COMPAT_SSH_URI\n    value: 'false'\n\
+      \  - name: GITEA__repository__DEFAULT_BRANCH\n    value: main\n  - name: GITEA__repository__DEFAULT_PRIVATE\n\
+      \    value: private\n  - name: GITEA__repository__DEFAULT_MERGE_STYLE\n    value:\
+      \ fast-forward-only\n  - name: GITEA__repository__DEFAULT_DELETE_BRANCH_AFTER_MERGE\n\
+      \    value: 'true'\n  - name: GITEA__repository__DEFAULT_REPO_UNITS\n    value:\
+      \ repo.code,repo.releases,repo.issues,repo.pulls,repo.wiki,repo.projects,repo.actions\n\
+      \  - name: GITEA__server__START_SSH_SERVER\n    value: 'false'\n  - name: GITEA__server__HTTP_PORT\n\
+      \    value: '80'\n  - name: GITEA__server__ROOT_URL\n    value: http://git.s.local\n\
+      \  - name: GITEA__server__DOMAIN\n    value: git.s.local\n  - name: GITEA__server__SSH_DOMAIN\n\
+      \    value: git.s.local\n  - name: GITEA__service__NO_REPLY_ADDRESS\n    value:\
+      \ noreply.git.s.local\n  - name: GITEA__security__ALLOWED_HOST_LIST\n    value:\
+      \ private\n  - name: GITEA__security__INSTALL_LOCK\n    value: 'true'\n  - name:\
+      \ GITEA__openid__ENABLE_OPENID_SIGNIN\n    value: 'false'\n  - name: GITEA__admin__USER_DISABLED_FEATURES\n\
+      \    value: deletion\n  - name: GITEA__actions__DEFAULT_ACTIONS_URL\n    value:\
+      \ github\n  - name: GITEA__opentelemetry__ENABLED\n    value: 'true'\n  - name:\
+      \ GITEA__opentelemetry__ENDPOINT\n    value: http://otelcol:4317\n  - name:\
+      \ GITEA__log__LEVEL\n    value: warn\n  image: gitea/gitea:28.3.0\n  imagePullPolicy:\
+      \ IfNotPresent\n  lifecycle:\n    postStart:\n      exec:\n        command:\n\
+      \        - /bin/bash\n        - -c\n        - 'set -o pipefail\n\n         \
+      \ LOG=/data/gitea/gitea-init.log\n\n          exec > >(tee -a \"${LOG}\" > /proc/1/fd/1)\
+      \ 2>&1\n\n          echo \"=== gitea-init start $(date -Iseconds) ===\"\n\n\
+      \          /bin/sh /shoggoth/git/gitea/init.sh\n\n          echo \"=== gitea-init\
+      \ exit $? $(date -Iseconds) ===\"\n\n          '\n  livenessProbe:\n    failureThreshold:\
+      \ 3\n    httpGet:\n      path: /\n      port: 80\n    initialDelaySeconds: 30\n\
+      \    periodSeconds: 30\n  name: gitea\n  ports:\n  - containerPort: 80\n   \
+      \ name: http\n  - containerPort: 22\n    name: ssh\n  readinessProbe:\n    failureThreshold:\
+      \ 30\n    httpGet:\n      path: /\n      port: 80\n    initialDelaySeconds:\
+      \ 10\n    periodSeconds: 10\n  resources:\n    limits:\n      cpu: '1'\n   \
+      \   memory: 512Mi\n    requests:\n      cpu: 200m\n      memory: 256Mi\n  volumeMounts:\n\
+      \  - mountPath: /data\n    name: data\n  - mountPath: /shoggoth/git/gitea\n\
+      \    name: gitea-init\n    readOnly: true\n  - mountPath: /etc/ssl/certs/shoggoth-ca.crt\n\
+      \    name: ca-cert\n    readOnly: true\n    subPath: shoggoth-ca.crt"
+- link:
+  - gitea/shoggoth/Deployment/apps/v1
   - openldap-ldapauth-password/shoggoth/Secret/v1
   - 33:gitea/shoggoth/Deployment/apps/v145:openldap-ldapauth-password/shoggoth/Secret/v1|1
   style_notag: kube_diagrams_link_reference
@@ -1782,54 +1866,6 @@ edges:
   - gitea/shoggoth/Deployment/apps/v1
   - openldap-admin-password/shoggoth/Secret/v1
   - 33:gitea/shoggoth/Deployment/apps/v142:openldap-admin-password/shoggoth/Secret/v1|1
-  style_notag: kube_diagrams_link_reference
-  graphviz:
-    tooltip: "spec.template.spec.containers:\n- env:\n  - name: SHOGGOTH_DOMAIN\n\
-      \    value: s.local\n  - name: LDAP_BASE_DN\n    value: dc=s,dc=local\n  - name:\
-      \ LDAP_HOST\n    value: openldap\n  - name: LDAP_BIND_DN\n    value: uid=ldapauth,ou=people,dc=s,dc=local\n\
-      \  - name: LDAP_BIND_PASSWORD\n    valueFrom:\n      secretKeyRef:\n       \
-      \ key: password\n        name: openldap-ldapauth-password\n  - name: SHOGGOTH_ADMIN_PASSWORD\n\
-      \    valueFrom:\n      secretKeyRef:\n        key: password\n        name: openldap-admin-password\n\
-      \  - name: GITEA_OAUTH_CLIENT_SECRET\n    valueFrom:\n      secretKeyRef:\n\
-      \        key: gitea-client-secret\n        name: authelia-secrets\n  - name:\
-      \ OTEL_TRACES_EXPORTER\n    value: otlp\n  - name: GITEA__overall__APP_NAME\n\
-      \    value: git.s.local\n  - name: GITEA__repository__FORCE_PRIVATE\n    value:\
-      \ 'false'\n  - name: GITEA__repository__USE_COMPAT_SSH_URI\n    value: 'false'\n\
-      \  - name: GITEA__repository__DEFAULT_BRANCH\n    value: main\n  - name: GITEA__repository__DEFAULT_PRIVATE\n\
-      \    value: private\n  - name: GITEA__repository__DEFAULT_MERGE_STYLE\n    value:\
-      \ fast-forward-only\n  - name: GITEA__repository__DEFAULT_DELETE_BRANCH_AFTER_MERGE\n\
-      \    value: 'true'\n  - name: GITEA__repository__DEFAULT_REPO_UNITS\n    value:\
-      \ repo.code,repo.releases,repo.issues,repo.pulls,repo.wiki,repo.projects,repo.actions\n\
-      \  - name: GITEA__server__START_SSH_SERVER\n    value: 'false'\n  - name: GITEA__server__HTTP_PORT\n\
-      \    value: '80'\n  - name: GITEA__server__ROOT_URL\n    value: http://git.s.local\n\
-      \  - name: GITEA__server__DOMAIN\n    value: git.s.local\n  - name: GITEA__server__SSH_DOMAIN\n\
-      \    value: git.s.local\n  - name: GITEA__service__NO_REPLY_ADDRESS\n    value:\
-      \ noreply.git.s.local\n  - name: GITEA__security__ALLOWED_HOST_LIST\n    value:\
-      \ private\n  - name: GITEA__security__INSTALL_LOCK\n    value: 'true'\n  - name:\
-      \ GITEA__openid__ENABLE_OPENID_SIGNIN\n    value: 'false'\n  - name: GITEA__admin__USER_DISABLED_FEATURES\n\
-      \    value: deletion\n  - name: GITEA__actions__DEFAULT_ACTIONS_URL\n    value:\
-      \ github\n  - name: GITEA__opentelemetry__ENABLED\n    value: 'true'\n  - name:\
-      \ GITEA__opentelemetry__ENDPOINT\n    value: http://otelcol:4317\n  - name:\
-      \ GITEA__log__LEVEL\n    value: warn\n  image: gitea/gitea:28.3.0\n  imagePullPolicy:\
-      \ IfNotPresent\n  lifecycle:\n    postStart:\n      exec:\n        command:\n\
-      \        - /bin/bash\n        - -c\n        - 'set -o pipefail\n\n         \
-      \ LOG=/data/gitea/gitea-init.log\n\n          exec > >(tee -a \"${LOG}\" > /proc/1/fd/1)\
-      \ 2>&1\n\n          echo \"=== gitea-init start $(date -Iseconds) ===\"\n\n\
-      \          /bin/sh /shoggoth/git/gitea/init.sh\n\n          echo \"=== gitea-init\
-      \ exit $? $(date -Iseconds) ===\"\n\n          '\n  livenessProbe:\n    failureThreshold:\
-      \ 3\n    httpGet:\n      path: /\n      port: 80\n    initialDelaySeconds: 30\n\
-      \    periodSeconds: 30\n  name: gitea\n  ports:\n  - containerPort: 80\n   \
-      \ name: http\n  - containerPort: 22\n    name: ssh\n  readinessProbe:\n    failureThreshold:\
-      \ 30\n    httpGet:\n      path: /\n      port: 80\n    initialDelaySeconds:\
-      \ 10\n    periodSeconds: 10\n  resources:\n    limits:\n      cpu: '1'\n   \
-      \   memory: 512Mi\n    requests:\n      cpu: 200m\n      memory: 256Mi\n  volumeMounts:\n\
-      \  - mountPath: /data\n    name: data\n  - mountPath: /shoggoth/git/gitea\n\
-      \    name: gitea-init\n    readOnly: true\n  - mountPath: /etc/ssl/certs/shoggoth-ca.crt\n\
-      \    name: ca-cert\n    readOnly: true\n    subPath: shoggoth-ca.crt"
-- link:
-  - gitea/shoggoth/Deployment/apps/v1
-  - authelia-secrets/shoggoth/Secret/v1
-  - 33:gitea/shoggoth/Deployment/apps/v135:authelia-secrets/shoggoth/Secret/v1|1
   style_notag: kube_diagrams_link_reference
   graphviz:
     tooltip: "spec.template.spec.containers:\n- env:\n  - name: SHOGGOTH_DOMAIN\n\
@@ -1941,11 +1977,19 @@ edges:
       \ grafana-dashboard-shoggoth"
 - link:
   - grafana/shoggoth/Deployment/apps/v1
+  - grafana-dashboard-shoggoth-cache/shoggoth/ConfigMap/v1
+  - 35:grafana/shoggoth/Deployment/apps/v154:grafana-dashboard-shoggoth-cache/shoggoth/ConfigMap/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.template.spec.volumes[2].projected.sources[2].configMap:\n  name:\
+      \ grafana-dashboard-shoggoth-cache"
+- link:
+  - grafana/shoggoth/Deployment/apps/v1
   - grafana-dashboard-shoggoth-service/shoggoth/ConfigMap/v1
   - 35:grafana/shoggoth/Deployment/apps/v156:grafana-dashboard-shoggoth-service/shoggoth/ConfigMap/v1|1
   style_notag: kube_diagrams_link_reference
   graphviz:
-    tooltip: "spec.template.spec.volumes[2].projected.sources[2].configMap:\n  name:\
+    tooltip: "spec.template.spec.volumes[2].projected.sources[3].configMap:\n  name:\
       \ grafana-dashboard-shoggoth-service"
 - link:
   - grafana/shoggoth/Deployment/apps/v1
@@ -1953,7 +1997,7 @@ edges:
   - 35:grafana/shoggoth/Deployment/apps/v151:grafana-dashboard-shoggoth-ai/shoggoth/ConfigMap/v1|1
   style_notag: kube_diagrams_link_reference
   graphviz:
-    tooltip: "spec.template.spec.volumes[2].projected.sources[3].configMap:\n  name:\
+    tooltip: "spec.template.spec.volumes[2].projected.sources[4].configMap:\n  name:\
       \ grafana-dashboard-shoggoth-ai"
 - link:
   - grafana/shoggoth/Deployment/apps/v1
@@ -1961,7 +2005,7 @@ edges:
   - 35:grafana/shoggoth/Deployment/apps/v160:grafana-dashboard-shoggoth-service-map/shoggoth/ConfigMap/v1|1
   style_notag: kube_diagrams_link_reference
   graphviz:
-    tooltip: "spec.template.spec.volumes[2].projected.sources[4].configMap:\n  name:\
+    tooltip: "spec.template.spec.volumes[2].projected.sources[5].configMap:\n  name:\
       \ grafana-dashboard-shoggoth-service-map"
 - link:
   - grafana/shoggoth/Deployment/apps/v1
@@ -2140,8 +2184,8 @@ edges:
       \    name: data"
 - link:
   - litellm/shoggoth/Deployment/apps/v1
-  - ai-default-token/shoggoth/Secret/v1
-  - 35:litellm/shoggoth/Deployment/apps/v135:ai-default-token/shoggoth/Secret/v1|1
+  - gitea-slave-token/shoggoth/Secret/v1
+  - 35:litellm/shoggoth/Deployment/apps/v136:gitea-slave-token/shoggoth/Secret/v1|1
   style_notag: kube_diagrams_link_reference
   graphviz:
     tooltip: "spec.template.spec.initContainers:\n- args:\n  - \"set -euo pipefail\\\
@@ -2197,8 +2241,8 @@ edges:
       \      memory: 32Mi\n  volumeMounts: []"
 - link:
   - litellm/shoggoth/Deployment/apps/v1
-  - gitea-slave-token/shoggoth/Secret/v1
-  - 35:litellm/shoggoth/Deployment/apps/v136:gitea-slave-token/shoggoth/Secret/v1|1
+  - ai-default-token/shoggoth/Secret/v1
+  - 35:litellm/shoggoth/Deployment/apps/v135:ai-default-token/shoggoth/Secret/v1|1
   style_notag: kube_diagrams_link_reference
   graphviz:
     tooltip: "spec.template.spec.initContainers:\n- args:\n  - \"set -euo pipefail\\\
@@ -2512,6 +2556,59 @@ edges:
     tooltip: "spec.template.spec.volumes[6].secret:\n  secretName: redmine-secret-key-base"
 - link:
   - redmine/shoggoth/Deployment/apps/v1
+  - authelia-secrets/shoggoth/Secret/v1
+  - 35:redmine/shoggoth/Deployment/apps/v135:authelia-secrets/shoggoth/Secret/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.template.spec.containers:\n- args:\n  - rails\n  - server\n  -\
+      \ -b\n  - 0.0.0.0\n  - -p\n  - '80'\n  env:\n  - name: REDMINE_DB_POSTGRES\n\
+      \    value: redmine-db\n  - name: REDMINE_DB_PORT\n    value: '5432'\n  - name:\
+      \ REDMINE_DB_DATABASE\n    value: redmine\n  - name: REDMINE_DB_USERNAME\n \
+      \   value: redmine\n  - name: REDMINE_DB_PASSWORD_FILE\n    value: /run/secrets/redmine_db_password\n\
+      \  - name: REDMINE_SECRET_KEY_BASE_FILE\n    value: /run/secrets/redmine_secret_key_base\n\
+      \  - name: REDMINE_PLUGINS_MIGRATE\n    value: 'true'\n  - name: LDAP_BASE_DN\n\
+      \    value: dc=s,dc=local\n  - name: LDAP_HOST\n    value: openldap\n  - name:\
+      \ LDAP_BIND_DN\n    value: uid=ldapauth,ou=people,dc=s,dc=local\n  - name: LDAP_BIND_PASSWORD\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: password\n        name: openldap-ldapauth-password\n\
+      \  - name: SHOGGOTH_ADMIN_PASSWORD\n    valueFrom:\n      secretKeyRef:\n  \
+      \      key: password\n        name: openldap-admin-password\n  - name: OTEL_TRACES_EXPORTER\n\
+      \    value: otlp\n  - name: OTEL_EXPORTER_OTLP_ENDPOINT\n    value: http://otelcol:4318\n\
+      \  - name: SHOGGOTH_DOMAIN\n    value: s.local\n  - name: SHOGGOTH_NAMESPACE\n\
+      \    valueFrom:\n      fieldRef:\n        fieldPath: metadata.namespace\n  -\
+      \ name: SSO_AUTO_CONFIGURE\n    value: '1'\n  - name: SSO_ISSUER_URL\n    value:\
+      \ https://authelia.s.local\n  - name: SSO_CLIENT_ID\n    value: redmine\n  -\
+      \ name: SSO_CLIENT_SECRET\n    valueFrom:\n      secretKeyRef:\n        key:\
+      \ redmine-client-secret\n        name: authelia-secrets\n  - name: REDMINE_PUBLIC_HOST\n\
+      \    value: redmine.s.local\n  - name: REDMINE_PUBLIC_PROTOCOL\n    value: http\n\
+      \  - name: SSL_CERT_FILE\n    value: /etc/shoggoth-ca/ca-certificates.crt\n\
+      \  image: redmine:7.0.3-alpine3.24\n  imagePullPolicy: IfNotPresent\n  lifecycle:\n\
+      \    postStart:\n      exec:\n        command:\n        - /bin/bash\n      \
+      \  - -c\n        - 'set -o pipefail\n\n          LOG=/usr/src/redmine/files/redmine-init.log\n\
+      \n          exec > >(tee -a \"${LOG}\" > /proc/1/fd/1) 2>&1\n\n          echo\
+      \ \"=== redmine-init start $(date -Iseconds) ===\"\n\n          /bin/sh /shoggoth/redmine/init.sh\n\
+      \n          echo \"=== redmine-init exit $? $(date -Iseconds) ===\"\n\n    \
+      \      '\n  livenessProbe:\n    failureThreshold: 6\n    httpGet:\n      path:\
+      \ /\n      port: 80\n    initialDelaySeconds: 30\n    periodSeconds: 10\n  name:\
+      \ redmine\n  ports:\n  - containerPort: 80\n    name: http\n  readinessProbe:\n\
+      \    exec:\n      command:\n      - /bin/sh\n      - -c\n      - '[ -f /tmp/slave-token-ready\
+      \ ]'\n    failureThreshold: 3\n    initialDelaySeconds: 15\n    periodSeconds:\
+      \ 10\n  resources:\n    limits:\n      cpu: 1000m\n      memory: 512Mi\n   \
+      \ requests:\n      cpu: 200m\n      memory: 256Mi\n  volumeMounts:\n  - mountPath:\
+      \ /usr/src/redmine/files\n    name: files\n  - mountPath: /usr/local/bundle/cache/\n\
+      \    name: bundle-cache\n  - mountPath: /usr/src/redmine/plugins\n    name:\
+      \ plugins\n  - mountPath: /shoggoth/redmine/init.sh\n    name: init-script\n\
+      \    readOnly: true\n    subPath: init.sh\n  - mountPath: /shoggoth/redmine/slave_token_init.rb\n\
+      \    name: init-script\n    readOnly: true\n    subPath: slave_token_init.rb\n\
+      \  - mountPath: /usr/src/redmine/config/initializers/sso_suite_zeitwerk.rb\n\
+      \    name: config-overrides\n    subPath: sso_suite_zeitwerk.rb\n  - mountPath:\
+      \ /usr/src/redmine/config/additional_environment.rb\n    name: config-overrides\n\
+      \    subPath: additional_environment.rb\n  - mountPath: /run/secrets/redmine_db_password\n\
+      \    name: db-password\n    readOnly: true\n    subPath: password\n  - mountPath:\
+      \ /run/secrets/redmine_secret_key_base\n    name: secret-key-base\n    readOnly:\
+      \ true\n    subPath: secret-key-base\n  - mountPath: /etc/shoggoth-ca\n    name:\
+      \ ca-bundle\n    readOnly: true"
+- link:
+  - redmine/shoggoth/Deployment/apps/v1
   - openldap-ldapauth-password/shoggoth/Secret/v1
   - 35:redmine/shoggoth/Deployment/apps/v145:openldap-ldapauth-password/shoggoth/Secret/v1|1
   style_notag: kube_diagrams_link_reference
@@ -2556,11 +2653,13 @@ edges:
       \    readOnly: true\n    subPath: init.sh\n  - mountPath: /shoggoth/redmine/slave_token_init.rb\n\
       \    name: init-script\n    readOnly: true\n    subPath: slave_token_init.rb\n\
       \  - mountPath: /usr/src/redmine/config/initializers/sso_suite_zeitwerk.rb\n\
-      \    name: zeitwerk-fix\n    subPath: sso_suite_zeitwerk.rb\n  - mountPath:\
-      \ /run/secrets/redmine_db_password\n    name: db-password\n    readOnly: true\n\
-      \    subPath: password\n  - mountPath: /run/secrets/redmine_secret_key_base\n\
-      \    name: secret-key-base\n    readOnly: true\n    subPath: secret-key-base\n\
-      \  - mountPath: /etc/shoggoth-ca\n    name: ca-bundle\n    readOnly: true"
+      \    name: config-overrides\n    subPath: sso_suite_zeitwerk.rb\n  - mountPath:\
+      \ /usr/src/redmine/config/additional_environment.rb\n    name: config-overrides\n\
+      \    subPath: additional_environment.rb\n  - mountPath: /run/secrets/redmine_db_password\n\
+      \    name: db-password\n    readOnly: true\n    subPath: password\n  - mountPath:\
+      \ /run/secrets/redmine_secret_key_base\n    name: secret-key-base\n    readOnly:\
+      \ true\n    subPath: secret-key-base\n  - mountPath: /etc/shoggoth-ca\n    name:\
+      \ ca-bundle\n    readOnly: true"
 - link:
   - redmine/shoggoth/Deployment/apps/v1
   - openldap-admin-password/shoggoth/Secret/v1
@@ -2607,62 +2706,13 @@ edges:
       \    readOnly: true\n    subPath: init.sh\n  - mountPath: /shoggoth/redmine/slave_token_init.rb\n\
       \    name: init-script\n    readOnly: true\n    subPath: slave_token_init.rb\n\
       \  - mountPath: /usr/src/redmine/config/initializers/sso_suite_zeitwerk.rb\n\
-      \    name: zeitwerk-fix\n    subPath: sso_suite_zeitwerk.rb\n  - mountPath:\
-      \ /run/secrets/redmine_db_password\n    name: db-password\n    readOnly: true\n\
-      \    subPath: password\n  - mountPath: /run/secrets/redmine_secret_key_base\n\
-      \    name: secret-key-base\n    readOnly: true\n    subPath: secret-key-base\n\
-      \  - mountPath: /etc/shoggoth-ca\n    name: ca-bundle\n    readOnly: true"
-- link:
-  - redmine/shoggoth/Deployment/apps/v1
-  - authelia-secrets/shoggoth/Secret/v1
-  - 35:redmine/shoggoth/Deployment/apps/v135:authelia-secrets/shoggoth/Secret/v1|1
-  style_notag: kube_diagrams_link_reference
-  graphviz:
-    tooltip: "spec.template.spec.containers:\n- args:\n  - rails\n  - server\n  -\
-      \ -b\n  - 0.0.0.0\n  - -p\n  - '80'\n  env:\n  - name: REDMINE_DB_POSTGRES\n\
-      \    value: redmine-db\n  - name: REDMINE_DB_PORT\n    value: '5432'\n  - name:\
-      \ REDMINE_DB_DATABASE\n    value: redmine\n  - name: REDMINE_DB_USERNAME\n \
-      \   value: redmine\n  - name: REDMINE_DB_PASSWORD_FILE\n    value: /run/secrets/redmine_db_password\n\
-      \  - name: REDMINE_SECRET_KEY_BASE_FILE\n    value: /run/secrets/redmine_secret_key_base\n\
-      \  - name: REDMINE_PLUGINS_MIGRATE\n    value: 'true'\n  - name: LDAP_BASE_DN\n\
-      \    value: dc=s,dc=local\n  - name: LDAP_HOST\n    value: openldap\n  - name:\
-      \ LDAP_BIND_DN\n    value: uid=ldapauth,ou=people,dc=s,dc=local\n  - name: LDAP_BIND_PASSWORD\n\
-      \    valueFrom:\n      secretKeyRef:\n        key: password\n        name: openldap-ldapauth-password\n\
-      \  - name: SHOGGOTH_ADMIN_PASSWORD\n    valueFrom:\n      secretKeyRef:\n  \
-      \      key: password\n        name: openldap-admin-password\n  - name: OTEL_TRACES_EXPORTER\n\
-      \    value: otlp\n  - name: OTEL_EXPORTER_OTLP_ENDPOINT\n    value: http://otelcol:4318\n\
-      \  - name: SHOGGOTH_DOMAIN\n    value: s.local\n  - name: SHOGGOTH_NAMESPACE\n\
-      \    valueFrom:\n      fieldRef:\n        fieldPath: metadata.namespace\n  -\
-      \ name: SSO_AUTO_CONFIGURE\n    value: '1'\n  - name: SSO_ISSUER_URL\n    value:\
-      \ https://authelia.s.local\n  - name: SSO_CLIENT_ID\n    value: redmine\n  -\
-      \ name: SSO_CLIENT_SECRET\n    valueFrom:\n      secretKeyRef:\n        key:\
-      \ redmine-client-secret\n        name: authelia-secrets\n  - name: REDMINE_PUBLIC_HOST\n\
-      \    value: redmine.s.local\n  - name: REDMINE_PUBLIC_PROTOCOL\n    value: http\n\
-      \  - name: SSL_CERT_FILE\n    value: /etc/shoggoth-ca/ca-certificates.crt\n\
-      \  image: redmine:7.0.3-alpine3.24\n  imagePullPolicy: IfNotPresent\n  lifecycle:\n\
-      \    postStart:\n      exec:\n        command:\n        - /bin/bash\n      \
-      \  - -c\n        - 'set -o pipefail\n\n          LOG=/usr/src/redmine/files/redmine-init.log\n\
-      \n          exec > >(tee -a \"${LOG}\" > /proc/1/fd/1) 2>&1\n\n          echo\
-      \ \"=== redmine-init start $(date -Iseconds) ===\"\n\n          /bin/sh /shoggoth/redmine/init.sh\n\
-      \n          echo \"=== redmine-init exit $? $(date -Iseconds) ===\"\n\n    \
-      \      '\n  livenessProbe:\n    failureThreshold: 6\n    httpGet:\n      path:\
-      \ /\n      port: 80\n    initialDelaySeconds: 30\n    periodSeconds: 10\n  name:\
-      \ redmine\n  ports:\n  - containerPort: 80\n    name: http\n  readinessProbe:\n\
-      \    exec:\n      command:\n      - /bin/sh\n      - -c\n      - '[ -f /tmp/slave-token-ready\
-      \ ]'\n    failureThreshold: 3\n    initialDelaySeconds: 15\n    periodSeconds:\
-      \ 10\n  resources:\n    limits:\n      cpu: 1000m\n      memory: 512Mi\n   \
-      \ requests:\n      cpu: 200m\n      memory: 256Mi\n  volumeMounts:\n  - mountPath:\
-      \ /usr/src/redmine/files\n    name: files\n  - mountPath: /usr/local/bundle/cache/\n\
-      \    name: bundle-cache\n  - mountPath: /usr/src/redmine/plugins\n    name:\
-      \ plugins\n  - mountPath: /shoggoth/redmine/init.sh\n    name: init-script\n\
-      \    readOnly: true\n    subPath: init.sh\n  - mountPath: /shoggoth/redmine/slave_token_init.rb\n\
-      \    name: init-script\n    readOnly: true\n    subPath: slave_token_init.rb\n\
-      \  - mountPath: /usr/src/redmine/config/initializers/sso_suite_zeitwerk.rb\n\
-      \    name: zeitwerk-fix\n    subPath: sso_suite_zeitwerk.rb\n  - mountPath:\
-      \ /run/secrets/redmine_db_password\n    name: db-password\n    readOnly: true\n\
-      \    subPath: password\n  - mountPath: /run/secrets/redmine_secret_key_base\n\
-      \    name: secret-key-base\n    readOnly: true\n    subPath: secret-key-base\n\
-      \  - mountPath: /etc/shoggoth-ca\n    name: ca-bundle\n    readOnly: true"
+      \    name: config-overrides\n    subPath: sso_suite_zeitwerk.rb\n  - mountPath:\
+      \ /usr/src/redmine/config/additional_environment.rb\n    name: config-overrides\n\
+      \    subPath: additional_environment.rb\n  - mountPath: /run/secrets/redmine_db_password\n\
+      \    name: db-password\n    readOnly: true\n    subPath: password\n  - mountPath:\
+      \ /run/secrets/redmine_secret_key_base\n    name: secret-key-base\n    readOnly:\
+      \ true\n    subPath: secret-key-base\n  - mountPath: /etc/shoggoth-ca\n    name:\
+      \ ca-bundle\n    readOnly: true"
 - link:
   - registry/shoggoth/Deployment/apps/v1
   - registry/shoggoth/PersistentVolumeClaim/v1
@@ -2731,21 +2781,24 @@ edges:
       \    runAsUser: 1000\n  terminationMessagePolicy: FallbackToLogsOnError\n  volumeMounts:\n\
       \  - mountPath: /shoggoth/git-cred\n    name: git-cred\n  - mountPath: /git-cred\n\
       \    name: git-cred-bootstrap\n    readOnly: true\n- command:\n  - /bin/sh\n\
-      \  - /entrypoint/entrypoint.sh\n  env:\n  - name: DOCKER_HOST\n    value: unix:///dind/docker.sock\n\
-      \  - name: DOCKER_TLS_CERTDIR\n    value: ''\n  image: docker:29.9.3-dind\n\
-      \  imagePullPolicy: IfNotPresent\n  livenessProbe:\n    exec:\n      command:\n\
-      \      - sh\n      - -c\n      - docker info > /dev/null 2>&1\n    failureThreshold:\
-      \ 3\n    initialDelaySeconds: 60\n    periodSeconds: 30\n    timeoutSeconds:\
-      \ 10\n  name: dind\n  readinessProbe:\n    exec:\n      command:\n      - sh\n\
-      \      - -c\n      - docker info > /dev/null 2>&1\n    failureThreshold: 30\n\
-      \    initialDelaySeconds: 30\n    periodSeconds: 10\n    timeoutSeconds: 5\n\
-      \  resources:\n    limits:\n      cpu: '2'\n      memory: 2Gi\n    requests:\n\
-      \      cpu: 500m\n      memory: 512Mi\n  securityContext:\n    privileged: true\n\
-      \  volumeMounts:\n  - mountPath: /dind\n    name: dind-socket\n  - mountPath:\
-      \ /entrypoint\n    name: entrypoint\n    readOnly: true\n  - mountPath: /host_volumes/workflow-scripts\n\
-      \    name: workflow-scripts\n    readOnly: true\n  - mountPath: /cache\n   \
-      \ name: ci-cache\n  - mountPath: /shoggoth/git-cred\n    name: git-cred\n  -\
-      \ mountPath: /var/lib/docker\n    name: dind-data"
+      \  - /entrypoint/entrypoint.sh\n  env:\n  - name: PIP_CACHE_DIR\n    value:\
+      \ /cache/ccws/pip\n  - name: PIP_INDEX_URL\n    value: http://python-cache/index/\n\
+      \  - name: PIP_TRUSTED_HOST\n    value: python-cache\n  - name: DOCKER_HOST\n\
+      \    value: unix:///dind/docker.sock\n  - name: DOCKER_TLS_CERTDIR\n    value:\
+      \ ''\n  image: docker:29.9.3-dind\n  imagePullPolicy: IfNotPresent\n  livenessProbe:\n\
+      \    exec:\n      command:\n      - sh\n      - -c\n      - docker info > /dev/null\
+      \ 2>&1\n    failureThreshold: 3\n    initialDelaySeconds: 60\n    periodSeconds:\
+      \ 30\n    timeoutSeconds: 10\n  name: dind\n  readinessProbe:\n    exec:\n \
+      \     command:\n      - sh\n      - -c\n      - docker info > /dev/null 2>&1\n\
+      \    failureThreshold: 30\n    initialDelaySeconds: 30\n    periodSeconds: 10\n\
+      \    timeoutSeconds: 5\n  resources:\n    limits:\n      cpu: '2'\n      memory:\
+      \ 2Gi\n    requests:\n      cpu: 500m\n      memory: 512Mi\n  securityContext:\n\
+      \    privileged: true\n  volumeMounts:\n  - mountPath: /dind\n    name: dind-socket\n\
+      \  - mountPath: /entrypoint\n    name: entrypoint\n    readOnly: true\n  - mountPath:\
+      \ /host_volumes/workflow-scripts\n    name: workflow-scripts\n    readOnly:\
+      \ true\n  - mountPath: /cache\n    name: ci-cache\n  - mountPath: /shoggoth/git-cred\n\
+      \    name: git-cred\n  - mountPath: /var/lib/docker\n    name: dind-data\n \
+      \ - mountPath: /workspace\n    name: workspaces"
 - link:
   - slave-dind/shoggoth/Deployment/apps/v1
   - ssh-slave-private-key/shoggoth/Secret/v1
@@ -2763,199 +2816,24 @@ edges:
       \    runAsUser: 1000\n  terminationMessagePolicy: FallbackToLogsOnError\n  volumeMounts:\n\
       \  - mountPath: /shoggoth/git-cred\n    name: git-cred\n  - mountPath: /git-cred\n\
       \    name: git-cred-bootstrap\n    readOnly: true\n- command:\n  - /bin/sh\n\
-      \  - /entrypoint/entrypoint.sh\n  env:\n  - name: DOCKER_HOST\n    value: unix:///dind/docker.sock\n\
-      \  - name: DOCKER_TLS_CERTDIR\n    value: ''\n  image: docker:29.9.3-dind\n\
-      \  imagePullPolicy: IfNotPresent\n  livenessProbe:\n    exec:\n      command:\n\
-      \      - sh\n      - -c\n      - docker info > /dev/null 2>&1\n    failureThreshold:\
-      \ 3\n    initialDelaySeconds: 60\n    periodSeconds: 30\n    timeoutSeconds:\
-      \ 10\n  name: dind\n  readinessProbe:\n    exec:\n      command:\n      - sh\n\
-      \      - -c\n      - docker info > /dev/null 2>&1\n    failureThreshold: 30\n\
-      \    initialDelaySeconds: 30\n    periodSeconds: 10\n    timeoutSeconds: 5\n\
-      \  resources:\n    limits:\n      cpu: '2'\n      memory: 2Gi\n    requests:\n\
-      \      cpu: 500m\n      memory: 512Mi\n  securityContext:\n    privileged: true\n\
-      \  volumeMounts:\n  - mountPath: /dind\n    name: dind-socket\n  - mountPath:\
-      \ /entrypoint\n    name: entrypoint\n    readOnly: true\n  - mountPath: /host_volumes/workflow-scripts\n\
-      \    name: workflow-scripts\n    readOnly: true\n  - mountPath: /cache\n   \
-      \ name: ci-cache\n  - mountPath: /shoggoth/git-cred\n    name: git-cred\n  -\
-      \ mountPath: /var/lib/docker\n    name: dind-data"
-- link:
-  - slave-term/shoggoth/Deployment/apps/v1
-  - slave-term/shoggoth/ServiceAccount/v1
-  - 38:slave-term/shoggoth/Deployment/apps/v137:slave-term/shoggoth/ServiceAccount/v1|1
-  style_notag: kube_diagrams_link_reference
-  graphviz:
-    tooltip: 'spec.template.spec.serviceAccountName: slave-term'
-- link:
-  - slave-term/shoggoth/Deployment/apps/v1
-  - git-cred-bootstrap/shoggoth/ConfigMap/v1
-  - 38:slave-term/shoggoth/Deployment/apps/v140:git-cred-bootstrap/shoggoth/ConfigMap/v1|1
-  style_notag: kube_diagrams_link_reference
-  graphviz:
-    tooltip: "spec.template.spec.volumes[1].configMap:\n  defaultMode: 493\n  name:\
-      \ git-cred-bootstrap"
-- link:
-  - slave-term/shoggoth/Deployment/apps/v1
-  - shoggoth-shared-cache/shoggoth/PersistentVolumeClaim/v1
-  - 38:slave-term/shoggoth/Deployment/apps/v155:shoggoth-shared-cache/shoggoth/PersistentVolumeClaim/v1|1
-  style_notag: kube_diagrams_link_reference
-  graphviz:
-    tooltip: "spec.template.spec.volumes[2].persistentVolumeClaim:\n  claimName: shoggoth-shared-cache"
-- link:
-  - slave-term/shoggoth/Deployment/apps/v1
-  - gitea-slave-token/shoggoth/Secret/v1
-  - 38:slave-term/shoggoth/Deployment/apps/v136:gitea-slave-token/shoggoth/Secret/v1|1
-  style_notag: kube_diagrams_link_reference
-  graphviz:
-    tooltip: "spec.template.spec.containers:\n- command:\n  - /bin/bash\n  - /git-cred/bootstrap.sh\n\
-      \  env:\n  - name: SHOGGOTH_DOMAIN\n    value: s.local\n  - name: SHOGGOTH_NAMESPACE\n\
-      \    value: shoggoth\n  - name: SSH_ID_RSA\n    valueFrom:\n      secretKeyRef:\n\
-      \        key: ssh-id-rsa\n        name: ssh-slave-private-key\n  - name: GITEA_SLAVE_TOKEN\n\
-      \    valueFrom:\n      secretKeyRef:\n        key: token\n        name: gitea-slave-token\n\
-      \  image: asherikov/shoggoth_tools:host\n  imagePullPolicy: IfNotPresent\n \
-      \ name: git-cred\n  readinessProbe:\n    exec:\n      command:\n      - sh\n\
-      \      - -c\n      - test -f /shoggoth/git-cred/ready\n    failureThreshold:\
-      \ 60\n    initialDelaySeconds: 0\n    periodSeconds: 1\n    successThreshold:\
-      \ 1\n    timeoutSeconds: 1\n  resources:\n    limits:\n      cpu: 100m\n   \
-      \   memory: 64Mi\n    requests:\n      cpu: 20m\n      memory: 32Mi\n  restartPolicy:\
-      \ Always\n  securityContext:\n    runAsUser: 1000\n  terminationMessagePolicy:\
-      \ FallbackToLogsOnError\n  volumeMounts:\n  - mountPath: /shoggoth/git-cred\n\
-      \    name: git-cred\n  - mountPath: /git-cred\n    name: git-cred-bootstrap\n\
-      \    readOnly: true\n- command:\n  - /bin/sh\n  - -c\n  - \"# Wait for the git-cred\
-      \ sidecar to populate /shoggoth/git-cred\\n# before launching\\\n    \\ ttyd.\
-      \ The kubelet starts this container in\\n# parallel with git-cred (no `startOrder`\\\
-      \n    \\ gate \\u2014 the running\\n# k3s build does not expose the field in\
-      \ its\\n# apiserver\\\n    \\ OpenAPI v2 and `kubectl apply` rejects it anyway),\\\
-      n# so this inline poll is\\\n    \\ the actual gate. Budget 60 s matches\\n#\
-      \ the sidecar's readinessProbe failureThreshold.\\\n    \\ We wait on\\n# /shoggoth/git-cred/ready\
-      \ \\u2014 the single flag the sidecar\\n\\\n    # touch()es after ssh-agent\
-      \ and git-credential-cache--daemon\\n# are both alive\\\n    \\ (with a 3 s\
-      \ grace \\u2014 see\\n# templates/git-cred-bootstrap.yaml \"Ready flag\"\\\n\
-      \    ). Polling\\n# one file instead of three sockets (known_hosts,\\n# ssh_auth_sock,\\\
-      \n    \\ git_credential_sock) matches what workflow\\n# main containers do via\
-      \ _wait_for_git_cred\\\n    \\ in\\n# shoggoth.py.\\n#\\n# This poll is the\
-      \ gate for the terminal; the sidecar's\\n\\\n    # readinessProbe is not. That\
-      \ probe reports the sidecar's own\\n# bootstrap state,\\\n    \\ and a native\
-      \ sidecar's readiness feeds the\\n# Pod Ready condition, so letting\\\n    \\\
-      \ it decide the endpoint\\n# would make an unbootstrapped git-cred take the\
-      \ whole\\n\\\n    # terminal offline. The Service publishes not-ready addresses\\\
-      n# so this fallback\\\n    \\ is actually reachable: a terminal without\\n#\
-      \ git/ssh, but a terminal.\\nready_flag=\"\\\n    /shoggoth/git-cred/ready\"\
-      \\ni=0\\nwhile [ \"$i\" -lt 60 ]; do\\n  if [ -f \"$ready_flag\"\\\n    \\ ];\
-      \ then\\n    break\\n  fi\\n  i=$((i + 1))\\n  sleep 1\\ndone\\nif ! [ -f \"\
-      $ready_flag\"\\\n    \\ ]; then\\n  echo \"term: git-cred not ready after ${i}s\
-      \ \\u2014 proceeding anyway\\\n    \\ (git/ssh will fail until sidecar catches\
-      \ up); check 'kubectl logs <pod> -c git-cred'\"\\\n    \\ >&2\\nfi\\n\\n# User\
-      \ exit is expected behavior, not a fault. ttyd --once exits\\n\\\n    # when\
-      \ the browser WebSocket closes; tmux's session also ends.\\n#\\n# `exec` replaces\\\
-      \n    \\ this shell, so ttyd IS the container's PID 1\\n# and ttyd's exit status\
-      \ IS the\\\n    \\ container's exit status.\\n# Nothing may follow this line\
-      \ for the same reason:\\\n    \\ a `|| true`\\n# and a trailing `exit 0` after\
-      \ it would be unreachable in both\\n\\\n    # directions \\u2014 on success\
-      \ the shell is already gone, and on\\n# failure (ttyd\\\n    \\ missing) the\
-      \ non-interactive shell exits 127\\n# before it consults the `||`\\\n    \\\
-      \ list. Neither forces an exit code,\\n# so the \"force exit 0 to avoid CrashLoopBackOff\"\
-      \\\n    \\ rationale for\\n# them is false.\\n#\\n# The exit status is already\
-      \ the one the\\\n    \\ normal path wants:\\n# ttyd --once exits 0 when the\
-      \ client disconnects (upstream\\n\\\n    # ttyd exits 0 from its once-mode teardown),\
-      \ so the kubelet\\n# restarts the container\\\n    \\ without the CrashLoopBackOff\\\
-      n# backoff (10s, 20s, 40s, 80s, 160s, 300s) that\\\n    \\ a non-zero\\n# exit\
-      \ triggers. A non-zero ttyd exit \\u2014 ttyd missing, or\\n\\\n    # unable\
-      \ to bind port 80 \\u2014 is a real failure and is left to\\n# fail.\\n#\\n\\\
-      \n    # The Pod's Ready condition lags the container: the\\n# readinessProbe\
-      \ below has\\\n    \\ initialDelaySeconds 30, counted\\n# from the container's\
-      \ start, so after a restart\\\n    \\ the pod is\\n# Ready ~30s later, not immediately.\
-      \ The Service publishes\\n# not-ready\\\n    \\ addresses, so a reconnect during\
-      \ that window\\n# still reaches ttyd.\\nexec ttyd\\\n    \\ --max-clients 1\
-      \ --port 80 --writable -t disableReconnect=true --once tmux -u\\\n    \\ new-session\
-      \ bash\\n\"\n  env:\n  - name: SHOGGOTH_DOMAIN\n    value: s.local\n  - name:\
-      \ GITEA_SSH_HOST\n    value: git.s.local\n  - name: GITEA_SERVER_URL\n    value:\
-      \ http://git.s.local\n  - name: REDMINE_SERVER\n    value: http://redmine.s.local\n\
-      \  image: registry.s.local/slave:noble\n  imagePullPolicy: IfNotPresent\n  livenessProbe:\n\
-      \    failureThreshold: 6\n    httpGet:\n      path: /\n      port: 80\n    initialDelaySeconds:\
-      \ 60\n    periodSeconds: 30\n  name: term\n  ports:\n  - containerPort: 80\n\
-      \    name: http\n  readinessProbe:\n    failureThreshold: 30\n    httpGet:\n\
-      \      path: /\n      port: 80\n    initialDelaySeconds: 30\n    periodSeconds:\
-      \ 10\n  resources:\n    limits:\n      cpu: '1'\n      memory: 1Gi\n    requests:\n\
-      \      cpu: 200m\n      memory: 256Mi\n  volumeMounts:\n  - mountPath: /shoggoth/git-cred\n\
-      \    name: git-cred\n  - mountPath: /cache\n    name: ci-cache"
-- link:
-  - slave-term/shoggoth/Deployment/apps/v1
-  - ssh-slave-private-key/shoggoth/Secret/v1
-  - 38:slave-term/shoggoth/Deployment/apps/v140:ssh-slave-private-key/shoggoth/Secret/v1|1
-  style_notag: kube_diagrams_link_reference
-  graphviz:
-    tooltip: "spec.template.spec.containers:\n- command:\n  - /bin/bash\n  - /git-cred/bootstrap.sh\n\
-      \  env:\n  - name: SHOGGOTH_DOMAIN\n    value: s.local\n  - name: SHOGGOTH_NAMESPACE\n\
-      \    value: shoggoth\n  - name: SSH_ID_RSA\n    valueFrom:\n      secretKeyRef:\n\
-      \        key: ssh-id-rsa\n        name: ssh-slave-private-key\n  - name: GITEA_SLAVE_TOKEN\n\
-      \    valueFrom:\n      secretKeyRef:\n        key: token\n        name: gitea-slave-token\n\
-      \  image: asherikov/shoggoth_tools:host\n  imagePullPolicy: IfNotPresent\n \
-      \ name: git-cred\n  readinessProbe:\n    exec:\n      command:\n      - sh\n\
-      \      - -c\n      - test -f /shoggoth/git-cred/ready\n    failureThreshold:\
-      \ 60\n    initialDelaySeconds: 0\n    periodSeconds: 1\n    successThreshold:\
-      \ 1\n    timeoutSeconds: 1\n  resources:\n    limits:\n      cpu: 100m\n   \
-      \   memory: 64Mi\n    requests:\n      cpu: 20m\n      memory: 32Mi\n  restartPolicy:\
-      \ Always\n  securityContext:\n    runAsUser: 1000\n  terminationMessagePolicy:\
-      \ FallbackToLogsOnError\n  volumeMounts:\n  - mountPath: /shoggoth/git-cred\n\
-      \    name: git-cred\n  - mountPath: /git-cred\n    name: git-cred-bootstrap\n\
-      \    readOnly: true\n- command:\n  - /bin/sh\n  - -c\n  - \"# Wait for the git-cred\
-      \ sidecar to populate /shoggoth/git-cred\\n# before launching\\\n    \\ ttyd.\
-      \ The kubelet starts this container in\\n# parallel with git-cred (no `startOrder`\\\
-      \n    \\ gate \\u2014 the running\\n# k3s build does not expose the field in\
-      \ its\\n# apiserver\\\n    \\ OpenAPI v2 and `kubectl apply` rejects it anyway),\\\
-      n# so this inline poll is\\\n    \\ the actual gate. Budget 60 s matches\\n#\
-      \ the sidecar's readinessProbe failureThreshold.\\\n    \\ We wait on\\n# /shoggoth/git-cred/ready\
-      \ \\u2014 the single flag the sidecar\\n\\\n    # touch()es after ssh-agent\
-      \ and git-credential-cache--daemon\\n# are both alive\\\n    \\ (with a 3 s\
-      \ grace \\u2014 see\\n# templates/git-cred-bootstrap.yaml \"Ready flag\"\\\n\
-      \    ). Polling\\n# one file instead of three sockets (known_hosts,\\n# ssh_auth_sock,\\\
-      \n    \\ git_credential_sock) matches what workflow\\n# main containers do via\
-      \ _wait_for_git_cred\\\n    \\ in\\n# shoggoth.py.\\n#\\n# This poll is the\
-      \ gate for the terminal; the sidecar's\\n\\\n    # readinessProbe is not. That\
-      \ probe reports the sidecar's own\\n# bootstrap state,\\\n    \\ and a native\
-      \ sidecar's readiness feeds the\\n# Pod Ready condition, so letting\\\n    \\\
-      \ it decide the endpoint\\n# would make an unbootstrapped git-cred take the\
-      \ whole\\n\\\n    # terminal offline. The Service publishes not-ready addresses\\\
-      n# so this fallback\\\n    \\ is actually reachable: a terminal without\\n#\
-      \ git/ssh, but a terminal.\\nready_flag=\"\\\n    /shoggoth/git-cred/ready\"\
-      \\ni=0\\nwhile [ \"$i\" -lt 60 ]; do\\n  if [ -f \"$ready_flag\"\\\n    \\ ];\
-      \ then\\n    break\\n  fi\\n  i=$((i + 1))\\n  sleep 1\\ndone\\nif ! [ -f \"\
-      $ready_flag\"\\\n    \\ ]; then\\n  echo \"term: git-cred not ready after ${i}s\
-      \ \\u2014 proceeding anyway\\\n    \\ (git/ssh will fail until sidecar catches\
-      \ up); check 'kubectl logs <pod> -c git-cred'\"\\\n    \\ >&2\\nfi\\n\\n# User\
-      \ exit is expected behavior, not a fault. ttyd --once exits\\n\\\n    # when\
-      \ the browser WebSocket closes; tmux's session also ends.\\n#\\n# `exec` replaces\\\
-      \n    \\ this shell, so ttyd IS the container's PID 1\\n# and ttyd's exit status\
-      \ IS the\\\n    \\ container's exit status.\\n# Nothing may follow this line\
-      \ for the same reason:\\\n    \\ a `|| true`\\n# and a trailing `exit 0` after\
-      \ it would be unreachable in both\\n\\\n    # directions \\u2014 on success\
-      \ the shell is already gone, and on\\n# failure (ttyd\\\n    \\ missing) the\
-      \ non-interactive shell exits 127\\n# before it consults the `||`\\\n    \\\
-      \ list. Neither forces an exit code,\\n# so the \"force exit 0 to avoid CrashLoopBackOff\"\
-      \\\n    \\ rationale for\\n# them is false.\\n#\\n# The exit status is already\
-      \ the one the\\\n    \\ normal path wants:\\n# ttyd --once exits 0 when the\
-      \ client disconnects (upstream\\n\\\n    # ttyd exits 0 from its once-mode teardown),\
-      \ so the kubelet\\n# restarts the container\\\n    \\ without the CrashLoopBackOff\\\
-      n# backoff (10s, 20s, 40s, 80s, 160s, 300s) that\\\n    \\ a non-zero\\n# exit\
-      \ triggers. A non-zero ttyd exit \\u2014 ttyd missing, or\\n\\\n    # unable\
-      \ to bind port 80 \\u2014 is a real failure and is left to\\n# fail.\\n#\\n\\\
-      \n    # The Pod's Ready condition lags the container: the\\n# readinessProbe\
-      \ below has\\\n    \\ initialDelaySeconds 30, counted\\n# from the container's\
-      \ start, so after a restart\\\n    \\ the pod is\\n# Ready ~30s later, not immediately.\
-      \ The Service publishes\\n# not-ready\\\n    \\ addresses, so a reconnect during\
-      \ that window\\n# still reaches ttyd.\\nexec ttyd\\\n    \\ --max-clients 1\
-      \ --port 80 --writable -t disableReconnect=true --once tmux -u\\\n    \\ new-session\
-      \ bash\\n\"\n  env:\n  - name: SHOGGOTH_DOMAIN\n    value: s.local\n  - name:\
-      \ GITEA_SSH_HOST\n    value: git.s.local\n  - name: GITEA_SERVER_URL\n    value:\
-      \ http://git.s.local\n  - name: REDMINE_SERVER\n    value: http://redmine.s.local\n\
-      \  image: registry.s.local/slave:noble\n  imagePullPolicy: IfNotPresent\n  livenessProbe:\n\
-      \    failureThreshold: 6\n    httpGet:\n      path: /\n      port: 80\n    initialDelaySeconds:\
-      \ 60\n    periodSeconds: 30\n  name: term\n  ports:\n  - containerPort: 80\n\
-      \    name: http\n  readinessProbe:\n    failureThreshold: 30\n    httpGet:\n\
-      \      path: /\n      port: 80\n    initialDelaySeconds: 30\n    periodSeconds:\
-      \ 10\n  resources:\n    limits:\n      cpu: '1'\n      memory: 1Gi\n    requests:\n\
-      \      cpu: 200m\n      memory: 256Mi\n  volumeMounts:\n  - mountPath: /shoggoth/git-cred\n\
-      \    name: git-cred\n  - mountPath: /cache\n    name: ci-cache"
+      \  - /entrypoint/entrypoint.sh\n  env:\n  - name: PIP_CACHE_DIR\n    value:\
+      \ /cache/ccws/pip\n  - name: PIP_INDEX_URL\n    value: http://python-cache/index/\n\
+      \  - name: PIP_TRUSTED_HOST\n    value: python-cache\n  - name: DOCKER_HOST\n\
+      \    value: unix:///dind/docker.sock\n  - name: DOCKER_TLS_CERTDIR\n    value:\
+      \ ''\n  image: docker:29.9.3-dind\n  imagePullPolicy: IfNotPresent\n  livenessProbe:\n\
+      \    exec:\n      command:\n      - sh\n      - -c\n      - docker info > /dev/null\
+      \ 2>&1\n    failureThreshold: 3\n    initialDelaySeconds: 60\n    periodSeconds:\
+      \ 30\n    timeoutSeconds: 10\n  name: dind\n  readinessProbe:\n    exec:\n \
+      \     command:\n      - sh\n      - -c\n      - docker info > /dev/null 2>&1\n\
+      \    failureThreshold: 30\n    initialDelaySeconds: 30\n    periodSeconds: 10\n\
+      \    timeoutSeconds: 5\n  resources:\n    limits:\n      cpu: '2'\n      memory:\
+      \ 2Gi\n    requests:\n      cpu: 500m\n      memory: 512Mi\n  securityContext:\n\
+      \    privileged: true\n  volumeMounts:\n  - mountPath: /dind\n    name: dind-socket\n\
+      \  - mountPath: /entrypoint\n    name: entrypoint\n    readOnly: true\n  - mountPath:\
+      \ /host_volumes/workflow-scripts\n    name: workflow-scripts\n    readOnly:\
+      \ true\n  - mountPath: /cache\n    name: ci-cache\n  - mountPath: /shoggoth/git-cred\n\
+      \    name: git-cred\n  - mountPath: /var/lib/docker\n    name: dind-data\n \
+      \ - mountPath: /workspace\n    name: workspaces"
 - link:
   - victoria-metrics/shoggoth/Deployment/apps/v1
   - victoria-metrics-data/shoggoth/PersistentVolumeClaim/v1
@@ -3024,48 +2902,6 @@ edges:
   - web-internal/shoggoth/Deployment/apps/v1
   - argo-webhook-receiver-token/shoggoth/Secret/v1
   - 40:web-internal/shoggoth/Deployment/apps/v146:argo-webhook-receiver-token/shoggoth/Secret/v1|1
-  style_notag: kube_diagrams_link_reference
-  graphviz:
-    tooltip: "spec.template.spec.initContainers:\n- command:\n  - sh\n  - -c\n  -\
-      \ \"set -eu\\nmkdir -p /data/plugin/skills\\nfor src in /src/plugin/*-skill.md;\
-      \ do\\n\\\n    \\    base=\"$(basename \"${src}\" -skill.md)\"\\n    mkdir -p\
-      \ \"/data/plugin/skills/${base}\"\\\n    \\n    cp \"${src}\" \"/data/plugin/skills/${base}/SKILL.md\"\
-      \\ndone\\ncp /src/plugin/plugin.json\\\n    \\ /data/plugin/plugin.json\\ncp\
-      \ /src/plugin/mcp.json /data/plugin/mcp.json\\ntar\\\n    \\ czhf /data/plugin/plugin.tar.gz\
-      \ -C /data/plugin .\\n\"\n  image: asherikov/shoggoth_tools:host\n  imagePullPolicy:\
-      \ IfNotPresent\n  name: build-plugin\n  resources:\n    limits:\n      cpu:\
-      \ 200m\n      memory: 64Mi\n    requests:\n      cpu: 50m\n      memory: 32Mi\n\
-      \  volumeMounts:\n  - mountPath: /src/plugin\n    name: plugin-source\n    readOnly:\
-      \ true\n  - mountPath: /data/plugin\n    name: plugin-data\n- args:\n  - \"\
-      VARS=\"$(printf '${%s}' SHOGGOTH_DOMAIN)\"\\nenvsubst \"$VARS\" < /tmpl/angie.conf.tmpl\\\
-      \n    \\ > /rendered/angie.conf\\nenvsubst \"$VARS\" < /tmpl-html/index.html\
-      \ > /rendered/index.html\\n\\\n    sed -e \"s|\\\\${GITEA_SLAVE_TOKEN}|${GITEA_SLAVE_TOKEN}|g\"\
-      \ \\\\\\n    -e \"s|\\\\${REDMINE_TOKEN}|${REDMINE_TOKEN}|g\"\\\n    \\ \\\\\
-      \\n    -e \"s|\\\\${CDASH_API_TOKEN}|${CDASH_API_TOKEN}|g\" \\\\\\n    -e \"\
-      s|\\\\\\\n    ${ARGO_WEBHOOK_TOKEN}|${ARGO_WEBHOOK_TOKEN}|g\" \\\\\\n    -i\
-      \ /rendered/angie.conf\\n\"\n  command:\n  - bash\n  - -c\n  env:\n  - name:\
-      \ SHOGGOTH_DOMAIN\n    value: s.local\n  - name: GITEA_SLAVE_TOKEN\n    valueFrom:\n\
-      \      secretKeyRef:\n        key: token\n        name: gitea-slave-token\n\
-      \  - name: REDMINE_TOKEN\n    valueFrom:\n      secretKeyRef:\n        key:\
-      \ token\n        name: redmine-slave-token\n  - name: CDASH_API_TOKEN\n    valueFrom:\n\
-      \      secretKeyRef:\n        key: token\n        name: cdash-api-token\n  -\
-      \ name: ARGO_WEBHOOK_TOKEN\n    valueFrom:\n      secretKeyRef:\n        key:\
-      \ token\n        name: argo-webhook-receiver-token\n  image: asherikov/shoggoth_tools:host\n\
-      \  imagePullPolicy: IfNotPresent\n  name: render-config\n  resources:\n    limits:\n\
-      \      cpu: 200m\n      memory: 128Mi\n    requests:\n      cpu: 50m\n     \
-      \ memory: 32Mi\n  volumeMounts:\n  - mountPath: /tmpl\n    name: config-template\n\
-      \    readOnly: true\n  - mountPath: /tmpl-html\n    name: html-template\n  \
-      \  readOnly: true\n  - mountPath: /rendered\n    name: rendered-config\n- command:\n\
-      \  - bash\n  - -c\n  - chown -R 100:101 /data/build_cache /data/python_cache\n\
-      \  image: asherikov/shoggoth_tools:host\n  imagePullPolicy: IfNotPresent\n \
-      \ name: fix-permissions\n  resources:\n    limits:\n      cpu: 200m\n      memory:\
-      \ 64Mi\n    requests:\n      cpu: 50m\n      memory: 32Mi\n  securityContext:\n\
-      \    runAsUser: 0\n  volumeMounts:\n  - mountPath: /data/build_cache\n    name:\
-      \ build-cache\n  - mountPath: /data/python_cache\n    name: python-cache"
-- link:
-  - web-internal/shoggoth/Deployment/apps/v1
-  - redmine-slave-token/shoggoth/Secret/v1
-  - 40:web-internal/shoggoth/Deployment/apps/v138:redmine-slave-token/shoggoth/Secret/v1|1
   style_notag: kube_diagrams_link_reference
   graphviz:
     tooltip: "spec.template.spec.initContainers:\n- command:\n  - sh\n  - -c\n  -\
@@ -3189,6 +3025,48 @@ edges:
       \    runAsUser: 0\n  volumeMounts:\n  - mountPath: /data/build_cache\n    name:\
       \ build-cache\n  - mountPath: /data/python_cache\n    name: python-cache"
 - link:
+  - web-internal/shoggoth/Deployment/apps/v1
+  - redmine-slave-token/shoggoth/Secret/v1
+  - 40:web-internal/shoggoth/Deployment/apps/v138:redmine-slave-token/shoggoth/Secret/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.template.spec.initContainers:\n- command:\n  - sh\n  - -c\n  -\
+      \ \"set -eu\\nmkdir -p /data/plugin/skills\\nfor src in /src/plugin/*-skill.md;\
+      \ do\\n\\\n    \\    base=\"$(basename \"${src}\" -skill.md)\"\\n    mkdir -p\
+      \ \"/data/plugin/skills/${base}\"\\\n    \\n    cp \"${src}\" \"/data/plugin/skills/${base}/SKILL.md\"\
+      \\ndone\\ncp /src/plugin/plugin.json\\\n    \\ /data/plugin/plugin.json\\ncp\
+      \ /src/plugin/mcp.json /data/plugin/mcp.json\\ntar\\\n    \\ czhf /data/plugin/plugin.tar.gz\
+      \ -C /data/plugin .\\n\"\n  image: asherikov/shoggoth_tools:host\n  imagePullPolicy:\
+      \ IfNotPresent\n  name: build-plugin\n  resources:\n    limits:\n      cpu:\
+      \ 200m\n      memory: 64Mi\n    requests:\n      cpu: 50m\n      memory: 32Mi\n\
+      \  volumeMounts:\n  - mountPath: /src/plugin\n    name: plugin-source\n    readOnly:\
+      \ true\n  - mountPath: /data/plugin\n    name: plugin-data\n- args:\n  - \"\
+      VARS=\"$(printf '${%s}' SHOGGOTH_DOMAIN)\"\\nenvsubst \"$VARS\" < /tmpl/angie.conf.tmpl\\\
+      \n    \\ > /rendered/angie.conf\\nenvsubst \"$VARS\" < /tmpl-html/index.html\
+      \ > /rendered/index.html\\n\\\n    sed -e \"s|\\\\${GITEA_SLAVE_TOKEN}|${GITEA_SLAVE_TOKEN}|g\"\
+      \ \\\\\\n    -e \"s|\\\\${REDMINE_TOKEN}|${REDMINE_TOKEN}|g\"\\\n    \\ \\\\\
+      \\n    -e \"s|\\\\${CDASH_API_TOKEN}|${CDASH_API_TOKEN}|g\" \\\\\\n    -e \"\
+      s|\\\\\\\n    ${ARGO_WEBHOOK_TOKEN}|${ARGO_WEBHOOK_TOKEN}|g\" \\\\\\n    -i\
+      \ /rendered/angie.conf\\n\"\n  command:\n  - bash\n  - -c\n  env:\n  - name:\
+      \ SHOGGOTH_DOMAIN\n    value: s.local\n  - name: GITEA_SLAVE_TOKEN\n    valueFrom:\n\
+      \      secretKeyRef:\n        key: token\n        name: gitea-slave-token\n\
+      \  - name: REDMINE_TOKEN\n    valueFrom:\n      secretKeyRef:\n        key:\
+      \ token\n        name: redmine-slave-token\n  - name: CDASH_API_TOKEN\n    valueFrom:\n\
+      \      secretKeyRef:\n        key: token\n        name: cdash-api-token\n  -\
+      \ name: ARGO_WEBHOOK_TOKEN\n    valueFrom:\n      secretKeyRef:\n        key:\
+      \ token\n        name: argo-webhook-receiver-token\n  image: asherikov/shoggoth_tools:host\n\
+      \  imagePullPolicy: IfNotPresent\n  name: render-config\n  resources:\n    limits:\n\
+      \      cpu: 200m\n      memory: 128Mi\n    requests:\n      cpu: 50m\n     \
+      \ memory: 32Mi\n  volumeMounts:\n  - mountPath: /tmpl\n    name: config-template\n\
+      \    readOnly: true\n  - mountPath: /tmpl-html\n    name: html-template\n  \
+      \  readOnly: true\n  - mountPath: /rendered\n    name: rendered-config\n- command:\n\
+      \  - bash\n  - -c\n  - chown -R 100:101 /data/build_cache /data/python_cache\n\
+      \  image: asherikov/shoggoth_tools:host\n  imagePullPolicy: IfNotPresent\n \
+      \ name: fix-permissions\n  resources:\n    limits:\n      cpu: 200m\n      memory:\
+      \ 64Mi\n    requests:\n      cpu: 50m\n      memory: 32Mi\n  securityContext:\n\
+      \    runAsUser: 0\n  volumeMounts:\n  - mountPath: /data/build_cache\n    name:\
+      \ build-cache\n  - mountPath: /data/python_cache\n    name: python-cache"
+- link:
   - wireguard/shoggoth/Deployment/apps/v1
   - wireguard/shoggoth/ServiceAccount/v1
   - 37:wireguard/shoggoth/Deployment/apps/v136:wireguard/shoggoth/ServiceAccount/v1|1
@@ -3210,6 +3088,21 @@ edges:
   style_notag: kube_diagrams_link_reference
   graphviz:
     tooltip: "spec.template.spec.volumes[3].secret:\n  secretName: wireguard-admin-password"
+- link:
+  - zulip-memcached/shoggoth/Deployment/apps/v1
+  - zulip-memcached/shoggoth/ServiceAccount/v1
+  - 43:zulip-memcached/shoggoth/Deployment/apps/v142:zulip-memcached/shoggoth/ServiceAccount/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: 'spec.template.spec.serviceAccountName: zulip-memcached'
+- link:
+  - zulip-memcached/shoggoth/Deployment/apps/v1
+  - zulip-secrets/shoggoth/Secret/v1
+  - 43:zulip-memcached/shoggoth/Deployment/apps/v132:zulip-secrets/shoggoth/Secret/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.template.spec.volumes[0].secret:\n  items:\n  - key: memcached-password\n\
+      \    path: memcached-password\n  secretName: zulip-secrets"
 - link:
   - cdash-db/shoggoth/StatefulSet/apps/v1
   - cdash-db/shoggoth/ServiceAccount/v1
@@ -3316,27 +3209,538 @@ edges:
   graphviz:
     tooltip: 'spec.serviceName: tempo'
 - link:
-  - openbao-bootstrap/shoggoth/Job/batch/v1
-  - openbao-init/shoggoth/ServiceAccount/v1
-  - 39:openbao-bootstrap/shoggoth/Job/batch/v139:openbao-init/shoggoth/ServiceAccount/v1|1
+  - zulip/shoggoth/StatefulSet/apps/v1
+  - zulip/shoggoth/ServiceAccount/v1
+  - 34:zulip/shoggoth/StatefulSet/apps/v132:zulip/shoggoth/ServiceAccount/v1|1
   style_notag: kube_diagrams_link_reference
   graphviz:
-    tooltip: 'spec.template.spec.serviceAccountName: openbao-init'
+    tooltip: 'spec.template.spec.serviceAccountName: zulip'
 - link:
-  - openbao-bootstrap/shoggoth/Job/batch/v1
-  - openbao-bootstrap/shoggoth/ConfigMap/v1
-  - 39:openbao-bootstrap/shoggoth/Job/batch/v139:openbao-bootstrap/shoggoth/ConfigMap/v1|1
+  - zulip/shoggoth/StatefulSet/apps/v1
+  - zulip-data/shoggoth/PersistentVolumeClaim/v1
+  - 34:zulip/shoggoth/StatefulSet/apps/v144:zulip-data/shoggoth/PersistentVolumeClaim/v1|1
   style_notag: kube_diagrams_link_reference
   graphviz:
-    tooltip: "spec.template.spec.volumes[0].configMap:\n  defaultMode: 493\n  name:\
-      \ openbao-bootstrap"
+    tooltip: "spec.template.spec.volumes[0].persistentVolumeClaim:\n  claimName: zulip-data"
 - link:
-  - openbao-bootstrap/shoggoth/Job/batch/v1
-  - openbao-data/shoggoth/PersistentVolumeClaim/v1
-  - 39:openbao-bootstrap/shoggoth/Job/batch/v146:openbao-data/shoggoth/PersistentVolumeClaim/v1|1
+  - zulip/shoggoth/StatefulSet/apps/v1
+  - zulip-integrations/shoggoth/ConfigMap/v1
+  - 34:zulip/shoggoth/StatefulSet/apps/v140:zulip-integrations/shoggoth/ConfigMap/v1|1
   style_notag: kube_diagrams_link_reference
   graphviz:
-    tooltip: "spec.template.spec.volumes[1].persistentVolumeClaim:\n  claimName: openbao-data"
+    tooltip: "spec.template.spec.volumes[1].configMap:\n  defaultMode: 493\n  items:\n\
+      \  - key: post-setup.sh\n    path: post-setup.sh\n  name: zulip-integrations"
+- link:
+  - zulip/shoggoth/StatefulSet/apps/v1
+  - zulip-integrations/shoggoth/ConfigMap/v1
+  - 34:zulip/shoggoth/StatefulSet/apps/v140:zulip-integrations/shoggoth/ConfigMap/v1|2
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.template.spec.volumes[2].configMap:\n  items:\n  - key: provision.py\n\
+      \    path: provision.py\n  - key: ai_bot.py\n    path: ai_bot.py\n  - key: shoggoth_bot.py\n\
+      \    path: shoggoth_bot.py\n  name: zulip-integrations"
+- link:
+  - zulip/shoggoth/StatefulSet/apps/v1
+  - authelia-secrets/shoggoth/Secret/v1
+  - 34:zulip/shoggoth/StatefulSet/apps/v135:authelia-secrets/shoggoth/Secret/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.template.spec.containers:\n- env:\n  - name: SETTING_EXTERNAL_HOST\n\
+      \    value: zulip.s.local\n  - name: SETTING_ZULIP_ADMINISTRATOR\n    value:\
+      \ admin@s.local\n  - name: ZULIP_ADMINISTRATOR\n    value: admin@s.local\n \
+      \ - name: ZULIP_REALM_NAME\n    value: Shoggoth\n  - name: ZULIP_REALM_STRING_ID\n\
+      \    value: ''\n  - name: ZULIP_DOMAIN\n    value: zulip.s.local\n  - name:\
+      \ ZULIP_NOTIFICATIONS_STREAM\n    value: notifications\n  - name: ZULIP_NOTIFICATIONS_BOT_API_KEY\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: notifications-bot-api-key\n\
+      \        name: zulip-secrets\n  - name: CERTIFICATES\n    value: manual\n  -\
+      \ name: SETTING_RUNNING_IN_HELM\n    value: 'true'\n  - name: SETTING_EMAIL_BACKEND\n\
+      \    value: django.core.mail.backends.dummy.EmailBackend\n  - name: ZULIP_AUTH_BACKENDS\n\
+      \    value: EmailAuthBackend,GenericOpenIdConnectBackend\n  - name: ZULIP_CUSTOM_SETTINGS\n\
+      \    value: \"SOCIAL_AUTH_OIDC_ENABLED_IDPS = {\\n    \"authelia\": {\\n   \
+      \     \"oidc_url\"\\\n      : \"https://authelia.s.local\",\\n        \"display_name\"\
+      : \"Authelia\",\\n \\\n      \\       \"client_id\": \"zulip\",\\n        \"\
+      secret\": get_secret(\"social_auth_oidc_secret\"\\\n      ),\\n        \"auto_signup\"\
+      : True,\\n        \"enable_external_auth_id_auth\"\\\n      : False,\\n    }\\\
+      n}\\n\"\n  - name: SECRETS_social_auth_oidc_secret\n    valueFrom:\n      secretKeyRef:\n\
+      \        key: zulip-client-secret\n        name: authelia-secrets\n  - name:\
+      \ SSL_CERT_FILE\n    value: /etc/shoggoth-ca/ca-certificates.crt\n  - name:\
+      \ REQUESTS_CA_BUNDLE\n    value: /etc/shoggoth-ca/ca-certificates.crt\n  - name:\
+      \ NO_PROXY\n    value: authelia.s.local,zulip.s.local,localhost,127.0.0.1,.svc,.cluster.local\n\
+      \  - name: ZULIP_AI_ENABLED\n    value: 'true'\n  - name: ZULIP_AI_BOT_API_KEY\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: ai-bot-api-key\n        name:\
+      \ zulip-secrets\n  - name: ZULIP_AI_STREAM\n    value: ai\n  - name: ZULIP_SHOGGOTH_ENABLED\n\
+      \    value: 'true'\n  - name: ZULIP_SHOGGOTH_BOT_API_KEY\n    valueFrom:\n \
+      \     secretKeyRef:\n        key: shoggoth-bot-api-key\n        name: zulip-secrets\n\
+      \  - name: ZULIP_SHOGGOTH_STREAM\n    value: shoggoth\n  - name: SETTING_REMOTE_POSTGRES_HOST\n\
+      \    value: zulip-db\n  - name: SETTING_REMOTE_POSTGRES_PORT\n    value: '5432'\n\
+      \  - name: SECRETS_postgres_password\n    valueFrom:\n      secretKeyRef:\n\
+      \        key: postgres-password\n        name: zulip-db-secrets\n  - name: SETTING_RABBITMQ_HOST\n\
+      \    value: zulip-rabbitmq\n  - name: SETTING_RABBITMQ_USERNAME\n    value:\
+      \ zulip\n  - name: SECRETS_rabbitmq_password\n    valueFrom:\n      secretKeyRef:\n\
+      \        key: rabbitmq-password\n        name: zulip-db-secrets\n  - name: SETTING_MEMCACHED_LOCATION\n\
+      \    value: zulip-memcached:11211\n  - name: SETTING_MEMCACHED_USERNAME\n  \
+      \  value: zulip@localhost\n  - name: SECRETS_memcached_password\n    valueFrom:\n\
+      \      secretKeyRef:\n        key: memcached-password\n        name: zulip-secrets\n\
+      \  - name: SETTING_REDIS_HOST\n    value: zulip-redis\n  - name: SECRETS_redis_password\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: redis-password\n        name:\
+      \ zulip-secrets\n  - name: SECRETS_secret_key\n    valueFrom:\n      secretKeyRef:\n\
+      \        key: secret-key\n        name: zulip-secrets\n  - name: OTEL_SERVICE_NAME\n\
+      \    value: zulip\n  - name: OTEL_TRACES_EXPORTER\n    value: otlp\n  - name:\
+      \ OTEL_EXPORTER_OTLP_ENDPOINT\n    value: http://otelcol:4318\n  - name: OTEL_METRICS_EXPORTER\n\
+      \    value: otlp\n  - name: ZULIP_LOG_LEVEL\n    value: INFO\n  image: ghcr.io/zulip/zulip-server:13.5-0\n\
+      \  imagePullPolicy: IfNotPresent\n  livenessProbe:\n    failureThreshold: 6\n\
+      \    httpGet:\n      httpHeaders:\n      - name: Host\n        value: zulip.s.local\n\
+      \      path: /api/v1/server_settings\n      port: https\n      scheme: HTTPS\n\
+      \    initialDelaySeconds: 60\n    periodSeconds: 30\n  name: zulip\n  ports:\n\
+      \  - containerPort: 80\n    name: http\n  - containerPort: 443\n    name: https\n\
+      \  - containerPort: 25\n    name: smtp\n  readinessProbe:\n    exec:\n     \
+      \ command:\n      - /bin/sh\n      - -ec\n      - 'test -f /tmp/zulip-provisioned\n\
+      \n        /home/zulip/deployments/current/.venv/bin/python -c ''import os, ssl;\
+      \ from\n        urllib.request import Request, urlopen; request = Request(\"\
+      https://127.0.0.1/api/v1/server_settings\",\n        headers={\"Host\": os.environ[\"\
+      SETTING_EXTERNAL_HOST\"]}); urlopen(request, context=ssl._create_unverified_context(),\n\
+      \        timeout=3).read()''\n\n        '\n    failureThreshold: 12\n    periodSeconds:\
+      \ 10\n    timeoutSeconds: 5\n  resources:\n    limits:\n      cpu: '2'\n   \
+      \   memory: 2Gi\n    requests:\n      cpu: 500m\n      memory: 512Mi\n  startupProbe:\n\
+      \    failureThreshold: 180\n    httpGet:\n      httpHeaders:\n      - name:\
+      \ Host\n        value: zulip.s.local\n      path: /api/v1/server_settings\n\
+      \      port: https\n      scheme: HTTPS\n    periodSeconds: 10\n  volumeMounts:\n\
+      \  - mountPath: /data\n    name: data\n  - mountPath: /data/certs/manual\n \
+      \   name: server-cert\n    readOnly: true\n  - mountPath: /data/post-setup.d/10-integrations\n\
+      \    name: post-setup\n    readOnly: true\n    subPath: post-setup.sh\n  - mountPath:\
+      \ /shoggoth/zulip/provision.py\n    name: integrations\n    readOnly: true\n\
+      \    subPath: provision.py\n  - mountPath: /etc/shoggoth-ca\n    name: ca-bundle\n\
+      \    readOnly: true\n- command:\n  - /home/zulip/deployments/current/.venv/bin/python\n\
+      \  - /shoggoth/zulip/ai_bot.py\n  env:\n  - name: ZULIP_AI_BOT_EMAIL\n    value:\
+      \ ai-bot@zulip.s.local\n  - name: ZULIP_AI_BOT_API_KEY\n    valueFrom:\n   \
+      \   secretKeyRef:\n        key: ai-bot-api-key\n        name: zulip-secrets\n\
+      \  - name: ZULIP_AI_MODEL\n    value: shoggoth-default\n  - name: ZULIP_AI_STREAM\n\
+      \    value: ai\n  - name: ZULIP_AI_MAX_TOKENS\n    value: '512'\n  - name: ZULIP_API_URL\n\
+      \    value: https://zulip.s.local/api/v1/messages\n  - name: SSL_CERT_FILE\n\
+      \    value: /shoggoth-ca/ca.crt\n  - name: REQUESTS_CA_BUNDLE\n    value: /shoggoth-ca/ca.crt\n\
+      \  image: ghcr.io/zulip/zulip-server:13.5-0\n  imagePullPolicy: IfNotPresent\n\
+      \  name: ai-bot\n  resources:\n    limits:\n      cpu: 500m\n      memory: 128Mi\n\
+      \    requests:\n      cpu: 25m\n      memory: 32Mi\n  volumeMounts:\n  - mountPath:\
+      \ /shoggoth/zulip/ai_bot.py\n    name: integrations\n    readOnly: true\n  \
+      \  subPath: ai_bot.py\n  - mountPath: /shoggoth-ca/ca.crt\n    name: shoggoth-ca\n\
+      \    readOnly: true\n    subPath: ca.crt\n- command:\n  - /home/zulip/deployments/current/.venv/bin/python\n\
+      \  - /shoggoth/zulip/shoggoth_bot.py\n  env:\n  - name: ZULIP_SHOGGOTH_BOT_EMAIL\n\
+      \    value: shoggoth-bot@zulip.s.local\n  - name: ZULIP_SHOGGOTH_BOT_API_KEY\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: shoggoth-bot-api-key\n  \
+      \      name: zulip-secrets\n  - name: ZULIP_SHOGGOTH_STREAM\n    value: shoggoth\n\
+      \  - name: ZULIP_API_URL\n    value: https://zulip.s.local/api/v1/messages\n\
+      \  - name: SHOGGOTH_NAMESPACE\n    value: shoggoth\n  - name: ARGO_API_URL\n\
+      \    value: http://argo:80/api/v1\n  - name: ARGO_WORKFLOW_URL\n    value: http://argo.s.local/workflows\n\
+      \  - name: ARGO_WORKFLOW_TIMEOUT\n    value: '1800'\n  - name: ARGO_WEBHOOK_TOKEN\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: token\n        name: argo-webhook-receiver-token\n\
+      \  - name: SSL_CERT_FILE\n    value: /shoggoth-ca/ca.crt\n  - name: REQUESTS_CA_BUNDLE\n\
+      \    value: /shoggoth-ca/ca.crt\n  image: ghcr.io/zulip/zulip-server:13.5-0\n\
+      \  imagePullPolicy: IfNotPresent\n  name: shoggoth-bot\n  resources:\n    limits:\n\
+      \      cpu: 500m\n      memory: 128Mi\n    requests:\n      cpu: 25m\n     \
+      \ memory: 32Mi\n  volumeMounts:\n  - mountPath: /shoggoth/zulip/shoggoth_bot.py\n\
+      \    name: integrations\n    readOnly: true\n    subPath: shoggoth_bot.py\n\
+      \  - mountPath: /shoggoth-ca/ca.crt\n    name: shoggoth-ca\n    readOnly: true\n\
+      \    subPath: ca.crt"
+- link:
+  - zulip/shoggoth/StatefulSet/apps/v1
+  - argo-webhook-receiver-token/shoggoth/Secret/v1
+  - 34:zulip/shoggoth/StatefulSet/apps/v146:argo-webhook-receiver-token/shoggoth/Secret/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.template.spec.containers:\n- env:\n  - name: SETTING_EXTERNAL_HOST\n\
+      \    value: zulip.s.local\n  - name: SETTING_ZULIP_ADMINISTRATOR\n    value:\
+      \ admin@s.local\n  - name: ZULIP_ADMINISTRATOR\n    value: admin@s.local\n \
+      \ - name: ZULIP_REALM_NAME\n    value: Shoggoth\n  - name: ZULIP_REALM_STRING_ID\n\
+      \    value: ''\n  - name: ZULIP_DOMAIN\n    value: zulip.s.local\n  - name:\
+      \ ZULIP_NOTIFICATIONS_STREAM\n    value: notifications\n  - name: ZULIP_NOTIFICATIONS_BOT_API_KEY\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: notifications-bot-api-key\n\
+      \        name: zulip-secrets\n  - name: CERTIFICATES\n    value: manual\n  -\
+      \ name: SETTING_RUNNING_IN_HELM\n    value: 'true'\n  - name: SETTING_EMAIL_BACKEND\n\
+      \    value: django.core.mail.backends.dummy.EmailBackend\n  - name: ZULIP_AUTH_BACKENDS\n\
+      \    value: EmailAuthBackend,GenericOpenIdConnectBackend\n  - name: ZULIP_CUSTOM_SETTINGS\n\
+      \    value: \"SOCIAL_AUTH_OIDC_ENABLED_IDPS = {\\n    \"authelia\": {\\n   \
+      \     \"oidc_url\"\\\n      : \"https://authelia.s.local\",\\n        \"display_name\"\
+      : \"Authelia\",\\n \\\n      \\       \"client_id\": \"zulip\",\\n        \"\
+      secret\": get_secret(\"social_auth_oidc_secret\"\\\n      ),\\n        \"auto_signup\"\
+      : True,\\n        \"enable_external_auth_id_auth\"\\\n      : False,\\n    }\\\
+      n}\\n\"\n  - name: SECRETS_social_auth_oidc_secret\n    valueFrom:\n      secretKeyRef:\n\
+      \        key: zulip-client-secret\n        name: authelia-secrets\n  - name:\
+      \ SSL_CERT_FILE\n    value: /etc/shoggoth-ca/ca-certificates.crt\n  - name:\
+      \ REQUESTS_CA_BUNDLE\n    value: /etc/shoggoth-ca/ca-certificates.crt\n  - name:\
+      \ NO_PROXY\n    value: authelia.s.local,zulip.s.local,localhost,127.0.0.1,.svc,.cluster.local\n\
+      \  - name: ZULIP_AI_ENABLED\n    value: 'true'\n  - name: ZULIP_AI_BOT_API_KEY\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: ai-bot-api-key\n        name:\
+      \ zulip-secrets\n  - name: ZULIP_AI_STREAM\n    value: ai\n  - name: ZULIP_SHOGGOTH_ENABLED\n\
+      \    value: 'true'\n  - name: ZULIP_SHOGGOTH_BOT_API_KEY\n    valueFrom:\n \
+      \     secretKeyRef:\n        key: shoggoth-bot-api-key\n        name: zulip-secrets\n\
+      \  - name: ZULIP_SHOGGOTH_STREAM\n    value: shoggoth\n  - name: SETTING_REMOTE_POSTGRES_HOST\n\
+      \    value: zulip-db\n  - name: SETTING_REMOTE_POSTGRES_PORT\n    value: '5432'\n\
+      \  - name: SECRETS_postgres_password\n    valueFrom:\n      secretKeyRef:\n\
+      \        key: postgres-password\n        name: zulip-db-secrets\n  - name: SETTING_RABBITMQ_HOST\n\
+      \    value: zulip-rabbitmq\n  - name: SETTING_RABBITMQ_USERNAME\n    value:\
+      \ zulip\n  - name: SECRETS_rabbitmq_password\n    valueFrom:\n      secretKeyRef:\n\
+      \        key: rabbitmq-password\n        name: zulip-db-secrets\n  - name: SETTING_MEMCACHED_LOCATION\n\
+      \    value: zulip-memcached:11211\n  - name: SETTING_MEMCACHED_USERNAME\n  \
+      \  value: zulip@localhost\n  - name: SECRETS_memcached_password\n    valueFrom:\n\
+      \      secretKeyRef:\n        key: memcached-password\n        name: zulip-secrets\n\
+      \  - name: SETTING_REDIS_HOST\n    value: zulip-redis\n  - name: SECRETS_redis_password\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: redis-password\n        name:\
+      \ zulip-secrets\n  - name: SECRETS_secret_key\n    valueFrom:\n      secretKeyRef:\n\
+      \        key: secret-key\n        name: zulip-secrets\n  - name: OTEL_SERVICE_NAME\n\
+      \    value: zulip\n  - name: OTEL_TRACES_EXPORTER\n    value: otlp\n  - name:\
+      \ OTEL_EXPORTER_OTLP_ENDPOINT\n    value: http://otelcol:4318\n  - name: OTEL_METRICS_EXPORTER\n\
+      \    value: otlp\n  - name: ZULIP_LOG_LEVEL\n    value: INFO\n  image: ghcr.io/zulip/zulip-server:13.5-0\n\
+      \  imagePullPolicy: IfNotPresent\n  livenessProbe:\n    failureThreshold: 6\n\
+      \    httpGet:\n      httpHeaders:\n      - name: Host\n        value: zulip.s.local\n\
+      \      path: /api/v1/server_settings\n      port: https\n      scheme: HTTPS\n\
+      \    initialDelaySeconds: 60\n    periodSeconds: 30\n  name: zulip\n  ports:\n\
+      \  - containerPort: 80\n    name: http\n  - containerPort: 443\n    name: https\n\
+      \  - containerPort: 25\n    name: smtp\n  readinessProbe:\n    exec:\n     \
+      \ command:\n      - /bin/sh\n      - -ec\n      - 'test -f /tmp/zulip-provisioned\n\
+      \n        /home/zulip/deployments/current/.venv/bin/python -c ''import os, ssl;\
+      \ from\n        urllib.request import Request, urlopen; request = Request(\"\
+      https://127.0.0.1/api/v1/server_settings\",\n        headers={\"Host\": os.environ[\"\
+      SETTING_EXTERNAL_HOST\"]}); urlopen(request, context=ssl._create_unverified_context(),\n\
+      \        timeout=3).read()''\n\n        '\n    failureThreshold: 12\n    periodSeconds:\
+      \ 10\n    timeoutSeconds: 5\n  resources:\n    limits:\n      cpu: '2'\n   \
+      \   memory: 2Gi\n    requests:\n      cpu: 500m\n      memory: 512Mi\n  startupProbe:\n\
+      \    failureThreshold: 180\n    httpGet:\n      httpHeaders:\n      - name:\
+      \ Host\n        value: zulip.s.local\n      path: /api/v1/server_settings\n\
+      \      port: https\n      scheme: HTTPS\n    periodSeconds: 10\n  volumeMounts:\n\
+      \  - mountPath: /data\n    name: data\n  - mountPath: /data/certs/manual\n \
+      \   name: server-cert\n    readOnly: true\n  - mountPath: /data/post-setup.d/10-integrations\n\
+      \    name: post-setup\n    readOnly: true\n    subPath: post-setup.sh\n  - mountPath:\
+      \ /shoggoth/zulip/provision.py\n    name: integrations\n    readOnly: true\n\
+      \    subPath: provision.py\n  - mountPath: /etc/shoggoth-ca\n    name: ca-bundle\n\
+      \    readOnly: true\n- command:\n  - /home/zulip/deployments/current/.venv/bin/python\n\
+      \  - /shoggoth/zulip/ai_bot.py\n  env:\n  - name: ZULIP_AI_BOT_EMAIL\n    value:\
+      \ ai-bot@zulip.s.local\n  - name: ZULIP_AI_BOT_API_KEY\n    valueFrom:\n   \
+      \   secretKeyRef:\n        key: ai-bot-api-key\n        name: zulip-secrets\n\
+      \  - name: ZULIP_AI_MODEL\n    value: shoggoth-default\n  - name: ZULIP_AI_STREAM\n\
+      \    value: ai\n  - name: ZULIP_AI_MAX_TOKENS\n    value: '512'\n  - name: ZULIP_API_URL\n\
+      \    value: https://zulip.s.local/api/v1/messages\n  - name: SSL_CERT_FILE\n\
+      \    value: /shoggoth-ca/ca.crt\n  - name: REQUESTS_CA_BUNDLE\n    value: /shoggoth-ca/ca.crt\n\
+      \  image: ghcr.io/zulip/zulip-server:13.5-0\n  imagePullPolicy: IfNotPresent\n\
+      \  name: ai-bot\n  resources:\n    limits:\n      cpu: 500m\n      memory: 128Mi\n\
+      \    requests:\n      cpu: 25m\n      memory: 32Mi\n  volumeMounts:\n  - mountPath:\
+      \ /shoggoth/zulip/ai_bot.py\n    name: integrations\n    readOnly: true\n  \
+      \  subPath: ai_bot.py\n  - mountPath: /shoggoth-ca/ca.crt\n    name: shoggoth-ca\n\
+      \    readOnly: true\n    subPath: ca.crt\n- command:\n  - /home/zulip/deployments/current/.venv/bin/python\n\
+      \  - /shoggoth/zulip/shoggoth_bot.py\n  env:\n  - name: ZULIP_SHOGGOTH_BOT_EMAIL\n\
+      \    value: shoggoth-bot@zulip.s.local\n  - name: ZULIP_SHOGGOTH_BOT_API_KEY\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: shoggoth-bot-api-key\n  \
+      \      name: zulip-secrets\n  - name: ZULIP_SHOGGOTH_STREAM\n    value: shoggoth\n\
+      \  - name: ZULIP_API_URL\n    value: https://zulip.s.local/api/v1/messages\n\
+      \  - name: SHOGGOTH_NAMESPACE\n    value: shoggoth\n  - name: ARGO_API_URL\n\
+      \    value: http://argo:80/api/v1\n  - name: ARGO_WORKFLOW_URL\n    value: http://argo.s.local/workflows\n\
+      \  - name: ARGO_WORKFLOW_TIMEOUT\n    value: '1800'\n  - name: ARGO_WEBHOOK_TOKEN\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: token\n        name: argo-webhook-receiver-token\n\
+      \  - name: SSL_CERT_FILE\n    value: /shoggoth-ca/ca.crt\n  - name: REQUESTS_CA_BUNDLE\n\
+      \    value: /shoggoth-ca/ca.crt\n  image: ghcr.io/zulip/zulip-server:13.5-0\n\
+      \  imagePullPolicy: IfNotPresent\n  name: shoggoth-bot\n  resources:\n    limits:\n\
+      \      cpu: 500m\n      memory: 128Mi\n    requests:\n      cpu: 25m\n     \
+      \ memory: 32Mi\n  volumeMounts:\n  - mountPath: /shoggoth/zulip/shoggoth_bot.py\n\
+      \    name: integrations\n    readOnly: true\n    subPath: shoggoth_bot.py\n\
+      \  - mountPath: /shoggoth-ca/ca.crt\n    name: shoggoth-ca\n    readOnly: true\n\
+      \    subPath: ca.crt"
+- link:
+  - zulip/shoggoth/StatefulSet/apps/v1
+  - zulip-secrets/shoggoth/Secret/v1
+  - 34:zulip/shoggoth/StatefulSet/apps/v132:zulip-secrets/shoggoth/Secret/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.template.spec.containers:\n- env:\n  - name: SETTING_EXTERNAL_HOST\n\
+      \    value: zulip.s.local\n  - name: SETTING_ZULIP_ADMINISTRATOR\n    value:\
+      \ admin@s.local\n  - name: ZULIP_ADMINISTRATOR\n    value: admin@s.local\n \
+      \ - name: ZULIP_REALM_NAME\n    value: Shoggoth\n  - name: ZULIP_REALM_STRING_ID\n\
+      \    value: ''\n  - name: ZULIP_DOMAIN\n    value: zulip.s.local\n  - name:\
+      \ ZULIP_NOTIFICATIONS_STREAM\n    value: notifications\n  - name: ZULIP_NOTIFICATIONS_BOT_API_KEY\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: notifications-bot-api-key\n\
+      \        name: zulip-secrets\n  - name: CERTIFICATES\n    value: manual\n  -\
+      \ name: SETTING_RUNNING_IN_HELM\n    value: 'true'\n  - name: SETTING_EMAIL_BACKEND\n\
+      \    value: django.core.mail.backends.dummy.EmailBackend\n  - name: ZULIP_AUTH_BACKENDS\n\
+      \    value: EmailAuthBackend,GenericOpenIdConnectBackend\n  - name: ZULIP_CUSTOM_SETTINGS\n\
+      \    value: \"SOCIAL_AUTH_OIDC_ENABLED_IDPS = {\\n    \"authelia\": {\\n   \
+      \     \"oidc_url\"\\\n      : \"https://authelia.s.local\",\\n        \"display_name\"\
+      : \"Authelia\",\\n \\\n      \\       \"client_id\": \"zulip\",\\n        \"\
+      secret\": get_secret(\"social_auth_oidc_secret\"\\\n      ),\\n        \"auto_signup\"\
+      : True,\\n        \"enable_external_auth_id_auth\"\\\n      : False,\\n    }\\\
+      n}\\n\"\n  - name: SECRETS_social_auth_oidc_secret\n    valueFrom:\n      secretKeyRef:\n\
+      \        key: zulip-client-secret\n        name: authelia-secrets\n  - name:\
+      \ SSL_CERT_FILE\n    value: /etc/shoggoth-ca/ca-certificates.crt\n  - name:\
+      \ REQUESTS_CA_BUNDLE\n    value: /etc/shoggoth-ca/ca-certificates.crt\n  - name:\
+      \ NO_PROXY\n    value: authelia.s.local,zulip.s.local,localhost,127.0.0.1,.svc,.cluster.local\n\
+      \  - name: ZULIP_AI_ENABLED\n    value: 'true'\n  - name: ZULIP_AI_BOT_API_KEY\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: ai-bot-api-key\n        name:\
+      \ zulip-secrets\n  - name: ZULIP_AI_STREAM\n    value: ai\n  - name: ZULIP_SHOGGOTH_ENABLED\n\
+      \    value: 'true'\n  - name: ZULIP_SHOGGOTH_BOT_API_KEY\n    valueFrom:\n \
+      \     secretKeyRef:\n        key: shoggoth-bot-api-key\n        name: zulip-secrets\n\
+      \  - name: ZULIP_SHOGGOTH_STREAM\n    value: shoggoth\n  - name: SETTING_REMOTE_POSTGRES_HOST\n\
+      \    value: zulip-db\n  - name: SETTING_REMOTE_POSTGRES_PORT\n    value: '5432'\n\
+      \  - name: SECRETS_postgres_password\n    valueFrom:\n      secretKeyRef:\n\
+      \        key: postgres-password\n        name: zulip-db-secrets\n  - name: SETTING_RABBITMQ_HOST\n\
+      \    value: zulip-rabbitmq\n  - name: SETTING_RABBITMQ_USERNAME\n    value:\
+      \ zulip\n  - name: SECRETS_rabbitmq_password\n    valueFrom:\n      secretKeyRef:\n\
+      \        key: rabbitmq-password\n        name: zulip-db-secrets\n  - name: SETTING_MEMCACHED_LOCATION\n\
+      \    value: zulip-memcached:11211\n  - name: SETTING_MEMCACHED_USERNAME\n  \
+      \  value: zulip@localhost\n  - name: SECRETS_memcached_password\n    valueFrom:\n\
+      \      secretKeyRef:\n        key: memcached-password\n        name: zulip-secrets\n\
+      \  - name: SETTING_REDIS_HOST\n    value: zulip-redis\n  - name: SECRETS_redis_password\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: redis-password\n        name:\
+      \ zulip-secrets\n  - name: SECRETS_secret_key\n    valueFrom:\n      secretKeyRef:\n\
+      \        key: secret-key\n        name: zulip-secrets\n  - name: OTEL_SERVICE_NAME\n\
+      \    value: zulip\n  - name: OTEL_TRACES_EXPORTER\n    value: otlp\n  - name:\
+      \ OTEL_EXPORTER_OTLP_ENDPOINT\n    value: http://otelcol:4318\n  - name: OTEL_METRICS_EXPORTER\n\
+      \    value: otlp\n  - name: ZULIP_LOG_LEVEL\n    value: INFO\n  image: ghcr.io/zulip/zulip-server:13.5-0\n\
+      \  imagePullPolicy: IfNotPresent\n  livenessProbe:\n    failureThreshold: 6\n\
+      \    httpGet:\n      httpHeaders:\n      - name: Host\n        value: zulip.s.local\n\
+      \      path: /api/v1/server_settings\n      port: https\n      scheme: HTTPS\n\
+      \    initialDelaySeconds: 60\n    periodSeconds: 30\n  name: zulip\n  ports:\n\
+      \  - containerPort: 80\n    name: http\n  - containerPort: 443\n    name: https\n\
+      \  - containerPort: 25\n    name: smtp\n  readinessProbe:\n    exec:\n     \
+      \ command:\n      - /bin/sh\n      - -ec\n      - 'test -f /tmp/zulip-provisioned\n\
+      \n        /home/zulip/deployments/current/.venv/bin/python -c ''import os, ssl;\
+      \ from\n        urllib.request import Request, urlopen; request = Request(\"\
+      https://127.0.0.1/api/v1/server_settings\",\n        headers={\"Host\": os.environ[\"\
+      SETTING_EXTERNAL_HOST\"]}); urlopen(request, context=ssl._create_unverified_context(),\n\
+      \        timeout=3).read()''\n\n        '\n    failureThreshold: 12\n    periodSeconds:\
+      \ 10\n    timeoutSeconds: 5\n  resources:\n    limits:\n      cpu: '2'\n   \
+      \   memory: 2Gi\n    requests:\n      cpu: 500m\n      memory: 512Mi\n  startupProbe:\n\
+      \    failureThreshold: 180\n    httpGet:\n      httpHeaders:\n      - name:\
+      \ Host\n        value: zulip.s.local\n      path: /api/v1/server_settings\n\
+      \      port: https\n      scheme: HTTPS\n    periodSeconds: 10\n  volumeMounts:\n\
+      \  - mountPath: /data\n    name: data\n  - mountPath: /data/certs/manual\n \
+      \   name: server-cert\n    readOnly: true\n  - mountPath: /data/post-setup.d/10-integrations\n\
+      \    name: post-setup\n    readOnly: true\n    subPath: post-setup.sh\n  - mountPath:\
+      \ /shoggoth/zulip/provision.py\n    name: integrations\n    readOnly: true\n\
+      \    subPath: provision.py\n  - mountPath: /etc/shoggoth-ca\n    name: ca-bundle\n\
+      \    readOnly: true\n- command:\n  - /home/zulip/deployments/current/.venv/bin/python\n\
+      \  - /shoggoth/zulip/ai_bot.py\n  env:\n  - name: ZULIP_AI_BOT_EMAIL\n    value:\
+      \ ai-bot@zulip.s.local\n  - name: ZULIP_AI_BOT_API_KEY\n    valueFrom:\n   \
+      \   secretKeyRef:\n        key: ai-bot-api-key\n        name: zulip-secrets\n\
+      \  - name: ZULIP_AI_MODEL\n    value: shoggoth-default\n  - name: ZULIP_AI_STREAM\n\
+      \    value: ai\n  - name: ZULIP_AI_MAX_TOKENS\n    value: '512'\n  - name: ZULIP_API_URL\n\
+      \    value: https://zulip.s.local/api/v1/messages\n  - name: SSL_CERT_FILE\n\
+      \    value: /shoggoth-ca/ca.crt\n  - name: REQUESTS_CA_BUNDLE\n    value: /shoggoth-ca/ca.crt\n\
+      \  image: ghcr.io/zulip/zulip-server:13.5-0\n  imagePullPolicy: IfNotPresent\n\
+      \  name: ai-bot\n  resources:\n    limits:\n      cpu: 500m\n      memory: 128Mi\n\
+      \    requests:\n      cpu: 25m\n      memory: 32Mi\n  volumeMounts:\n  - mountPath:\
+      \ /shoggoth/zulip/ai_bot.py\n    name: integrations\n    readOnly: true\n  \
+      \  subPath: ai_bot.py\n  - mountPath: /shoggoth-ca/ca.crt\n    name: shoggoth-ca\n\
+      \    readOnly: true\n    subPath: ca.crt\n- command:\n  - /home/zulip/deployments/current/.venv/bin/python\n\
+      \  - /shoggoth/zulip/shoggoth_bot.py\n  env:\n  - name: ZULIP_SHOGGOTH_BOT_EMAIL\n\
+      \    value: shoggoth-bot@zulip.s.local\n  - name: ZULIP_SHOGGOTH_BOT_API_KEY\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: shoggoth-bot-api-key\n  \
+      \      name: zulip-secrets\n  - name: ZULIP_SHOGGOTH_STREAM\n    value: shoggoth\n\
+      \  - name: ZULIP_API_URL\n    value: https://zulip.s.local/api/v1/messages\n\
+      \  - name: SHOGGOTH_NAMESPACE\n    value: shoggoth\n  - name: ARGO_API_URL\n\
+      \    value: http://argo:80/api/v1\n  - name: ARGO_WORKFLOW_URL\n    value: http://argo.s.local/workflows\n\
+      \  - name: ARGO_WORKFLOW_TIMEOUT\n    value: '1800'\n  - name: ARGO_WEBHOOK_TOKEN\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: token\n        name: argo-webhook-receiver-token\n\
+      \  - name: SSL_CERT_FILE\n    value: /shoggoth-ca/ca.crt\n  - name: REQUESTS_CA_BUNDLE\n\
+      \    value: /shoggoth-ca/ca.crt\n  image: ghcr.io/zulip/zulip-server:13.5-0\n\
+      \  imagePullPolicy: IfNotPresent\n  name: shoggoth-bot\n  resources:\n    limits:\n\
+      \      cpu: 500m\n      memory: 128Mi\n    requests:\n      cpu: 25m\n     \
+      \ memory: 32Mi\n  volumeMounts:\n  - mountPath: /shoggoth/zulip/shoggoth_bot.py\n\
+      \    name: integrations\n    readOnly: true\n    subPath: shoggoth_bot.py\n\
+      \  - mountPath: /shoggoth-ca/ca.crt\n    name: shoggoth-ca\n    readOnly: true\n\
+      \    subPath: ca.crt"
+- link:
+  - zulip/shoggoth/StatefulSet/apps/v1
+  - zulip-db-secrets/shoggoth/Secret/v1
+  - 34:zulip/shoggoth/StatefulSet/apps/v135:zulip-db-secrets/shoggoth/Secret/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.template.spec.containers:\n- env:\n  - name: SETTING_EXTERNAL_HOST\n\
+      \    value: zulip.s.local\n  - name: SETTING_ZULIP_ADMINISTRATOR\n    value:\
+      \ admin@s.local\n  - name: ZULIP_ADMINISTRATOR\n    value: admin@s.local\n \
+      \ - name: ZULIP_REALM_NAME\n    value: Shoggoth\n  - name: ZULIP_REALM_STRING_ID\n\
+      \    value: ''\n  - name: ZULIP_DOMAIN\n    value: zulip.s.local\n  - name:\
+      \ ZULIP_NOTIFICATIONS_STREAM\n    value: notifications\n  - name: ZULIP_NOTIFICATIONS_BOT_API_KEY\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: notifications-bot-api-key\n\
+      \        name: zulip-secrets\n  - name: CERTIFICATES\n    value: manual\n  -\
+      \ name: SETTING_RUNNING_IN_HELM\n    value: 'true'\n  - name: SETTING_EMAIL_BACKEND\n\
+      \    value: django.core.mail.backends.dummy.EmailBackend\n  - name: ZULIP_AUTH_BACKENDS\n\
+      \    value: EmailAuthBackend,GenericOpenIdConnectBackend\n  - name: ZULIP_CUSTOM_SETTINGS\n\
+      \    value: \"SOCIAL_AUTH_OIDC_ENABLED_IDPS = {\\n    \"authelia\": {\\n   \
+      \     \"oidc_url\"\\\n      : \"https://authelia.s.local\",\\n        \"display_name\"\
+      : \"Authelia\",\\n \\\n      \\       \"client_id\": \"zulip\",\\n        \"\
+      secret\": get_secret(\"social_auth_oidc_secret\"\\\n      ),\\n        \"auto_signup\"\
+      : True,\\n        \"enable_external_auth_id_auth\"\\\n      : False,\\n    }\\\
+      n}\\n\"\n  - name: SECRETS_social_auth_oidc_secret\n    valueFrom:\n      secretKeyRef:\n\
+      \        key: zulip-client-secret\n        name: authelia-secrets\n  - name:\
+      \ SSL_CERT_FILE\n    value: /etc/shoggoth-ca/ca-certificates.crt\n  - name:\
+      \ REQUESTS_CA_BUNDLE\n    value: /etc/shoggoth-ca/ca-certificates.crt\n  - name:\
+      \ NO_PROXY\n    value: authelia.s.local,zulip.s.local,localhost,127.0.0.1,.svc,.cluster.local\n\
+      \  - name: ZULIP_AI_ENABLED\n    value: 'true'\n  - name: ZULIP_AI_BOT_API_KEY\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: ai-bot-api-key\n        name:\
+      \ zulip-secrets\n  - name: ZULIP_AI_STREAM\n    value: ai\n  - name: ZULIP_SHOGGOTH_ENABLED\n\
+      \    value: 'true'\n  - name: ZULIP_SHOGGOTH_BOT_API_KEY\n    valueFrom:\n \
+      \     secretKeyRef:\n        key: shoggoth-bot-api-key\n        name: zulip-secrets\n\
+      \  - name: ZULIP_SHOGGOTH_STREAM\n    value: shoggoth\n  - name: SETTING_REMOTE_POSTGRES_HOST\n\
+      \    value: zulip-db\n  - name: SETTING_REMOTE_POSTGRES_PORT\n    value: '5432'\n\
+      \  - name: SECRETS_postgres_password\n    valueFrom:\n      secretKeyRef:\n\
+      \        key: postgres-password\n        name: zulip-db-secrets\n  - name: SETTING_RABBITMQ_HOST\n\
+      \    value: zulip-rabbitmq\n  - name: SETTING_RABBITMQ_USERNAME\n    value:\
+      \ zulip\n  - name: SECRETS_rabbitmq_password\n    valueFrom:\n      secretKeyRef:\n\
+      \        key: rabbitmq-password\n        name: zulip-db-secrets\n  - name: SETTING_MEMCACHED_LOCATION\n\
+      \    value: zulip-memcached:11211\n  - name: SETTING_MEMCACHED_USERNAME\n  \
+      \  value: zulip@localhost\n  - name: SECRETS_memcached_password\n    valueFrom:\n\
+      \      secretKeyRef:\n        key: memcached-password\n        name: zulip-secrets\n\
+      \  - name: SETTING_REDIS_HOST\n    value: zulip-redis\n  - name: SECRETS_redis_password\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: redis-password\n        name:\
+      \ zulip-secrets\n  - name: SECRETS_secret_key\n    valueFrom:\n      secretKeyRef:\n\
+      \        key: secret-key\n        name: zulip-secrets\n  - name: OTEL_SERVICE_NAME\n\
+      \    value: zulip\n  - name: OTEL_TRACES_EXPORTER\n    value: otlp\n  - name:\
+      \ OTEL_EXPORTER_OTLP_ENDPOINT\n    value: http://otelcol:4318\n  - name: OTEL_METRICS_EXPORTER\n\
+      \    value: otlp\n  - name: ZULIP_LOG_LEVEL\n    value: INFO\n  image: ghcr.io/zulip/zulip-server:13.5-0\n\
+      \  imagePullPolicy: IfNotPresent\n  livenessProbe:\n    failureThreshold: 6\n\
+      \    httpGet:\n      httpHeaders:\n      - name: Host\n        value: zulip.s.local\n\
+      \      path: /api/v1/server_settings\n      port: https\n      scheme: HTTPS\n\
+      \    initialDelaySeconds: 60\n    periodSeconds: 30\n  name: zulip\n  ports:\n\
+      \  - containerPort: 80\n    name: http\n  - containerPort: 443\n    name: https\n\
+      \  - containerPort: 25\n    name: smtp\n  readinessProbe:\n    exec:\n     \
+      \ command:\n      - /bin/sh\n      - -ec\n      - 'test -f /tmp/zulip-provisioned\n\
+      \n        /home/zulip/deployments/current/.venv/bin/python -c ''import os, ssl;\
+      \ from\n        urllib.request import Request, urlopen; request = Request(\"\
+      https://127.0.0.1/api/v1/server_settings\",\n        headers={\"Host\": os.environ[\"\
+      SETTING_EXTERNAL_HOST\"]}); urlopen(request, context=ssl._create_unverified_context(),\n\
+      \        timeout=3).read()''\n\n        '\n    failureThreshold: 12\n    periodSeconds:\
+      \ 10\n    timeoutSeconds: 5\n  resources:\n    limits:\n      cpu: '2'\n   \
+      \   memory: 2Gi\n    requests:\n      cpu: 500m\n      memory: 512Mi\n  startupProbe:\n\
+      \    failureThreshold: 180\n    httpGet:\n      httpHeaders:\n      - name:\
+      \ Host\n        value: zulip.s.local\n      path: /api/v1/server_settings\n\
+      \      port: https\n      scheme: HTTPS\n    periodSeconds: 10\n  volumeMounts:\n\
+      \  - mountPath: /data\n    name: data\n  - mountPath: /data/certs/manual\n \
+      \   name: server-cert\n    readOnly: true\n  - mountPath: /data/post-setup.d/10-integrations\n\
+      \    name: post-setup\n    readOnly: true\n    subPath: post-setup.sh\n  - mountPath:\
+      \ /shoggoth/zulip/provision.py\n    name: integrations\n    readOnly: true\n\
+      \    subPath: provision.py\n  - mountPath: /etc/shoggoth-ca\n    name: ca-bundle\n\
+      \    readOnly: true\n- command:\n  - /home/zulip/deployments/current/.venv/bin/python\n\
+      \  - /shoggoth/zulip/ai_bot.py\n  env:\n  - name: ZULIP_AI_BOT_EMAIL\n    value:\
+      \ ai-bot@zulip.s.local\n  - name: ZULIP_AI_BOT_API_KEY\n    valueFrom:\n   \
+      \   secretKeyRef:\n        key: ai-bot-api-key\n        name: zulip-secrets\n\
+      \  - name: ZULIP_AI_MODEL\n    value: shoggoth-default\n  - name: ZULIP_AI_STREAM\n\
+      \    value: ai\n  - name: ZULIP_AI_MAX_TOKENS\n    value: '512'\n  - name: ZULIP_API_URL\n\
+      \    value: https://zulip.s.local/api/v1/messages\n  - name: SSL_CERT_FILE\n\
+      \    value: /shoggoth-ca/ca.crt\n  - name: REQUESTS_CA_BUNDLE\n    value: /shoggoth-ca/ca.crt\n\
+      \  image: ghcr.io/zulip/zulip-server:13.5-0\n  imagePullPolicy: IfNotPresent\n\
+      \  name: ai-bot\n  resources:\n    limits:\n      cpu: 500m\n      memory: 128Mi\n\
+      \    requests:\n      cpu: 25m\n      memory: 32Mi\n  volumeMounts:\n  - mountPath:\
+      \ /shoggoth/zulip/ai_bot.py\n    name: integrations\n    readOnly: true\n  \
+      \  subPath: ai_bot.py\n  - mountPath: /shoggoth-ca/ca.crt\n    name: shoggoth-ca\n\
+      \    readOnly: true\n    subPath: ca.crt\n- command:\n  - /home/zulip/deployments/current/.venv/bin/python\n\
+      \  - /shoggoth/zulip/shoggoth_bot.py\n  env:\n  - name: ZULIP_SHOGGOTH_BOT_EMAIL\n\
+      \    value: shoggoth-bot@zulip.s.local\n  - name: ZULIP_SHOGGOTH_BOT_API_KEY\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: shoggoth-bot-api-key\n  \
+      \      name: zulip-secrets\n  - name: ZULIP_SHOGGOTH_STREAM\n    value: shoggoth\n\
+      \  - name: ZULIP_API_URL\n    value: https://zulip.s.local/api/v1/messages\n\
+      \  - name: SHOGGOTH_NAMESPACE\n    value: shoggoth\n  - name: ARGO_API_URL\n\
+      \    value: http://argo:80/api/v1\n  - name: ARGO_WORKFLOW_URL\n    value: http://argo.s.local/workflows\n\
+      \  - name: ARGO_WORKFLOW_TIMEOUT\n    value: '1800'\n  - name: ARGO_WEBHOOK_TOKEN\n\
+      \    valueFrom:\n      secretKeyRef:\n        key: token\n        name: argo-webhook-receiver-token\n\
+      \  - name: SSL_CERT_FILE\n    value: /shoggoth-ca/ca.crt\n  - name: REQUESTS_CA_BUNDLE\n\
+      \    value: /shoggoth-ca/ca.crt\n  image: ghcr.io/zulip/zulip-server:13.5-0\n\
+      \  imagePullPolicy: IfNotPresent\n  name: shoggoth-bot\n  resources:\n    limits:\n\
+      \      cpu: 500m\n      memory: 128Mi\n    requests:\n      cpu: 25m\n     \
+      \ memory: 32Mi\n  volumeMounts:\n  - mountPath: /shoggoth/zulip/shoggoth_bot.py\n\
+      \    name: integrations\n    readOnly: true\n    subPath: shoggoth_bot.py\n\
+      \  - mountPath: /shoggoth-ca/ca.crt\n    name: shoggoth-ca\n    readOnly: true\n\
+      \    subPath: ca.crt"
+- link:
+  - zulip/shoggoth/StatefulSet/apps/v1
+  - zulip/shoggoth/Service/v1
+  - 34:zulip/shoggoth/StatefulSet/apps/v125:zulip/shoggoth/Service/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: 'spec.serviceName: zulip'
+- link:
+  - zulip-db/shoggoth/StatefulSet/apps/v1
+  - zulip-db/shoggoth/ServiceAccount/v1
+  - 37:zulip-db/shoggoth/StatefulSet/apps/v135:zulip-db/shoggoth/ServiceAccount/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: 'spec.template.spec.serviceAccountName: zulip-db'
+- link:
+  - zulip-db/shoggoth/StatefulSet/apps/v1
+  - zulip-db-data/shoggoth/PersistentVolumeClaim/v1
+  - 37:zulip-db/shoggoth/StatefulSet/apps/v147:zulip-db-data/shoggoth/PersistentVolumeClaim/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.template.spec.volumes[0].persistentVolumeClaim:\n  claimName: zulip-db-data"
+- link:
+  - zulip-db/shoggoth/StatefulSet/apps/v1
+  - zulip-db-secrets/shoggoth/Secret/v1
+  - 37:zulip-db/shoggoth/StatefulSet/apps/v135:zulip-db-secrets/shoggoth/Secret/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.template.spec.volumes[1].secret:\n  items:\n  - key: postgres-password\n\
+      \    path: zulip__postgres_password\n  secretName: zulip-db-secrets"
+- link:
+  - zulip-db/shoggoth/StatefulSet/apps/v1
+  - zulip-db/shoggoth/Service/v1
+  - 37:zulip-db/shoggoth/StatefulSet/apps/v128:zulip-db/shoggoth/Service/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: 'spec.serviceName: zulip-db'
+- link:
+  - zulip-redis/shoggoth/StatefulSet/apps/v1
+  - zulip-redis/shoggoth/ServiceAccount/v1
+  - 40:zulip-redis/shoggoth/StatefulSet/apps/v138:zulip-redis/shoggoth/ServiceAccount/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: 'spec.template.spec.serviceAccountName: zulip-redis'
+- link:
+  - zulip-redis/shoggoth/StatefulSet/apps/v1
+  - zulip-redis-data/shoggoth/PersistentVolumeClaim/v1
+  - 40:zulip-redis/shoggoth/StatefulSet/apps/v150:zulip-redis-data/shoggoth/PersistentVolumeClaim/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.template.spec.volumes[0].persistentVolumeClaim:\n  claimName: zulip-redis-data"
+- link:
+  - zulip-redis/shoggoth/StatefulSet/apps/v1
+  - zulip-secrets/shoggoth/Secret/v1
+  - 40:zulip-redis/shoggoth/StatefulSet/apps/v132:zulip-secrets/shoggoth/Secret/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.template.spec.volumes[1].secret:\n  items:\n  - key: redis-password\n\
+      \    path: redis-password\n  secretName: zulip-secrets"
+- link:
+  - zulip-redis/shoggoth/StatefulSet/apps/v1
+  - zulip-redis/shoggoth/Service/v1
+  - 40:zulip-redis/shoggoth/StatefulSet/apps/v131:zulip-redis/shoggoth/Service/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: 'spec.serviceName: zulip-redis'
+- link:
+  - zulip-rabbitmq/shoggoth/StatefulSet/apps/v1
+  - zulip-rabbitmq/shoggoth/ServiceAccount/v1
+  - 43:zulip-rabbitmq/shoggoth/StatefulSet/apps/v141:zulip-rabbitmq/shoggoth/ServiceAccount/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: 'spec.template.spec.serviceAccountName: zulip-rabbitmq'
+- link:
+  - zulip-rabbitmq/shoggoth/StatefulSet/apps/v1
+  - zulip-rabbitmq-data/shoggoth/PersistentVolumeClaim/v1
+  - 43:zulip-rabbitmq/shoggoth/StatefulSet/apps/v153:zulip-rabbitmq-data/shoggoth/PersistentVolumeClaim/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.template.spec.volumes[0].persistentVolumeClaim:\n  claimName: zulip-rabbitmq-data"
+- link:
+  - zulip-rabbitmq/shoggoth/StatefulSet/apps/v1
+  - zulip-db-secrets/shoggoth/Secret/v1
+  - 43:zulip-rabbitmq/shoggoth/StatefulSet/apps/v135:zulip-db-secrets/shoggoth/Secret/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.template.spec.volumes[1].secret:\n  items:\n  - key: rabbitmq-password\n\
+      \    path: rabbitmq-password\n  secretName: zulip-db-secrets"
+- link:
+  - zulip-rabbitmq/shoggoth/StatefulSet/apps/v1
+  - zulip-rabbitmq/shoggoth/Service/v1
+  - 43:zulip-rabbitmq/shoggoth/StatefulSet/apps/v134:zulip-rabbitmq/shoggoth/Service/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: 'spec.serviceName: zulip-rabbitmq'
 - link:
   - ai-default-token-pull/shoggoth/ExternalSecret/external-secrets.io/v1
   - shoggoth-openbao/shoggoth/SecretStore/external-secrets.io/v1
@@ -3618,6 +4022,34 @@ edges:
   graphviz:
     tooltip: 'spec.target.name: wireguard-admin-password'
 - link:
+  - zulip-secrets-pull/shoggoth/ExternalSecret/external-secrets.io/v1
+  - shoggoth-openbao/shoggoth/SecretStore/external-secrets.io/v1
+  - 65:zulip-secrets-pull/shoggoth/ExternalSecret/external-secrets.io/v160:shoggoth-openbao/shoggoth/SecretStore/external-secrets.io/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.secretStoreRef:\n  kind: SecretStore\n  name: shoggoth-openbao"
+- link:
+  - zulip-secrets-pull/shoggoth/ExternalSecret/external-secrets.io/v1
+  - zulip-secrets/shoggoth/Secret/v1
+  - 65:zulip-secrets-pull/shoggoth/ExternalSecret/external-secrets.io/v132:zulip-secrets/shoggoth/Secret/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: 'spec.target.name: zulip-secrets'
+- link:
+  - zulip-db-secrets-pull/shoggoth/ExternalSecret/external-secrets.io/v1
+  - shoggoth-openbao/shoggoth/SecretStore/external-secrets.io/v1
+  - 68:zulip-db-secrets-pull/shoggoth/ExternalSecret/external-secrets.io/v160:shoggoth-openbao/shoggoth/SecretStore/external-secrets.io/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.secretStoreRef:\n  kind: SecretStore\n  name: shoggoth-openbao"
+- link:
+  - zulip-db-secrets-pull/shoggoth/ExternalSecret/external-secrets.io/v1
+  - zulip-db-secrets/shoggoth/Secret/v1
+  - 68:zulip-db-secrets-pull/shoggoth/ExternalSecret/external-secrets.io/v135:zulip-db-secrets/shoggoth/Secret/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: 'spec.target.name: zulip-db-secrets'
+- link:
   - cdash-api-token-push/shoggoth/PushSecret/external-secrets.io/v1alpha1
   - shoggoth-openbao-write/shoggoth/SecretStore/external-secrets.io/v1
   - 69:cdash-api-token-push/shoggoth/PushSecret/external-secrets.io/v1alpha166:shoggoth-openbao-write/shoggoth/SecretStore/external-secrets.io/v1|1
@@ -3721,6 +4153,28 @@ edges:
   graphviz:
     tooltip: "subjects[0]:\n  kind: ServiceAccount\n  name: shoggoth-clusterviz-secret-purge\n\
       \  namespace: shoggoth"
+- link:
+  - openbao-bootstrap/shoggoth/Job/batch/v1
+  - openbao-init/shoggoth/ServiceAccount/v1
+  - 39:openbao-bootstrap/shoggoth/Job/batch/v139:openbao-init/shoggoth/ServiceAccount/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: 'spec.template.spec.serviceAccountName: openbao-init'
+- link:
+  - openbao-bootstrap/shoggoth/Job/batch/v1
+  - openbao-bootstrap/shoggoth/ConfigMap/v1
+  - 39:openbao-bootstrap/shoggoth/Job/batch/v139:openbao-bootstrap/shoggoth/ConfigMap/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.template.spec.volumes[0].configMap:\n  defaultMode: 493\n  name:\
+      \ openbao-bootstrap"
+- link:
+  - openbao-bootstrap/shoggoth/Job/batch/v1
+  - openbao-data/shoggoth/PersistentVolumeClaim/v1
+  - 39:openbao-bootstrap/shoggoth/Job/batch/v146:openbao-data/shoggoth/PersistentVolumeClaim/v1|1
+  style_notag: kube_diagrams_link_reference
+  graphviz:
+    tooltip: "spec.template.spec.volumes[1].persistentVolumeClaim:\n  claimName: openbao-data"
 - link:
   - shoggoth-clusterviz-crd-ready-wait-1/shoggoth/Job/batch/v1
   - shoggoth-clusterviz-crd-ready-wait/shoggoth/ServiceAccount/v1

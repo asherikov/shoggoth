@@ -1,5 +1,6 @@
 """Part of the shoggoth workflow package; see the package __init__ for the module map."""
 import re
+from html import unescape
 from http.cookiejar import CookieJar
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen, HTTPCookieProcessor, build_opener
@@ -393,7 +394,19 @@ class Redmine(HttpApiClient):
         html = self._session_get("webhooks")
         if html is None:
             return None
-        return [{"id": int(m)} for m in re.findall(r'id="webhook_(\d+)"', html)]
+        webhooks = []
+        rows = re.findall(
+            r'<tr\b[^>]*\bid="webhook_(\d+)"[^>]*>(.*?)</tr>',
+            html,
+            re.DOTALL,
+        )
+        for webhook_id, row in rows:
+            url = re.search(r'<td\b[^>]*\btitle="([^"]*)"', row)
+            webhooks.append({
+                "id": int(webhook_id),
+                "url": unescape(url.group(1)) if url else "",
+            })
+        return webhooks
 
     def list_projects(self):
         data = self.get("projects.json")

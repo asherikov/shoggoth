@@ -10,5 +10,5 @@
 # controller that owns it is a deploy that fails in a way neither side reports:
 # the controller emits a field the CRD does not have, or the CRD rejects what an
 # older controller sends.
-argo-workflows: v4.1.6
-external-secrets: v2.15.0
+argo-workflows: v4.1.8
+external-secrets: v3.0.0

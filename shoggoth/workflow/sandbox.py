@@ -46,6 +46,7 @@ import socket
 import subprocess
 import sys
 import time
+from datetime import datetime
 
 # External-secrets the git-cred sidecar reads.
 WAIT_BOOTSTRAP_SECRETS = ("gitea-slave-token-pull", "ssh-slave-private-key-pull")
@@ -56,8 +57,7 @@ WAIT_BOOTSTRAP_POLL_S = 10
 # git-credential-cache--daemon are bound and have accepted their
 # first identity / store request (with a 3 s grace). The
 # sandbox container polls this single file rather than each
-# daemon's socket (matches the slave-term pattern and the
-# workflow _wait_for_git_cred helper).
+# daemon's socket (matches the workflow _wait_for_git_cred helper).
 SANDBOX_CRED_SOCK = "/shoggoth/git-cred/git_credential_sock"
 SANDBOX_READY_FLAG = "/shoggoth/git-cred/ready"
 
@@ -190,8 +190,8 @@ SANDBOX_STOP_GRACE_S = 10
 # The shell's startup file marker. The snippet below is appended
 # to the ccws user's ~/.bashrc, so every interactive shell -- the
 # web terminal's and the SSH session's alike -- starts in the
-# materialized workspace instead of the account's home directory.
-SANDBOX_BASHRC_MARKER = "# ccws sandbox: start in the materialized workspace"
+# selected directory instead of the account's home directory.
+SANDBOX_BASHRC_MARKER = "# ccws sandbox: start in the selected directory"
 
 # Note: the slave image's sshd_config locks the server to the
 # ``ccws`` user and deliberately carries no Port directive: the
@@ -416,7 +416,7 @@ def _bashrc_snippet(target):
     quoted = shlex.quote(target)
     return f"""
 {SANDBOX_BASHRC_MARKER}
-# The workspace is materialized before the web terminal and the
+# The target directory is selected before the web terminal and the
 # SSH server are started, so the directory is known here and
 # baked into the snippet -- both terminals land in the same
 # place.
@@ -449,7 +449,7 @@ def _install_workspace_shell(target):
 
     The snippet is appended to the ccws user's ~/.bashrc, so every
     interactive shell -- the web terminal's and the SSH session's
-    alike -- starts in the materialized workspace instead of the
+    alike -- starts in the selected directory instead of the
     account's home directory.
 
     The snippet is written as the user, so the file stays the
@@ -601,17 +601,18 @@ def _materialize_workspace_as_user(repo, repo_type, branch, pr_number,
     return {"ok": True, "target": target}
 
 
-def sandbox(repo, repo_type, branch="", pr_number="", sub_repo=""):
-    """Materialize the workspace, then serve it.
+def sandbox(repo="", repo_type="", branch="", pr_number="", sub_repo=""):
+    """Select the workspace directory, then serve it.
 
     The whole sandbox in one process tree:
 
-      1. wait for the git-cred sidecar's ready flag -- the
-         credential cache the clone authenticates against is
-         keyed on the in-cluster host, so the clone cannot start
-         before it is live;
-      2. materialize the workspace as the unprivileged ``ccws``
-         user and check the PR's head ref out in it;
+      1. when ``repo`` is given, wait for the git-cred sidecar's
+         ready flag -- the credential cache the clone authenticates
+         against is keyed on the in-cluster host, so the clone cannot
+         start before it is live;
+      2. materialize the PR workspace as the unprivileged ``ccws``
+         user and check the PR's head ref out in it, or select
+         ``/ccws`` when no repository is given;
       3. start the SSH server and the web terminal, both as the
          unprivileged ``ccws`` user;
       4. supervise them: the first one to exit ends the sandbox
@@ -624,7 +625,8 @@ def sandbox(repo, repo_type, branch="", pr_number="", sub_repo=""):
 
     ``repo`` is the PROJECT repository the PR belongs to, not the
     PR's head repository: the project carries the workspace layout,
-    and the PR's head ref is checked out on top of it.
+    and the PR's head ref is checked out on top of it. Without a
+    repository, both shells start in ``/ccws``.
 
     Note: ``repo``, ``branch`` and the rest are passed in by
     ``main()`` after the outer subparser has already consumed
@@ -633,9 +635,14 @@ def sandbox(repo, repo_type, branch="", pr_number="", sub_repo=""):
     subcommand token ``"sandbox"`` as a positional and fail with
     "unrecognized arguments: sandbox".
     """
-    _wait_for_git_cred()
-    target = _materialize_workspace(repo, repo_type, branch, pr_number,
-                                    sub_repo)
+    if repo:
+        _wait_for_git_cred()
+        target = _materialize_workspace(repo, repo_type, branch, pr_number,
+                                        sub_repo)
+    else:
+        target = "/ccws"
+        _drop_privileges()
+        _install_workspace_shell(target)
     children = {
         "sshd": _start_sshd(),
         "ttyd": _start_ttyd(target),
@@ -1024,6 +1031,12 @@ def _container_state(pod_json, name):
     return None
 
 
+def _pod_creation_timestamp(pod_json):
+    pod = json.loads(pod_json)
+    value = pod["metadata"]["creationTimestamp"]
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+
+
 def cleanup():
     """Watch the sandbox container and delete the pod once it is
     gone.
@@ -1038,8 +1051,8 @@ def cleanup():
     """
     namespace = os.environ["SHOGGOTH_NAMESPACE"]
     pod_name = os.environ["SHOGGOTH_POD_NAME"]
-    started_at = time.time()
-    deadline = started_at + CLEANUP_MAX_LIFETIME_S
+    created_at = None
+    deadline = None
     # Track the first time each termination signal was observed.
     # The first signal starts the grace timer; once that timer
     # elapses, the pod is deleted.
@@ -1050,7 +1063,7 @@ def cleanup():
     # diagnostic (and the container's own log) says which condition
     # ended the sandbox.
     delete_reason = "cleanup deadline reached"
-    while time.time() < deadline:
+    while created_at is None or time.time() < deadline:
         try:
             proc = run(["kubectl", "get", "pod", pod_name, "-n", namespace,
                         "-o", "json"], capture_output=True, text=True)
@@ -1067,6 +1080,17 @@ def cleanup():
         if not pod_json or pod_json.strip() in ("", "{}"):
             log("cleanup: pod gone, exiting")
             return
+        if created_at is None:
+            try:
+                created_at = _pod_creation_timestamp(pod_json)
+            except (KeyError, TypeError, ValueError, AttributeError) as e:
+                log(f"cleanup: invalid pod creation timestamp: {e}; "
+                    f"retrying")
+                time.sleep(CLEANUP_POLL_S)
+                continue
+            deadline = created_at + CLEANUP_MAX_LIFETIME_S
+            if time.time() >= deadline:
+                break
         state = _container_state(pod_json, SANDBOX_CONTAINER)
         if state is None:
             # the container is not yet visible -- wait.
@@ -1137,7 +1161,7 @@ def cleanup():
     # waiting for the container issuing it to terminate,
     # deadlocking the deletion).
     log(f"cleanup: deleting pod {pod_name} after "
-        f"{int(time.time() - started_at)}s -- {delete_reason}")
+        f"{int(time.time() - created_at)}s -- {delete_reason}")
     try:
         run(["kubectl", "delete", "pod", pod_name, "-n", namespace,
              "--grace-period=0", "--ignore-not-found"])
@@ -1167,10 +1191,10 @@ def main():
         help="main container: wait for git-cred, materialize the "
              "workspace, run the SSH server and the web terminal",
     )
-    p_sandbox.add_argument("--repo", required=True,
+    p_sandbox.add_argument("--repo", default="",
                            help="Project repository full name (owner/name)")
-    p_sandbox.add_argument("--type", required=True,
-                           choices=["standalone", "ccws"],
+    p_sandbox.add_argument("--type", default="",
+                           choices=["", "standalone", "ccws"],
                            help="Whether the project repository is a plain "
                                 "repository or a ccws workspace")
     p_sandbox.add_argument("--branch", default="",

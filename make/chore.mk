@@ -34,6 +34,7 @@ SKILL_DIR?=shoggoth/ai/plugin/skills/
 DOCS_CLUSTER_DIAGRAM := docs/kube_diagrams.svg
 DOCS_CLUSTER_VPN_UI_DIAGRAM := docs/shoggoth_vpn_ui.svg
 DOCS_CLUSTER_VPN_CACHING_DIAGRAM := docs/shoggoth_vpn_caching.svg
+DOCS_CLUSTER_VPN_AI_DIAGRAM := docs/shoggoth_vpn_ai.svg
 DOCS_CLUSTER_PUBLIC_DIAGRAM := docs/shoggoth_public.svg
 DOCS_CLUSTER_HOST_DIAGRAM := docs/shoggoth_host.svg
 DOCS_CLUSTER_LEGEND_DIAGRAM := docs/shoggoth_legend.svg
@@ -83,6 +84,7 @@ define clusterviz_run
 			&& cp /tmp/clusterviz/render/kube_diagrams.svg $(DOCS_CLUSTER_DIAGRAM) \
 			&& cp /tmp/clusterviz/render/shoggoth_vpn_ui.svg $(DOCS_CLUSTER_VPN_UI_DIAGRAM) \
 			&& cp /tmp/clusterviz/render/shoggoth_vpn_caching.svg $(DOCS_CLUSTER_VPN_CACHING_DIAGRAM) \
+			&& cp /tmp/clusterviz/render/shoggoth_vpn_ai.svg $(DOCS_CLUSTER_VPN_AI_DIAGRAM) \
 			&& cp /tmp/clusterviz/render/shoggoth_public.svg $(DOCS_CLUSTER_PUBLIC_DIAGRAM) \
 			&& cp /tmp/clusterviz/render/shoggoth_host.svg $(DOCS_CLUSTER_HOST_DIAGRAM) \
 			&& cp /tmp/clusterviz/render/shoggoth_legend.svg $(DOCS_CLUSTER_LEGEND_DIAGRAM)' \
@@ -92,7 +94,7 @@ endef
 .PHONY: clusterviz
 clusterviz:
 	$(call clusterviz_run)
-${DOCS_CLUSTER_DIAGRAM}: $(SHOGGOTH_CONFIG) $(SHOGGOTH_CHART_ROOT)/templates/*.yaml ${CLUSTERVIZ_CONFIG} make/kube-diagrams-icons/*.png $(DOCS_CLUSTER_VIEWS) $(DOCS_CLUSTER_EDGES) $(DOCS_CLUSTER_LEGEND) $(DOCS_CLUSTER_LAYOUT) $(DOCS_CLUSTER_CLIENT) make/chore.mk shoggoth/data/dockerfiles/tools
+${DOCS_CLUSTER_DIAGRAM}: $(SHOGGOTH_CONFIG) $(SHOGGOTH_CHART_ROOT)/templates/*.yaml ${CLUSTERVIZ_CONFIG} $(DOCS_CLUSTER_VIEWS) $(DOCS_CLUSTER_EDGES) $(DOCS_CLUSTER_LEGEND) $(DOCS_CLUSTER_LAYOUT) $(DOCS_CLUSTER_CLIENT) make/chore.mk shoggoth/data/dockerfiles/tools
 	$(call clusterviz_run)
 
 fmt:
@@ -168,7 +170,7 @@ skills:
 	${MAKE} get_skill NAME=memory-metadata-search URL=https://raw.githubusercontent.com/basicmachines-co/basic-memory-skills/refs/heads/main/memory-metadata-search/
 
 
-# update — bump every pinned version in this tree, in place, and stop there.
+# update — bump managed pinned versions in this tree, in place, and stop there.
 
 UPDATECLI_CONFIG?=make/updatecli.yaml
 

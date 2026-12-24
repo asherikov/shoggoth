@@ -5,26 +5,21 @@
   stage each placeholder belongs to:
 
     render time (Helm) — the base DN and the domain are baked straight into
-      the VARS expression below, as `{{ include "shoggoth.ldapBaseDn" . }}`
-      and `{{ .Values.identity.domain }}`. Nothing runs envsubst over the
-      rendered manifests; Helm is the whole of the pre-pod stage.
+      the LDIF templates, as `{{ include "shoggoth.ldapBaseDn" . }}` and
+      `{{ .Values.identity.domain }}`. Helm is the whole of the pre-pod stage.
 
-    pod start — `openldap-render-ldif`'s render.sh runs
-      `envsubst "$VARS"` over the LDIF templates with MDB_DN and the
-      password hashes in scope. The base DN and the domain are literal text
-      inside VARS by the time it gets there. The VARS list below is written
-      exactly as render.sh consumes it, including the already-substituted
-      entries — it is not "tidied up": that argument is envsubst's literal
-      allow-list, so any edit to it changes which ${...} names the
-      substitution is permitted to expand.
+    pod start — `openldap-render-ldif`'s render.sh generates SSHA hashes with
+      Python and substitutes only the password-hash placeholders with
+      envsubst. MDB_DN and MODULE_DN stay literal until init.sh discovers them
+      from cn=config after slapd starts.
 
-  Every other ${...} in this file (MDB_DN, ADMIN_PW, CONFIG_ADMIN_PW,
-  CONFIG_ADMIN_DN, LDAP_URL, LDAP_DIR, SENTINEL, ADMIN_HASH,
+  Every other ${...} in this file (MDB_DN, MODULE_DN, ADMIN_PW,
+  CONFIG_ADMIN_PW, CONFIG_ADMIN_DN, LDAP_URL, LDAP_DIR, SENTINEL, ADMIN_HASH,
   LDAPAUTH_HASH, SLAVE_HASH, ACTUAL_BASE_DN, TEMPLATES_DIR, RENDERED_DIR, NS)
-  is a plain shell variable and stays literal. LDAP_DOMAIN is set on the
-  openldap container (it is what the osixia image bootstraps its suffix
-  from) but is not referenced by these scripts — every DN here comes from
-  shoggoth.ldapBaseDn, which refuses to render a base DN that disagrees
+  is a plain shell variable and stays literal. OPENLDAP_BOOTSTRAP_SUFFIX is
+  set on the openldap container (it is what the osixia image bootstraps its
+  suffix from) but is not referenced by these scripts — every DN here comes
+  from shoggoth.ldapBaseDn, which refuses to render a base DN that disagrees
   with identity.domain.
 */}}
 {{- if (include "shoggoth.isServiceEnabled" (list . "openldap")) }}
@@ -70,6 +65,8 @@ spec:
     requests:
       storage: 1Gi
   storageClassName: local-path
+{{- end }}
+{{- define "shoggoth.openldapConfigMaps" -}}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -83,145 +80,241 @@ metadata:
     shoggoth.io/group: auth
     shoggoth.io/exposure: vpn
 data:
+  prepare.sh: |
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    CONF_DIR="/etc/ldap/slapd.d"
+    DATA_DIR="/var/lib/ldap"
+
+    mkdir -p "${CONF_DIR}" "${DATA_DIR}"
+    chown -R 911:911 "${CONF_DIR}" "${DATA_DIR}"
+
+    if [ ! -d "${CONF_DIR}/cn=config" ]; then
+        exit 0
+    fi
+
+    CONFIG_ROOT_PASSWORD="$(tr -d '\n\r' < /run/secrets/openldap_config_admin_password)"
+    DATA_ROOT_PASSWORD="$(tr -d '\n\r' < /run/secrets/openldap_admin_password)"
+    [ -n "${CONFIG_ROOT_PASSWORD}" ] || { echo "prepare-openldap: FATAL: empty config root password" >&2; exit 1; }
+    [ -n "${DATA_ROOT_PASSWORD}" ] || { echo "prepare-openldap: FATAL: empty data root password" >&2; exit 1; }
+    CONFIG_ROOT_PASSWORD_HASHED="$(printf '%s' "${CONFIG_ROOT_PASSWORD}" | openldap-ctl password hash --stdin)"
+    DATA_ROOT_PASSWORD_HASHED="$(printf '%s' "${DATA_ROOT_PASSWORD}" | openldap-ctl password hash --stdin)"
+    unset CONFIG_ROOT_PASSWORD DATA_ROOT_PASSWORD
+    [ -n "${CONFIG_ROOT_PASSWORD_HASHED}" ] || { echo "prepare-openldap: FATAL: empty config root password hash" >&2; exit 1; }
+    [ -n "${DATA_ROOT_PASSWORD_HASHED}" ] || { echo "prepare-openldap: FATAL: empty data root password hash" >&2; exit 1; }
+
+    find "${CONF_DIR}" -type f -name '*.ldif' -exec sed -i \
+        -e '/^#[[:space:]]*CRC32:/d' \
+        -e '/^#[[:space:]]*CSUM:/d' \
+        -e '/^#[[:space:]]*CRC32[[:space:]]/d' \
+        -e '/^#[[:space:]]*CSUM[[:space:]]/d' \
+        {} \;
+    find "${CONF_DIR}" -type f -name '*.ldif' -exec sed -i \
+        -e 's|/usr/lib/ldap|/usr/lib/openldap|g' \
+        -e '/^olcTLS/d' \
+        -e '/^olcPidFile:/d' \
+        -e '/^olcArgsFile:/d' \
+        {} \;
+
+    WORK_DIR="$(mktemp -d)"
+    trap 'rm -rf "${WORK_DIR}"' EXIT
+
+    CONFIG_DB_DN="olcDatabase={0}config,cn=config"
+    if ! slapcat -n 0 -F "${CONF_DIR}" -l "${WORK_DIR}/config.ldif"; then
+        echo "prepare-openldap: FATAL: cannot read config database" >&2
+        exit 1
+    fi
+    MDB_DN="$(awk '/^dn:[[:space:]]*olcDatabase=.*mdb,cn=config[[:space:]]*$/ {sub(/^dn:[[:space:]]*/, ""); sub(/[[:space:]]*$/, ""); print; exit}' "${WORK_DIR}/config.ldif")"
+    if [ -z "${MDB_DN}" ]; then
+        echo "prepare-openldap: FATAL: MDB database DN not found; config DNs:" >&2
+        grep '^dn:' "${WORK_DIR}/config.ldif" >&2 || true
+        exit 1
+    fi
+    MODULE_DN="$(awk '/^dn:[[:space:]]*cn=module\{[0-9]+\},cn=config[[:space:]]*$/ {sub(/^dn:[[:space:]]*/, ""); sub(/[[:space:]]*$/, ""); print; exit}' "${WORK_DIR}/config.ldif")"
+    if [ -z "${MODULE_DN}" ]; then
+        echo "prepare-openldap: FATAL: module configuration DN not found" >&2
+        exit 1
+    fi
+    if ! grep -q '^olcModuleLoad:.*argon2' "${WORK_DIR}/config.ldif"; then
+        cat > "${WORK_DIR}/argon2-module.ldif" <<EOF
+    dn: ${MODULE_DN}
+    changetype: modify
+    add: olcModuleLoad
+    olcModuleLoad: argon2
+    EOF
+        slapmodify -F "${CONF_DIR}" -n 0 -l "${WORK_DIR}/argon2-module.ldif"
+    fi
+
+    cat > "${WORK_DIR}/config-root-password.ldif" <<EOF
+    dn: ${CONFIG_DB_DN}
+    changetype: modify
+    replace: olcRootPW
+    olcRootPW: ${CONFIG_ROOT_PASSWORD_HASHED}
+    EOF
+
+    cat > "${WORK_DIR}/data-root-password.ldif" <<EOF
+    dn: ${MDB_DN}
+    changetype: modify
+    replace: olcRootPW
+    olcRootPW: ${DATA_ROOT_PASSWORD_HASHED}
+    EOF
+
+    slapmodify -F "${CONF_DIR}" -n 0 -l "${WORK_DIR}/config-root-password.ldif"
+    slapmodify -F "${CONF_DIR}" -n 0 -l "${WORK_DIR}/data-root-password.ldif"
+    slaptest -u -F "${CONF_DIR}"
+    chown -R 911:911 "${CONF_DIR}" "${DATA_DIR}"
+
   init.sh: |
     #!/usr/bin/env bash
     set -euo pipefail
-    # No base-DN is computed here from ${LDAP_DOMAIN}: every DN below comes
-    # from the chart's shoggoth.ldapBaseDn helper, which fails the render if
-    # ldap.baseDn disagrees with identity.domain — the suffix the osixia
-    # container actually bootstraps. Deriving it again from LDAP_DOMAIN here
-    # would produce a value that disagrees with every DN it sits next to.
-    ADMIN_DN="cn=admin,{{ include "shoggoth.ldapBaseDn" . }}"
+
+    EXPECTED_BASE_DN="{{ include "shoggoth.ldapBaseDn" . }}"
+    ADMIN_DN="cn=admin,${EXPECTED_BASE_DN}"
     CONFIG_ADMIN_DN="cn=admin,cn=config"
-    LDAP_URL="ldap://localhost:389"
+    LDAP_URL="ldap://localhost:3890"
     LDAP_DIR="/shoggoth/openldap"
+    SENTINEL="/var/lib/ldap/shoggoth-init-done"
+    WORK_DIR="$(mktemp -d)"
+
     clean_pw_file() {
-        local src="${1}"
-        local dst
-        dst="$(mktemp)"
-        tr -d '\n\r' < "${src}" > "${dst}"
-        printf '%s' "${dst}"
+        local SRC="${1}"
+        local DST
+        DST="$(mktemp)"
+        tr -d '\n\r' < "${SRC}" > "${DST}"
+        printf '%s' "${DST}"
     }
-    get_actual_base_dn() {
-        ldapsearch -x -H "${LDAP_URL}" \
-            -D "${CONFIG_ADMIN_DN}" -y "${CONFIG_ADMIN_PW}" \
-            -b "cn=config" -s sub '(olcSuffix=*)' olcSuffix 2>/dev/null \
-            | grep '^olcSuffix:' | awk '{print $2}' | head -1 || true
+    render_ldif() {
+        sed -e "s|\${MDB_DN}|${MDB_DN}|g" -e "s|\${MODULE_DN}|${MODULE_DN}|g" "${1}" > "${2}"
     }
+
     ADMIN_PW="$(clean_pw_file /run/secrets/openldap_admin_password)"
     CONFIG_ADMIN_PW="$(clean_pw_file /run/secrets/openldap_config_admin_password)"
-    trap 'rm -f "${ADMIN_PW}" "${CONFIG_ADMIN_PW}"' EXIT
-    SENTINEL="/var/lib/ldap/shoggoth-init-done"
-    if [ -f "${SENTINEL}" ]; then
-        echo "shoggoth: LDAP already initialized, re-applying passwords for rotation"
-        echo "shoggoth: Waiting for slapd to accept connections..."
-        for i in $(seq 1 30); do
-            if ldapsearch -x -H "${LDAP_URL}" -b "" -s base namingContexts >/dev/null 2>&1; then
-                break
-            fi
-            sleep 1
-        done
-        if ! ldapsearch -x -H "${LDAP_URL}" -b "" -s base namingContexts >/dev/null 2>&1; then
-            echo "shoggoth: FATAL: slapd not accepting connections after 30s" >&2
-            exit 1
-        fi
-        if ! ldapsearch -x -H "${LDAP_URL}" \
-            -D "${ADMIN_DN}" -y "${ADMIN_PW}" \
-            -b "{{ include "shoggoth.ldapBaseDn" . }}" -s base '(objectClass=*)' dn > /dev/null 2>&1; then
-            ACTUAL_BASE_DN="$(get_actual_base_dn)"
-            if [ -n "${ACTUAL_BASE_DN}" ] && [ "${ACTUAL_BASE_DN}" != "{{ include "shoggoth.ldapBaseDn" . }}" ]; then
-                echo "shoggoth: LDAP domain changed: ${ACTUAL_BASE_DN} -> {{ include "shoggoth.ldapBaseDn" . }}, using actual DB suffix for auth"
-                ADMIN_DN="cn=admin,${ACTUAL_BASE_DN}"
-                if ! ldapsearch -x -H "${LDAP_URL}" \
-                    -D "${ADMIN_DN}" -y "${ADMIN_PW}" \
-                    -b "${ACTUAL_BASE_DN}" -s base '(objectClass=*)' dn > /dev/null 2>&1; then
-                    echo "shoggoth: FATAL: slapd not ready (admin=${ADMIN_DN}, base=${ACTUAL_BASE_DN})" >&2
-                    exit 1
-                fi
-            else
-                echo "shoggoth: FATAL: slapd not ready (admin=${ADMIN_DN}, base={{ include "shoggoth.ldapBaseDn" . }})" >&2
-                exit 1
-            fi
-        fi
-        if [ -f "${LDAP_DIR}/passwords.ldif" ]; then
-            if [ "${ADMIN_DN}" = "cn=admin,{{ include "shoggoth.ldapBaseDn" . }}" ]; then
-                ldapmodify -x -H "${LDAP_URL}" \
-                    -D "${ADMIN_DN}" -y "${ADMIN_PW}" \
-                    -f "${LDAP_DIR}/passwords.ldif" || {
-                    echo "shoggoth: ERROR: password rotation failed" >&2
-                    exit 1
-                }
-            else
-                echo "shoggoth: skipping password rotation (domain changed, LDIF DNs would not match)"
-            fi
-        fi
-        touch /run/shoggoth-ldap-init-done
-        exit 0
-    fi
-    echo "shoggoth: === openldap: checking slapd ==="
+    trap 'rm -f "${ADMIN_PW}" "${CONFIG_ADMIN_PW}"; rm -rf "${WORK_DIR}"' EXIT
+    rm -f "${SENTINEL}"
+
     echo "shoggoth: Waiting for slapd to accept connections..."
-    for i in $(seq 1 30); do
+    SLAPD_READY="false"
+    for ((ATTEMPT=1; ATTEMPT<=60; ATTEMPT++)); do
         if ldapsearch -x -H "${LDAP_URL}" -b "" -s base namingContexts >/dev/null 2>&1; then
+            SLAPD_READY="true"
             break
         fi
         sleep 1
     done
-    if ! ldapsearch -x -H "${LDAP_URL}" \
-        -D "${ADMIN_DN}" -y "${ADMIN_PW}" \
-        -b "{{ include "shoggoth.ldapBaseDn" . }}" -s base '(objectClass=*)' dn > /dev/null 2>&1; then
-        echo "shoggoth: FATAL: slapd not ready (admin=${ADMIN_DN}, base={{ include "shoggoth.ldapBaseDn" . }})" >&2
+    if [ "${SLAPD_READY}" != "true" ]; then
+        echo "shoggoth: FATAL: slapd not accepting connections after 60s" >&2
         exit 1
     fi
-    echo "shoggoth: slapd is ready."
-    MDB_DN="olcDatabase={1}mdb,cn=config"
+
+    if ! CONFIG_SEARCH="$(ldapsearch -x -H "${LDAP_URL}" \
+        -D "${CONFIG_ADMIN_DN}" -y "${CONFIG_ADMIN_PW}" \
+        -b "cn=config" -s sub '(objectClass=olcMdbConfig)' dn olcSuffix 2>/dev/null)"; then
+        echo "shoggoth: FATAL: cannot read database configuration" >&2
+        exit 1
+    fi
+    MDB_DN="$(printf '%s\n' "${CONFIG_SEARCH}" | awk '/^dn: / {sub(/^dn: /, ""); print; exit}')"
+    ACTUAL_BASE_DN="$(printf '%s\n' "${CONFIG_SEARCH}" | awk '/^olcSuffix: / {sub(/^olcSuffix: /, ""); print; exit}')"
+    [ -n "${MDB_DN}" ] || { echo "shoggoth: FATAL: MDB database DN not found" >&2; exit 1; }
+    [ -n "${ACTUAL_BASE_DN}" ] || { echo "shoggoth: FATAL: LDAP suffix not found" >&2; exit 1; }
+
+    if ! MODULE_DN="$(ldapsearch -x -H "${LDAP_URL}" \
+        -D "${CONFIG_ADMIN_DN}" -y "${CONFIG_ADMIN_PW}" \
+        -b "cn=config" -s one '(objectClass=olcModuleList)' dn 2>/dev/null \
+        | awk '/^dn: / {sub(/^dn: /, ""); print; exit}')"; then
+        echo "shoggoth: FATAL: module configuration DN not found" >&2
+        exit 1
+    fi
+    [ -n "${MODULE_DN}" ] || { echo "shoggoth: FATAL: module configuration DN not found" >&2; exit 1; }
+
+    if [ "${ACTUAL_BASE_DN}" != "${EXPECTED_BASE_DN}" ]; then
+        echo "shoggoth: FATAL: LDAP suffix mismatch: expected ${EXPECTED_BASE_DN}, found ${ACTUAL_BASE_DN}" >&2
+        exit 1
+    fi
+
+    if ! ldapsearch -x -H "${LDAP_URL}" \
+        -D "${ADMIN_DN}" -y "${ADMIN_PW}" \
+        -b "${EXPECTED_BASE_DN}" -s base '(objectClass=*)' dn >/dev/null 2>&1; then
+        echo "shoggoth: FATAL: slapd not ready (admin=${ADMIN_DN}, base=${EXPECTED_BASE_DN})" >&2
+        exit 1
+    fi
+
+    render_ldif "${LDAP_DIR}/config.ldif" "${WORK_DIR}/config.ldif"
+    render_ldif "${LDAP_DIR}/memberof_module.ldif" "${WORK_DIR}/memberof_module.ldif"
+    render_ldif "${LDAP_DIR}/memberof_overlay.ldif" "${WORK_DIR}/memberof_overlay.ldif"
     echo "shoggoth: === configuring memberof overlay ==="
     MEMBEROF_EXISTS="$(ldapsearch -x -H "${LDAP_URL}" \
         -D "${CONFIG_ADMIN_DN}" -y "${CONFIG_ADMIN_PW}" \
-        -b "olcOverlay=memberof,${MDB_DN}" -s base '(objectClass=*)' \
-        olcMemberOfGroupOC 2>/dev/null || true)"
-    if printf '%s\n' "${MEMBEROF_EXISTS}" | grep -q "^olcMemberOfGroupOC:"; then
-        echo "shoggoth: memberof overlay already configured"
-    else
-        MEMBEROF_MODULE_EXISTS="$(ldapsearch -x -H "${LDAP_URL}" \
+        -b "${MDB_DN}" -s one '(&(olcOverlay=memberof)(olcMemberOfDangling=ignore)(olcMemberOfGroupOC=groupOfNames)(olcMemberOfMemberAD=member)(olcMemberOfMemberOfAD=memberOf))' dn 2>/dev/null || true)"
+    if ! printf '%s\n' "${MEMBEROF_EXISTS}" | grep -q '^dn:'; then
+        MODULE_LOAD="$(ldapsearch -x -H "${LDAP_URL}" \
             -D "${CONFIG_ADMIN_DN}" -y "${CONFIG_ADMIN_PW}" \
-            -b "cn=module{0},cn=config" -s base '(objectClass=*)' olcModuleLoad 2>/dev/null || true)"
-        if ! printf '%s\n' "${MEMBEROF_MODULE_EXISTS}" | grep -q "memberof"; then
-            if [ -f "${LDAP_DIR}/memberof_module.ldif" ]; then
-                ldapmodify -x -H "${LDAP_URL}" \
-                    -D "${CONFIG_ADMIN_DN}" -y "${CONFIG_ADMIN_PW}" \
-                    -f "${LDAP_DIR}/memberof_module.ldif" || true
-            fi
-        fi
-        if [ -f "${LDAP_DIR}/memberof_overlay.ldif" ]; then
-            ldapadd -x -H "${LDAP_URL}" \
+            -b "${MODULE_DN}" -s base '(objectClass=*)' olcModuleLoad 2>/dev/null || true)"
+        if ! printf '%s\n' "${MODULE_LOAD}" | grep -qi '^olcModuleLoad:.*memberof'; then
+            ldapmodify -x -H "${LDAP_URL}" \
                 -D "${CONFIG_ADMIN_DN}" -y "${CONFIG_ADMIN_PW}" \
-                -f "${LDAP_DIR}/memberof_overlay.ldif" || true
+                -f "${WORK_DIR}/memberof_module.ldif"
         fi
+        ldapadd -x -H "${LDAP_URL}" \
+            -D "${CONFIG_ADMIN_DN}" -y "${CONFIG_ADMIN_PW}" \
+            -f "${WORK_DIR}/memberof_overlay.ldif"
         echo "shoggoth: memberof overlay enabled"
     fi
-    if [ -f "${LDAP_DIR}/config.ldif" ]; then
-        echo "shoggoth: === configuring ACLs ==="
-        ldapmodify -x -H "${LDAP_URL}" \
-            -D "${CONFIG_ADMIN_DN}" -y "${CONFIG_ADMIN_PW}" \
-            -f "${LDAP_DIR}/config.ldif" || true
-    fi
-    if [ -f "${LDAP_DIR}/data.ldif" ]; then
-        echo "shoggoth: === provisioning LDAP data ==="
-        ldapadd -c -x -H "${LDAP_URL}" \
-            -D "${ADMIN_DN}" -y "${ADMIN_PW}" \
-            -f "${LDAP_DIR}/data.ldif" 2>&1 | grep -v 'Already exists' || true
-    fi
-    if [ -f "${LDAP_DIR}/passwords.ldif" ]; then
-        echo "shoggoth: setting passwords"
-        ldapmodify -c -x -H "${LDAP_URL}" \
-            -D "${ADMIN_DN}" -y "${ADMIN_PW}" \
-            -f "${LDAP_DIR}/passwords.ldif" || {
-            echo "shoggoth: FATAL: passwords.ldif apply failed" >&2
-            exit 1
+
+    echo "shoggoth: === repairing group memberships ==="
+    ldapsearch -LLL -o ldif-wrap=no -x -H "${LDAP_URL}" \
+        -D "${ADMIN_DN}" -y "${ADMIN_PW}" \
+        -b "${EXPECTED_BASE_DN}" -s sub '(objectClass=groupOfNames)' dn member \
+        > "${WORK_DIR}/groups.ldif"
+    awk '
+        function emit() {
+            if (dn != "" && has_member) {
+                print "dn: " dn
+                print "changetype: modify"
+                print "replace: member"
+                printf "%s", members
+                print ""
+            }
         }
+        /^dn: / { emit(); dn = substr($0, 5); has_member = 0; members = ""; next }
+        /^member: / { members = members $0 "\n"; has_member = 1; next }
+        /^member:: / { members = members $0 "\n"; has_member = 1; next }
+        /^$/ { emit(); dn = ""; has_member = 0; members = "" }
+        END { emit() }
+    ' "${WORK_DIR}/groups.ldif" > "${WORK_DIR}/memberof-repair.ldif"
+    if [ -s "${WORK_DIR}/memberof-repair.ldif" ]; then
+        ldapmodify -x -H "${LDAP_URL}" \
+            -D "${ADMIN_DN}" -y "${ADMIN_PW}" \
+            -f "${WORK_DIR}/memberof-repair.ldif"
     fi
+
+    echo "shoggoth: === configuring ACLs ==="
+    ldapmodify -x -H "${LDAP_URL}" \
+        -D "${CONFIG_ADMIN_DN}" -y "${CONFIG_ADMIN_PW}" \
+        -f "${WORK_DIR}/config.ldif"
+
+    echo "shoggoth: === provisioning LDAP data ==="
+    LDAPADD_STATUS=0
+    ldapadd -c -x -H "${LDAP_URL}" \
+        -D "${ADMIN_DN}" -y "${ADMIN_PW}" \
+        -f "${LDAP_DIR}/data.ldif" >"${WORK_DIR}/data.out" 2>&1 || LDAPADD_STATUS=$?
+    if [ "${LDAPADD_STATUS}" -ne 0 ] && ! grep -q '^ldap_add: Already exists' "${WORK_DIR}/data.out"; then
+        cat "${WORK_DIR}/data.out" >&2
+        echo "shoggoth: FATAL: data.ldif apply failed" >&2
+        exit 1
+    fi
+    if grep '^ldap_add:' "${WORK_DIR}/data.out" | grep -qv 'Already exists'; then
+        cat "${WORK_DIR}/data.out" >&2
+        echo "shoggoth: FATAL: data.ldif apply failed" >&2
+        exit 1
+    fi
+
+    echo "shoggoth: setting passwords"
+    ldapmodify -x -H "${LDAP_URL}" \
+        -D "${ADMIN_DN}" -y "${ADMIN_PW}" \
+        -f "${LDAP_DIR}/passwords.ldif"
+
     touch "${SENTINEL}"
-    touch /run/shoggoth-ldap-init-done
     echo "shoggoth: OpenLDAP initialization complete."
 
 ---
@@ -238,7 +331,7 @@ metadata:
     shoggoth.io/exposure: vpn
 data:
   config.ldif: |
-    dn: olcDatabase={1}mdb,cn=config
+    dn: ${MDB_DN}
     changetype: modify
     replace: olcAccess
     olcAccess: {0}to attrs=userPassword by self write by anonymous auth by * none
@@ -330,7 +423,7 @@ data:
     member: uid=ldapauth,ou=people,{{ include "shoggoth.ldapBaseDn" . }}
 
   memberof_module.ldif: |
-    dn: cn=module{0},cn=config
+    dn: ${MODULE_DN}
     changetype: modify
     add: olcModuleLoad
     olcModuleLoad: memberof
@@ -338,10 +431,9 @@ data:
   memberof_overlay.ldif: |
     dn: olcOverlay=memberof,${MDB_DN}
     objectClass: olcOverlayConfig
-    objectClass: olcMemberOf
+    objectClass: olcMemberOfConfig
     olcOverlay: memberof
     olcMemberOfDangling: ignore
-    olcMemberOfRefInt: FALSE
     olcMemberOfGroupOC: groupOfNames
     olcMemberOfMemberAD: member
     olcMemberOfMemberOfAD: memberOf
@@ -380,27 +472,34 @@ data:
     TEMPLATES_DIR="/templates"
     RENDERED_DIR="/rendered"
     read_pw() {
-        local f="${1}"
-        tr -d '\n\r' < "${f}"
+        local FILE="${1}"
+        local PASSWORD
+        PASSWORD="$(tr -d '\n\r' < "${FILE}")"
+        [ -n "${PASSWORD}" ] || { echo "render-ldif: FATAL: empty password in ${FILE}" >&2; return 1; }
+        printf '%s' "${PASSWORD}"
     }
-    ssha() { python3 -c 'import sys,hashlib,base64,os;salt=os.urandom(4);sys.stdout.write("{SSHA}"+base64.b64encode(hashlib.sha1(sys.argv[1].encode()+salt).digest()+salt).decode())' "$1"; }
-    export ADMIN_HASH="$(ssha "$(read_pw /run/secrets/openldap_admin_password)")"
-    export LDAPAUTH_HASH="$(ssha "$(read_pw /run/secrets/openldap_ldapauth_password)")"
-    export SLAVE_HASH="$(ssha "$(read_pw /run/secrets/openldap_slave_password)")"
+    ssha() { python3 -c 'import sys,hashlib,base64,os;password=sys.stdin.read();salt=os.urandom(4);sys.stdout.write("{SSHA}"+base64.b64encode(hashlib.sha1(password.encode()+salt).digest()+salt).decode())'; }
+    ADMIN_HASH="$(read_pw /run/secrets/openldap_admin_password | ssha)"
+    LDAPAUTH_HASH="$(read_pw /run/secrets/openldap_ldapauth_password | ssha)"
+    SLAVE_HASH="$(read_pw /run/secrets/openldap_slave_password | ssha)"
+    export ADMIN_HASH LDAPAUTH_HASH SLAVE_HASH
     [ -n "${ADMIN_HASH}" ] || { echo "render-ldif: FATAL: ADMIN_HASH empty" >&2; exit 1; }
     [ -n "${LDAPAUTH_HASH}" ] || { echo "render-ldif: FATAL: LDAPAUTH_HASH empty" >&2; exit 1; }
     [ -n "${SLAVE_HASH}" ] || { echo "render-ldif: FATAL: SLAVE_HASH empty" >&2; exit 1; }
-    VARS='{{ include "shoggoth.ldapBaseDn" . }}{{ .Values.identity.domain }}${MDB_DN}${ADMIN_HASH}${LDAPAUTH_HASH}${SLAVE_HASH}'
-    for tmpl in config.ldif data.ldif memberof_module.ldif memberof_overlay.ldif passwords.ldif; do
-        if [ ! -f "${TEMPLATES_DIR}/${tmpl}" ]; then
-            echo "render-ldif: FATAL: missing template ${tmpl}" >&2
+    VARS="\${ADMIN_HASH}\${LDAPAUTH_HASH}\${SLAVE_HASH}"
+    for TEMPLATE in config.ldif data.ldif memberof_module.ldif memberof_overlay.ldif passwords.ldif; do
+        if [ ! -f "${TEMPLATES_DIR}/${TEMPLATE}" ]; then
+            echo "render-ldif: FATAL: missing template ${TEMPLATE}" >&2
             exit 1
         fi
-        envsubst "${VARS}" < "${TEMPLATES_DIR}/${tmpl}" > "${RENDERED_DIR}/${tmpl}"
+        envsubst "${VARS}" < "${TEMPLATES_DIR}/${TEMPLATE}" > "${RENDERED_DIR}/${TEMPLATE}"
     done
-    echo "render-ldif: rendered $(ls ${RENDERED_DIR} | wc -l) LDIF files"
+    echo "render-ldif: rendered LDIF files"
     ls -la "${RENDERED_DIR}"
+{{- end -}}
 
+{{- if (include "shoggoth.isServiceEnabled" (list . "openldap")) }}
+{{ include "shoggoth.openldapConfigMaps" . }}
 ---
 apiVersion: v1
 kind: Service
@@ -419,10 +518,7 @@ spec:
   ports:
   - name: ldap
     port: 389
-    targetPort: 389
-  - name: ldaps
-    port: 636
-    targetPort: 636
+    targetPort: 3890
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -438,6 +534,8 @@ metadata:
     shoggoth.io/exposure: vpn
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: openldap
@@ -448,8 +546,11 @@ spec:
         shoggoth.io/group: auth
         shoggoth.io/exposure: vpn
       annotations:
+        checksum/config: {{ include "shoggoth.openldapConfigMaps" . | sha256sum }}
         secret.reloader.stakater.com/reload: openldap-admin-password,openldap-config-admin-password,openldap-ldapauth-password,openldap-slave-password
     spec:
+      securityContext:
+        fsGroup: 911
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
       initContainers:
       - name: render-ldif
@@ -460,8 +561,6 @@ spec:
           value: {{ include "shoggoth.ldapBaseDn" . }}
         - name: SHOGGOTH_DOMAIN
           value: {{ .Values.identity.domain }}
-        - name: MDB_DN
-          value: olcDatabase={1}mdb,cn=config
         command:
         - bash
         - -c
@@ -495,42 +594,92 @@ spec:
         - name: render-script
           mountPath: /tmpl
           readOnly: true
+      - name: prepare-openldap
+        image: osixia/openldap:2.6.15
+        imagePullPolicy: IfNotPresent
+        securityContext:
+          runAsUser: 0
+          runAsGroup: 0
+        env:
+        - name: CONTAINER_LOG_LEVEL
+          value: warning
+        - name: OPENLDAP_MODULES_DIR
+          value: /usr/lib/openldap
+        - name: OPENLDAP_CTL_PASSWORD_HASH_CMD
+          value: 'slappasswd -h {ARGON2} -o module-path=/usr/lib/openldap -o module-load=argon2'
+        command:
+        - /bin/bash
+        - /shoggoth/openldap-prepare.sh
+        resources:
+          requests:
+            memory: 32Mi
+            cpu: 50m
+          limits:
+            memory: 128Mi
+            cpu: 500m
+        volumeMounts:
+        - name: config
+          mountPath: /etc/ldap/slapd.d
+        - name: data
+          mountPath: /var/lib/ldap
+        - name: admin-password
+          mountPath: /run/secrets/openldap_admin_password
+          subPath: password
+          readOnly: true
+        - name: config-admin-password
+          mountPath: /run/secrets/openldap_config_admin_password
+          subPath: password
+          readOnly: true
+        - name: init-script
+          mountPath: /shoggoth/openldap-prepare.sh
+          subPath: prepare.sh
+          readOnly: true
       containers:
       - name: openldap
-        image: osixia/openldap:1.5.0
+        image: osixia/openldap:2.6.15
         imagePullPolicy: IfNotPresent
         ports:
-        - containerPort: 389
+        - containerPort: 3890
           name: ldap
-        - containerPort: 636
-          name: ldaps
-        args:
-        - --loglevel
-        - warning
+        command:
+        - /bin/bash
+        - -c
+        - |
+          set -euo pipefail
+          rm -f /var/lib/ldap/shoggoth-init-done
+          export OPENLDAP_MODULES_DIR="/usr/lib/openldap"
+          export OPENLDAP_CTL_PASSWORD_HASH_CMD="slappasswd -h {ARGON2} -o module-path=${OPENLDAP_MODULES_DIR} -o module-load=argon2"
+          CONFIG_ROOT_PASSWORD="$(tr -d '\n\r' < /run/secrets/openldap_config_admin_password)"
+          DATA_ROOT_PASSWORD="$(tr -d '\n\r' < /run/secrets/openldap_admin_password)"
+          [ -n "${CONFIG_ROOT_PASSWORD}" ] || { echo "openldap: FATAL: empty config root password" >&2; exit 1; }
+          [ -n "${DATA_ROOT_PASSWORD}" ] || { echo "openldap: FATAL: empty data root password" >&2; exit 1; }
+          CONFIG_ROOT_PASSWORD_HASHED="$(printf '%s' "${CONFIG_ROOT_PASSWORD}" | openldap-ctl password hash --stdin)"
+          DATA_ROOT_PASSWORD_HASHED="$(printf '%s' "${DATA_ROOT_PASSWORD}" | openldap-ctl password hash --stdin)"
+          unset CONFIG_ROOT_PASSWORD DATA_ROOT_PASSWORD
+          [ -n "${CONFIG_ROOT_PASSWORD_HASHED}" ] || { echo "openldap: FATAL: empty config root password hash" >&2; exit 1; }
+          [ -n "${DATA_ROOT_PASSWORD_HASHED}" ] || { echo "openldap: FATAL: empty data root password hash" >&2; exit 1; }
+          export OPENLDAP_BOOTSTRAP_CONFIG_ROOT_PASSWORD_HASHED="${CONFIG_ROOT_PASSWORD_HASHED}"
+          export OPENLDAP_BOOTSTRAP_DATA_ROOT_PASSWORD_HASHED="${DATA_ROOT_PASSWORD_HASHED}"
+          exec /usr/sbin/container --skip openldap-upgrade
         env:
-        - name: LDAP_DOMAIN
-          value: {{ .Values.identity.domain }}
-        - name: LDAP_ADMIN_PASSWORD_FILE
-          value: /run/secrets/openldap_admin_password
-        - name: LDAP_CONFIG_PASSWORD_FILE
-          value: /run/secrets/openldap_config_admin_password
-        # slapd's -d bitmask: 0 is the quietest and drops upstream's default
-        # 256 (stats — one bind-result line per operation). process.sh passes
-        # -d unconditionally, and every Debug() call is gated on
-        # `ldap_debug & level`, so 0 silences slapd's own logging; fatal
-        # startup errors bypass Debug() and still reach stderr.
-        - name: LDAP_LOG_LEVEL
+        - name: OPENLDAP_BOOTSTRAP_SUFFIX
+          value: {{ include "shoggoth.ldapBaseDn" . }}
+        - name: OPENLDAP_BOOTSTRAP_CONFIG_ROOT_DN
+          value: cn=admin,cn=config
+        - name: OPENLDAP_BOOTSTRAP_DATA_ROOT_DN
+          value: cn=admin,{{ include "shoggoth.ldapBaseDn" . }}
+        - name: OPENLDAP_CONF_DIR
+          value: /etc/ldap/slapd.d
+        - name: OPENLDAP_DATA_DIR
+          value: /var/lib/ldap
+        - name: OPENLDAP_URLS
+          value: ldap://:3890
+        - name: OPENLDAP_DEBUG_LEVEL
           value: '0'
-        - name: LDAP_TLS
+        - name: OPENLDAP_BOOTSTRAP_TLS
           value: 'false'
-        # Numeric in light-baseimage (none=0 error=1 warning=2 info=3
-        # debug=4 trace=5); log-helper compares it with `[ -ge ]`, so a name
-        # here would abort startup. The run tool overwrites it from
-        # --loglevel above, so the arg is the effective knob.
         - name: CONTAINER_LOG_LEVEL
-          value: '2'
-        - name: LDAP_REMOVE_CONFIG_AFTER_SETUP
-          value: 'false'
+          value: warning
         - name: OTEL_TRACES_EXPORTER
           value: otlp
         - name: OTEL_EXPORTER_OTLP_ENDPOINT
@@ -564,13 +713,9 @@ spec:
               - /bin/bash
               - -c
               - |
-                set -o pipefail
-
+                set -euo pipefail
                 echo "=== openldap-init start $(date -Iseconds) ==="
-
-                /bin/bash /shoggoth/openldap-init.sh
-
-                echo "=== openldap-init exit $? $(date -Iseconds) ==="
+                exec /bin/bash /shoggoth/openldap-init.sh
 
         resources:
           requests:
@@ -579,20 +724,32 @@ spec:
           limits:
             memory: 512Mi
             cpu: 1000m
+        startupProbe:
+          tcpSocket:
+            port: 3890
+          periodSeconds: 5
+          failureThreshold: 60
+          timeoutSeconds: 2
         readinessProbe:
           exec:
             command:
             - bash
             - -c
-            - test -f /run/shoggoth-ldap-init-done
-          initialDelaySeconds: 10
+            - |
+              set -euo pipefail
+              test -f /var/lib/ldap/shoggoth-init-done
+              ldapsearch -x -H ldap://localhost:3890 \
+                -D cn=admin,cn=config -y /run/secrets/openldap_config_admin_password \
+                -b cn=config -s base '(objectClass=*)' >/dev/null 2>&1
+          initialDelaySeconds: 2
           periodSeconds: 5
           failureThreshold: 60
         livenessProbe:
           tcpSocket:
-            port: 389
+            port: 3890
           initialDelaySeconds: 30
           periodSeconds: 10
+          timeoutSeconds: 2
       volumes:
       - name: init-script
         configMap:
@@ -615,15 +772,19 @@ spec:
       - name: admin-password
         secret:
           secretName: openldap-admin-password
+          defaultMode: 0440
       - name: config-admin-password
         secret:
           secretName: openldap-config-admin-password
+          defaultMode: 0440
       - name: ldapauth-password
         secret:
           secretName: openldap-ldapauth-password
+          defaultMode: 0440
       - name: slave-password
         secret:
           secretName: openldap-slave-password
+          defaultMode: 0440
       serviceAccountName: openldap
 ---
 apiVersion: v1

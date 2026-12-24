@@ -6,16 +6,15 @@
 #
 # Mechanism (Docker Registry HTTP API V2 calls against the in-cluster
 # `registry` Service on its fixed port 80 and the selected upstream):
-#   refresh — for each image in order, HEAD the upstream manifest first,
-#             then the local manifest, and compare Docker-Content-Digest.
-#             Equal single-arch digests skip the image; equal index digests
-#             keep the root but GET its children to repair partial caches.
-#             A different digest or local miss triggers DELETE
-#             /v2/<repo>/manifests/<tag>, then GET the same path before
-#             moving to the next image. 404 counts as success; a failed
-#             DELETE skips that image's GET. Upstream HEAD uses anonymous
-#             Bearer authentication when challenged.
-#   GET — zot's on-demand sync extension sees the manifest miss, fetches
+#   refresh — for each image in order, HEAD the local manifest first.
+#             On a local hit, HEAD the upstream manifest and compare
+#             Docker-Content-Digest. Equal digests skip the image. A
+#             different digest triggers DELETE /v2/<repo>/manifests/<tag>,
+#             then GET the same path before moving to the next image.
+#             A local miss goes straight to GET. DELETE 404 counts as
+#             success; a failed DELETE skips that image's GET. Upstream
+#             HEAD uses anonymous Bearer authentication when challenged.
+#   HEAD/GET — zot's on-demand sync extension sees the manifest miss, fetches
 #         the image from the upstream registries in configured order
 #         (host-qualified registries first, docker.io last) and re-caches
 #         it. The sync runs on a context detached from the
@@ -27,10 +26,12 @@
 #         manifest is answered only once the whole image has been copied;
 #         an index/list (multi-arch) is answered as soon as its root
 #         manifest is cached, with the per-arch children left uncached —
-#         so the script then GETs every child manifest by digest, each
-#         driving a full per-arch sync. A 200 for the root alone proves
-#         only that the manifest list is cached, not that the image was
-#         pulled.
+#         so the script then GETs every non-attestation child manifest by
+#         digest, each driving a full per-arch sync. Attestation children
+#         are skipped because they are not runnable images. A 200 for the
+#         root alone proves only that the manifest list is cached, not that
+#         the image was pulled. Image completion requires HEAD checks for
+#         the config and every distributable layer.
 # This is the tool for refreshing floating tags — e.g. after rebuilding
 # asherikov/shoggoth_tools:host and pushing the same tag upstream. Normal
 # pulls serve the cached tag; changed tags are deleted here to force
@@ -75,17 +76,19 @@ spec:
   activeDeadlineSeconds: 86400
   arguments:
     parameters:
+    - name: SHOGGOTH_NOTIFICATION_COMMAND
+      value: "container pull"
     # Submit-time parameters. Defaults pre-fill the `argo submit` /
     # Argo UI form, so the common case needs no typing at all.
     #
-    # No SHOGGOTH_* parameters, unlike the other templates: the
+    # No step-level SHOGGOTH_* parameters, unlike the other templates: the
     # workflow-scripts volume is a workflow-level default injected by
     # workflowDefaults' `volumes:`; the registry is reached on its fixed
     # in-cluster Service port, and SHOGGOTH_DOMAIN — the one env var
     # state.py's Parameters() demands of every shoggoth.py command — is
     # bound straight from the shoggoth-workflow-config ConfigMap in the
-    # step's `env:`. So there is no `{{workflow.parameters.*}}` reference
-    # anywhere in this template.
+    # step's `env:`. So the steps have no
+    # `{{workflow.parameters.SHOGGOTH_*}}` references.
     - name: images
       description: "Comma-separated image refs, e.g. docker.io/asherikov/shoggoth_tools:host,ghcr.io/project-zot/zot:v2.1.23. Unqualified refs use Docker Hub; other registry hosts are retained locally. Missing tag means latest; repo@sha256:... digests work."
       value: "asherikov/shoggoth_tools:host,asherikov/shoggoth_tools:client,asherikov/ccws:jammy,asherikov/ccws:noble,asherikov/ccws:resolute"

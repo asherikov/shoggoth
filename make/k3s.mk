@@ -200,7 +200,7 @@ log: tunnel_up
 #
 # Usage:
 #   make shell                              # interactive sh in slave-dind
-#   make shell APP=slave-term               # first pod labeled app=slave-term
+#   make shell APP=argo-server              # first pod labeled app=argo-server
 #   make shell POD=slave-dind-0-abcde       # explicit pod name (overrides APP)
 #   make shell CMD="ls -la /shoggoth"       # run a command instead of an interactive shell
 #   make shell APP=gitea CMD="id"           # combine APP and CMD

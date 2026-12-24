@@ -80,7 +80,7 @@ spec:
       initContainers: []
       containers:
       - name: basic-memory
-        image: ghcr.io/basicmachines-co/basic-memory:1.0.0
+        image: ghcr.io/basicmachines-co/basic-memory:1.1.0
         imagePullPolicy: IfNotPresent
         command:
         - basic-memory
@@ -195,7 +195,7 @@ spec:
       initContainers: []
       containers:
       - name: silverbullet
-        image: zefhemel/silverbullet:2.12.1-slim
+        image: zefhemel/silverbullet:3.0.1-slim
         imagePullPolicy: IfNotPresent
         env:
         - name: SB_HOSTNAME

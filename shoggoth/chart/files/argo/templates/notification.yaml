@@ -1,0 +1,134 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: notification
+  namespace: shoggoth
+  labels:
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
+    shoggoth.io/group: workflow
+    shoggoth.io/exposure: vpn
+    app.kubernetes.io/part-of: shoggoth-argo
+spec:
+  entrypoint: run
+  arguments:
+    parameters:
+    - name: SHOGGOTH_DOMAIN
+      valueFrom:
+        configMapKeyRef:
+          name: shoggoth-workflow-config
+          key: SHOGGOTH_DOMAIN
+    - name: SHOGGOTH_NOTIFICATION_SOURCE
+      valueFrom:
+        configMapKeyRef:
+          name: shoggoth-workflow-config
+          key: SHOGGOTH_NOTIFICATION_SOURCE
+    - name: SHOGGOTH_NOTIFICATION_PAYLOAD
+      valueFrom:
+        configMapKeyRef:
+          name: shoggoth-workflow-config
+          key: SHOGGOTH_NOTIFICATION_PAYLOAD
+    - name: SHOGGOTH_NOTIFICATION_COMMAND
+      value: ""
+    - name: SHOGGOTH_ZULIP_NOTIFICATIONS_STREAM
+      valueFrom:
+        configMapKeyRef:
+          name: shoggoth-workflow-config
+          key: SHOGGOTH_ZULIP_NOTIFICATIONS_STREAM
+    - name: SHOGGOTH_ZULIP_ENABLED
+      valueFrom:
+        configMapKeyRef:
+          name: shoggoth-workflow-config
+          key: SHOGGOTH_ZULIP_ENABLED
+  activeDeadlineSeconds: 300
+  templates:
+  - name: run
+    dag:
+      tasks:
+      - name: notify
+        template: notify
+        when: "'{{workflow.parameters.SHOGGOTH_ZULIP_ENABLED}}' == 'true'"
+  - name: notify
+    retryStrategy:
+      limit: 0
+    volumes:
+    - name: shoggoth-ca
+      secret:
+        secretName: shoggoth-ca
+        items:
+        - key: ca.crt
+          path: ca.crt
+    container:
+      image: asherikov/shoggoth_tools:host
+      imagePullPolicy: IfNotPresent
+      command:
+      - python3
+      args:
+      - /shoggoth/workflow/notify.py
+      env:
+      - name: SHOGGOTH_DOMAIN
+        value: "{{workflow.parameters.SHOGGOTH_DOMAIN}}"
+      - name: SHOGGOTH_NOTIFICATION_SOURCE
+        value: "{{workflow.parameters.SHOGGOTH_NOTIFICATION_SOURCE}}"
+      - name: SHOGGOTH_NOTIFICATION_PAYLOAD
+        value: "{{workflow.parameters.SHOGGOTH_NOTIFICATION_PAYLOAD}}"
+      - name: SHOGGOTH_NOTIFICATION_COMMAND
+        value: "{{workflow.parameters.SHOGGOTH_NOTIFICATION_COMMAND}}"
+      - name: SHOGGOTH_WORKFLOW_NAME
+        value: "{{workflow.name}}"
+      - name: SHOGGOTH_WORKFLOW_NAMESPACE
+        value: "{{workflow.namespace}}"
+      - name: SHOGGOTH_WORKFLOW_STATUS
+        value: "{{workflow.status}}"
+      - name: ZULIP_URL
+        value: "https://zulip.{{workflow.parameters.SHOGGOTH_DOMAIN}}"
+      - name: SSL_CERT_FILE
+        value: /shoggoth-ca/ca.crt
+      - name: ZULIP_NOTIFICATIONS_STREAM
+        value: "{{workflow.parameters.SHOGGOTH_ZULIP_NOTIFICATIONS_STREAM}}"
+      - name: ZULIP_NOTIFICATIONS_BOT_API_KEY
+        valueFrom:
+          secretKeyRef:
+            name: zulip-secrets
+            key: notifications-bot-api-key
+      volumeMounts:
+      - name: workflow-scripts
+        mountPath: /shoggoth/workflow
+        readOnly: true
+      - name: shoggoth-ca
+        mountPath: /shoggoth-ca/ca.crt
+        subPath: ca.crt
+        readOnly: true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: notification-exit
+  namespace: shoggoth
+  labels:
+    app: argo-workflows
+    app.kubernetes.io/component: argo-workflows
+    shoggoth.io/group: workflow
+    shoggoth.io/exposure: vpn
+    app.kubernetes.io/part-of: shoggoth-argo
+spec:
+  entrypoint: run
+  arguments:
+    parameters:
+    - name: SHOGGOTH_ZULIP_ENABLED
+      valueFrom:
+        configMapKeyRef:
+          name: shoggoth-workflow-config
+          key: SHOGGOTH_ZULIP_ENABLED
+    - name: SHOGGOTH_NOTIFY
+      value: "true"
+  activeDeadlineSeconds: 300
+  templates:
+  - name: run
+    dag:
+      tasks:
+      - name: notify
+        templateRef:
+          name: notification
+          template: notify
+        when: "'{{workflow.parameters.SHOGGOTH_ZULIP_ENABLED}}' == 'true' && '{{workflow.parameters.SHOGGOTH_NOTIFY}}' == 'true'"

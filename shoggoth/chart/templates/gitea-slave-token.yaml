@@ -2,9 +2,8 @@
   templates/gitea-slave-token.yaml — ExternalSecret projecting the slave
   Gitea PAT into a K8s Secret in the namespace.
 
-  Consumers: the initContainers in slave-term.yaml / slave-dind.yaml /
-  gitea-runner.yaml / argo-workflows.yaml / web-internal.yaml /
-  litellm.yaml all wait on ``externalsecret/gitea-slave-token-pull`` and
+  Consumers: the initContainers in slave-dind.yaml / gitea-runner.yaml /
+  argo-workflows.yaml / web-internal.yaml / litellm.yaml all wait on ``externalsecret/gitea-slave-token-pull`` and
   the ``git-cred`` sidecar mounts the resulting Secret. The ExternalSecret
   must exist for those waits to succeed: without it every wait times out
   and no Deployment leaves init.
@@ -16,8 +15,8 @@
   value — see the credential shape in CONVENTIONS.md.
 
   Gated on ``gitea``: gitea is the upstream identity provider and a
-  default-on service; every consumer (slave-dind, slave-term,
-  web-internal, litellm, gitea-runner, argo-workflows) is also gated on
+  default-on service; every consumer (slave-dind, web-internal, litellm,
+  gitea-runner, argo-workflows) is also gated on
   it transitively. Both keys default to enabled, so a default install
   is unaffected either way.
 */}}

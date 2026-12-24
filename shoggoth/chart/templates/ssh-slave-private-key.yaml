@@ -1,10 +1,10 @@
 {{- /*
   templates/ssh-slave-private-key.yaml — ExternalSecret projecting the
-  ED25519 private key used by ``git-cred`` sidecars in slave-term /
-  slave-dind / argo-workflow pods into a K8s Secret in the namespace.
+  ED25519 private key used by ``git-cred`` sidecars in slave-dind /
+  argo-workflow pods into a K8s Secret in the namespace.
 
-  Consumers: the ``wait-bootstrap`` init containers in slave-term.yaml,
-  slave-dind.yaml, and argo-workflows.yaml all poll
+  Consumers: the ``wait-bootstrap`` init containers in slave-dind.yaml
+  and argo-workflows.yaml all poll
   ``externalsecret/ssh-slave-private-key-pull`` before allowing the pod to
   start, and the ``SSH_ID_RSA`` env var is sourced from the resulting
   Secret via ``secretKeyRef``. Without the CR those loops never see
@@ -14,12 +14,12 @@
   ``ssh-slave-public-key.yaml`` is the public-key side of the same pair
   and is gated alongside this one.
 
-  Gated on ``secret-store``: the Secret is read by ``slave-term``,
-  ``slave-dind``, and ``argo-workflows``, none of which is a strict
-  superset. ``secret-store`` is the read-side SecretStore's own gate
+  Gated on ``secret-store``: the Secret is read by ``slave-dind`` and
+  ``argo-workflows``, neither of which is a strict superset.
+  ``secret-store`` is the read-side SecretStore's own gate
   and is default-on, so a default install is unaffected either way,
-  while a per-service toggle (``slave-term`` etc.)
-  cleanly suspends the gating along with the deployment.
+  while a per-service toggle cleanly suspends the gating along with
+  the deployment.
 */}}
 {{- if (include "shoggoth.isServiceEnabled" (list . "secret-store")) }}
 apiVersion: external-secrets.io/v1

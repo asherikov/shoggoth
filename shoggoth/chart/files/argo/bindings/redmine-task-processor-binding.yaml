@@ -109,3 +109,6 @@ spec:
       - name: payload
         valueFrom:
           event: 'payload'
+      - name: SHOGGOTH_NOTIFICATION_COMMAND
+        valueFrom:
+          event: '"task #" + string(payload.data.issue.id)'

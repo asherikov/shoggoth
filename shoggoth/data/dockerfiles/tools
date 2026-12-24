@@ -74,11 +74,11 @@ FROM tools AS client
 # a deliberate upgrade — the regex/semver versionfilter there takes the whole
 # release tag, so a pre-release never reaches this file.
 ARG KUBE_LINTER_VERSION=v0.8.3
-ARG UPDATECLI_VERSION=v0.123.0
-ARG ANSIBLE_CORE_VERSION=2.22.0
+ARG UPDATECLI_VERSION=v0.127.0
+ARG ANSIBLE_CORE_VERSION=2.22.1
 ARG KUBEDIAGRAMS_VERSION=0.9.0
 ARG DIAGRAMS_VERSION=0.25.1
-ARG HIERARCH_VERSION=0.12.1
+ARG HIERARCH_VERSION=0.13.0
 
 # graphviz is the runtime half of KubeDiagrams/hiearch — `make clusterviz`
 # renders through hiearch, which invokes `dot -Tsvg:cairo` and needs the
