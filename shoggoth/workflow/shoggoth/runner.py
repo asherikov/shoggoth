@@ -6,9 +6,20 @@ import sys
 import uuid
 
 from .git import Git
-from .project import ProjectResolver, repo_type
+from .project import (
+    ProjectResolver,
+    agent_context,
+    agent_timeout,
+    feature_enabled,
+    read_manifest,
+    repo_type_from_manifest,
+)
 from .util import die, log, normalize_for_branch
-from .workspace import REPO_TYPE_WORKSPACE, materialize
+from .workspace import (
+    REPO_TYPE_WORKSPACE,
+    materialize,
+    repo_key_for_url,
+)
 from .state import params
 
 class Shoggoth:
@@ -21,13 +32,17 @@ class Shoggoth:
         self.working_branch = None
         self.checkout_branch = None
         self.project_repo = None
+        self.manifest_repo = None
         self.clone_url = None
         self.repo_dir = None
         self.task_subject = None
         self.gitea = gitea
+        self.manifest = None
 
         self.identify_project(redmine, gitea, args, task_id)
-        self.identify_project_repo(redmine, gitea)
+        self.identify_project_repo(
+            redmine, gitea,
+            fallback_to_working_repo=args.command == "ci-failure")
         self.load_manifest(gitea)
 
     def identify_project(self, redmine, gitea, args, task_id):
@@ -53,7 +68,13 @@ class Shoggoth:
         self.task_subject = ""
         if "/" in self.working_branch:
             self.task_subject = self.working_branch.split("/", 1)[1]
-        self.project = redmine.identify_project_from_branch(self.working_branch, self.working_repo)
+        if args.command == "ci-failure":
+            resolver = ProjectResolver(gitea, redmine, self.domain)
+            self.project = resolver.project_for_ci_branch(
+                self.working_branch, self.working_repo)
+        else:
+            self.project = redmine.identify_project_from_branch(
+                self.working_branch, self.working_repo)
         log(f"identify_project: repo={self.working_repo} branch={self.working_branch} project={self.project}")
 
     def _check_task_actionable(self, task, redmine):
@@ -78,18 +99,43 @@ class Shoggoth:
                   flush=True)
             sys.exit(0)
 
-    def identify_project_repo(self, redmine, gitea):
+    def identify_project_repo(self, redmine, gitea,
+                              fallback_to_working_repo=False):
         resolver = ProjectResolver(gitea, redmine, self.domain)
-        self.project_repo, self.clone_url = resolver.repo_for_project(
-            self.project)
+        self.project_repo, self.clone_url, self.manifest, self.manifest_repo = (
+            resolver.resolve_project_repo(
+                self.project, self.working_repo,
+                fallback_to_working_repo=fallback_to_working_repo))
         if not self.project_repo:
             die(f"could not find redmine project for '{self.project}'")
         log(f"identify_project_repo: project_repo={self.project_repo} "
             f"clone_url={self.clone_url}")
 
     def load_manifest(self, gitea):
-        self.type = repo_type(gitea, self.project_repo)
+        if self.manifest is None:
+            self.manifest = read_manifest(gitea, self.project_repo)
+            self.manifest_repo = self.project_repo
+        self.type = repo_type_from_manifest(
+            self.manifest, gitea, self.project_repo)
         log(f"load_manifest: type={self.type}")
+
+    def feature_enabled(self, name):
+        return feature_enabled(self.manifest, name)
+
+    def agent_timeout(self):
+        return agent_timeout(self.manifest, params.shoggoth_agent_timeout)
+
+    def agent_context(self, repo_dir=None):
+        return agent_context(self.manifest, self.context_repo_dir(repo_dir))
+
+    def context_repo_dir(self, repo_dir=None):
+        if repo_dir is not None:
+            return repo_dir
+        if (self.type != REPO_TYPE_WORKSPACE
+                or not self.manifest_repo
+                or self.manifest_repo == self.project_repo):
+            return self.repo_dir
+        return self._workspace_repo_dir(self.manifest_repo)
 
     def checkout(self):
         workspace_dir = params.workspace_src
@@ -353,6 +399,20 @@ class Shoggoth:
         if os.path.isdir(wt_path):
             shutil.rmtree(wt_path, ignore_errors=True)
 
+    def _workspace_repo_dir(self, repo_full):
+        if repo_full == self.project_repo:
+            return self.repo_dir
+        content = self.gitea.get_file(self.project_repo, ".repos")
+        key = repo_key_for_url(content, repo_full)
+        if not key:
+            die(f"repository {repo_full} is not listed in "
+                f"{self.project_repo}/.repos")
+        root = os.path.realpath(self.repo_dir)
+        path = os.path.realpath(os.path.join(root, key))
+        if os.path.commonpath([root, path]) != root:
+            die(f"repository {repo_full} resolves outside the workspace: {key}")
+        return path
+
     def _resolve_review_repo_dir(self, pr_repo, pr_number):
         """If ccws and the PR is scoped to exactly one sub-repo with its
         own .git, return that sub-repo's absolute path. Otherwise return
@@ -370,12 +430,13 @@ class Shoggoth:
         if pr_repo and pr_repo != self.project_repo:
             # The PR is against a sub-repository of the workspace:
             # the PR's repository is the sub-repo to review.
-            path = os.path.join(self.repo_dir,
-                                pr_repo.rsplit("/", 1)[-1])
+            path = self._workspace_repo_dir(pr_repo)
             if os.path.isdir(os.path.join(path, ".git")):
                 log(f"_resolve_review_repo_dir: PR is against "
                     f"sub-repo {pr_repo}")
                 return path
+            die(f"repository {pr_repo} is not materialized in the "
+                f"workspace at {path}")
         files = self.gitea.get_pr_files(pr_repo, pr_number) or []
         prefixes = {f["path"].split("/", 1)[0]
                     for f in files if "/" in f.get("path", "")}
@@ -418,8 +479,7 @@ class Shoggoth:
         if pr_repo and pr_repo != self.project_repo:
             # The PR is against a sub-repository of the workspace:
             # the PR's repository is the one holding the branch.
-            path = os.path.join(self.repo_dir,
-                                pr_repo.rsplit("/", 1)[-1])
+            path = self._workspace_repo_dir(pr_repo)
             if not os.path.isdir(os.path.join(path, ".git")):
                 die(f"repository {pr_repo} is not materialized in the "
                     f"workspace at {path}")

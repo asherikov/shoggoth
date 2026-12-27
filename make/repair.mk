@@ -57,7 +57,7 @@ repair_sandboxes: tunnel_up
 # play automatically after a rebuild; these targets are the explicit recovery
 # paths.
 K3S_STALE_IPS?=
-K3S_API_REQUEST_TIMEOUT?=5s
+override K3S_API_REQUEST_TIMEOUT := 5s
 .PHONY: k3s_clear_endpoints
 k3s_clear_endpoints: ssh_agent_setup
 	# The agent, not the tunnel: every task in the play is undelegated ssh to

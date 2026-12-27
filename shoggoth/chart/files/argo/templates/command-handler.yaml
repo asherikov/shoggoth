@@ -13,13 +13,15 @@
 #      dependency surface is different (no agent, no git-cred
 #      sidecar, no ``Shoggoth().checkout()``). Validates the
 #      inbound webhook event (Redmine status / assignee for
-#      ``task``, pass-through for ``pr-update`` — and for the
-#      slash-command bodies ``/sandbox`` / ``/help`` that arrive
-#      via the gitea-pr-update binding, the dispatcher's
+#      ``task``, created slash-command comments for ``pr-update`` —
+#      and for the slash-command bodies ``/sandbox`` / ``/help``
+#      that arrive via the gitea-pr-update binding, the dispatcher's
 #      ``_handle_pr_update`` routes them to ``_handle_sandbox`` /
 #      ``_handle_help`` directly, which execute the work and
 #      emit ``should_run_worker=false`` so the worker pod is
-#      skipped; ``pr-merged`` arrives from the gitea-pr-merged
+#      skipped; plain or unsupported comments and non-created
+#      comment events also emit ``should_run_worker=false``;
+#      ``pr-merged`` arrives from the gitea-pr-merged
 #      binding and ``_handle_pr_merged`` validates it read-only —
 #      the dispatch step never alters a task or a pull request — and
 #      emits ``should_run_worker=true`` so the worker's
@@ -33,13 +35,11 @@
 #        * ``should_run_worker`` — ``"true"`` / ``"false"``. The
 #          DAG ``when:`` clause on the worker step gates on this.
 #
-#      For most events the dispatcher is a fast-fail pass-through
-#      (no Redmine/Gitea API call needed), so the worker pod
-#      (5–10 s image pull + sidecar + plugin install) is skipped
-#      entirely. The worker keeps the same checks as
-#      defence-in-depth in case state changes between dispatch and
-#      worker start (e.g. a Redmine status flip between the
-#      dispatch decision and the worker's API call 30 s later).
+#      Actionable events pass through to the worker. Events that
+#      are not actionable emit ``should_run_worker=false`` without
+#      starting the worker pod. The worker repeats its own checks
+#      as defence in depth in case state changes between dispatch
+#      and worker start.
 #
 #   2. ``worker`` step — runs in a ``slave:noble`` pod (qwen
 #      agent, git-cred sidecar, ccache). Depends on ``dispatch``
@@ -67,7 +67,7 @@
 #             the dispatcher (argv[1] is the command). Used by
 #             ``task`` (numeric Redmine issue ID), empty for the
 #             rest.
-#   payload:  raw JSON string from the webhook body.
+#   payload:  base64-encoded JSON string from the webhook body.
 #
 # Service-account split:
 #   * ``dispatch`` runs under
@@ -107,8 +107,6 @@ spec:
     parameters:
     - name: command
       value: "pr-update"
-    - name: SHOGGOTH_WORKFLOW_RETRY_LIMIT
-      value: "0"
     - name: task_id
       value: ""
     - name: payload
@@ -168,9 +166,6 @@ spec:
           name: shoggoth-workflow-config
           key: SHOGGOTH_AGENT_TIMEOUT
   activeDeadlineSeconds: 14400
-  retryStrategy:
-    limit: "{{workflow.parameters.SHOGGOTH_WORKFLOW_RETRY_LIMIT}}"
-    retryPolicy: OnFailure
   # No workflow-level synchronization here -- the dispatcher
   # step (shoggoth_tools:host) is intentionally unconstrained
   # so multiple webhooks can validate in parallel. The

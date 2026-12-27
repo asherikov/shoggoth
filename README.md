@@ -22,6 +22,7 @@
   - [Bringup order](#bringup-order)
   - [Monitoring](#monitoring)
   - [Shoggoth slave container](#shoggoth-slave-container)
+  - [Repository manifest](#repository-manifest)
   - [Authentication](#authentication)
 - [Client Configuration](#client-configuration)
   - [Caveats](#caveats)
@@ -116,82 +117,116 @@ Comparison
 Features
 ========
 
-Shoogoth includes a number of containerized services that are available under
-configurable domain, set to `s.local` by default.
+Shoggoth includes a number of containerized services that are available under
+configurable domain, set to `s.local` by default. License identifiers refer to
+the upstream software unless noted.
 
 - Networking:
   - `wireguard.` — WireGuard VPN server with web management UI
     (<https://github.com/wg-easy/wg-easy>), most services are available only
-    through VPN connection
+    through VPN connection. License: `AGPL-3.0` (wg-easy), `GPL-2.0`
+    (WireGuard).
   - `web-external.` — TLS-terminating reverse proxy
     (<https://en.angie.software/angie/>) that provides HTTPS access to the
-    WireGuard web UI from outside the VPN, by server IP address
+    WireGuard web UI from outside the VPN, by server IP address.
+    License: `BSD-2-Clause`.
   - `dns.` — CoreDNS <https://coredns.io/> domain aliasing and DNS blacklisting
     with StevenBlack/hosts <https://github.com/StevenBlack/hosts>.
+    License: `Apache-2.0`; blacklist data: `MIT`.
 - Caching:
   - `apt-cache.` — Debian/Ubuntu package caching proxy
-    <https://github.com/sameersbn/docker-apt-cacher-ng>.
+    <https://github.com/sameersbn/docker-apt-cacher-ng>. License:
+    `BSD-4-Clause` (apt-cacher-ng), `MIT` (container image).
   - `registry.` — Container image registry with pull-through caching (zot)
     <https://zotregistry.dev/>. Available from VPN clients and the host;
-    listens on the k3s node IP assigned to loopback.
+    listens on the k3s node IP assigned to loopback. License: `Apache-2.0`.
   - `python-cache.` — Python package caching proxy, served by
     <https://en.angie.software/angie/> (proxy_cache to pypi.org).
+    License: `BSD-2-Clause` (Angie).
   - `build-cache.` — build cache server for ccache/sccache, served by
-    <https://en.angie.software/angie/>.
+    <https://en.angie.software/angie/>. License: `BSD-2-Clause` (Angie).
 - Development:
   - Gitea development suite:
     - `git.` — Gitea Git server <https://about.gitea.com/>.
+      License: `MIT`.
     - `git-pages.` — Git Pages static site hosting <https://git-pages.org/>.
-    - `gitea-runner` — Gitea Actions runner
+      License: `0BSD`.
+    - `gitea-runner.` — Gitea Actions runner
       <https://docs.gitea.com/next/usage/actions/act-runner>.
-  - `argo.` — Argo Workflows orchestration
-    <https://argo-workflows.readthedocs.io/>.
-  - `slave-dind.` – Docker-in-Docker service for CI and workflow executors: DinD
-    daemon + ci-cache + git-cred sidecar (ssh-agent + git-credential-cache for
-    every CI container).
+      License: `MIT`.
+  - `argo.` — Argo Workflows UI, controller, and webhook receiver
+    <https://argo-workflows.readthedocs.io/>. License: `Apache-2.0`.
+  - `slave-dind.` — Docker-in-Docker service for CI and workflow executors:
+    DinD daemon + ci-cache + git-cred sidecar (ssh-agent +
+    git-credential-cache for every CI container). License: `Apache-2.0`
+    (Docker).
   - `cdash.` — CDash test result dashboard <https://github.com/Kitware/CDash>.
+    License: `BSD-3-Clause`.
   - `it-tools.` — collection of online tools for developers
     <https://github.com/sharevb/it-tools>: timezone, date, ical and
-    geo-coordinates converters among them.
+    geo-coordinates converters among them. License: `GPL-3.0`.
   - `fusion.` — self-hosted RSS feed reader
     <https://github.com/0x2E/fusion>, a single container with a local
     database; no authentication (reachable only through VPN).
+    License: `MIT`.
 - Project management:
   - `redmine.` — Redmine project management server <https://www.redmine.org/>.
+    License: `GPL-2.0-or-later`.
+  - `zulip.` — team chat with bots for notifications and AI-assisted
+    conversations <https://zulip.com/>. License: `Apache-2.0`.
 - LLM and coding agents:
   - `litellm.` — LLM proxy (<https://github.com/BerriAI/litellm>) with MCP
-    gateway.
+    gateway. License: `MIT`.
     - `localai.` — local LLM model server <https://github.com/mudler/LocalAI>.
-    - `mcp-gitea.` – Gitea MCP server <https://gitea.com/gitea/gitea-mcp>.
+      License: `MIT`.
+    - `mcp-gitea.` — Gitea MCP server <https://gitea.com/gitea/gitea-mcp>.
+      License: `MIT`.
     - `basic-memory.` — Basic Memory MCP server <https://basicmemory.com>.
+      License: `AGPL-3.0-or-later`.
+    - `basic-memory-ui.` — SilverBullet notes UI for the Basic Memory
+      knowledge base <https://silverbullet.md/>. License: `MIT`.
+    - `headroom.` — LLM context-compression proxy used by LiteLLM
+      <https://github.com/headroomlabs-ai/headroom>. License: `Apache-2.0`.
     - `crawl4ai.` — Crawl4AI web page fetcher <https://crawl4ai.com/> with a
       built-in MCP server, exposed to agents through the litellm gateway;
-      cluster-only, no VPN ingress.
+      cluster-only, no VPN ingress. License: `Apache-2.0`.
 - Grafana monitoring suite:
   - `grafana.` — observability dashboard (traces, metrics, logs)
-    <https://grafana.com/>.
+    <https://grafana.com/>. License: `AGPL-3.0`.
   - `loki.` — log aggregation backend <https://github.com/grafana/loki>.
+    License: `AGPL-3.0`.
   - `tempo.` — trace storage backend <https://github.com/grafana/tempo>.
+    License: `AGPL-3.0`.
   - `victoria-metrics.` — metrics storage backend
     <https://github.com/VictoriaMetrics/VictoriaMetrics>.
+    License: `Apache-2.0`.
   - `otelcol.` — OpenTelemetry Collector (hostmetrics + docker_stats → OTLP)
-    <https://opentelemetry.io/docs/collector/>.
+    <https://opentelemetry.io/docs/collector/>. License: `Apache-2.0`.
   - `gadget.` — Inspektor Gadget daemon
     (<https://github.com/inspektor-gadget/inspektor-gadget>) recording which
     workloads talk to each other and how much traffic flows.
+    License: `Apache-2.0`.
 - User and secret management:
   - `openldap.` — OpenLDAP directory for centralized authentication
-    <https://github.com/osixia/docker-openldap>.
+    <https://github.com/osixia/docker-openldap>. License: OpenLDAP Public
+    License 2.8.
   - `authelia.` — SSO portal and OIDC provider
     <https://www.authelia.com/> in front of the OpenLDAP directory; adoption is
     partial -- only for the services that require authentication and support
-    SSO.
+    SSO. License: `Apache-2.0`.
   - `phpldapadmin.` — OpenLDAP web interface
-    <https://github.com/leenooks/phpLDAPadmin>.
+    <https://github.com/leenooks/phpLDAPadmin>. License: `GPL-2.0-or-later`.
   - `openbao.` — secret management <https://openbao.org/>.
+    License: `MPL-2.0`.
+  - `external-secrets.` — Kubernetes secrets synchronization controller and
+    webhook <https://external-secrets.io/>. License: `Apache-2.0`.
+  - `reloader.` — Stakater Reloader for change-driven workload restarts
+    <https://github.com/stakater/Reloader>. License: `Apache-2.0`.
 - Web (internal):
   - `<domain>` — static welcome home page, served by `angie`.
+    License: `BSD-2-Clause` (Angie).
   - `api.` — single entry point for other services’ API, served by `angie`.
+    License: `BSD-2-Clause` (Angie).
 
 Architecture
 ============
@@ -309,6 +344,40 @@ distribution builds in a separate temporary privileged DinD pod with its own
 run sequentially, and a workflow mutex serializes submissions so concurrent
 workflows cannot replace the same tags mid-build. The shared `slave-dind`
 daemon serves Gitea and SSH workloads.
+
+Repository manifest
+-------------------
+
+Workflows read an optional `shoggoth.json` from the root of each project
+repository. All parameters are optional. Most specify repository preferences:
+global configuration can override or disable the corresponding behavior. An
+absent file or field keeps the existing default behavior.
+
+``` json
+{
+  "context": {
+    "ros": {
+      "workspace": "org/ccws-workspace"
+    }
+  },
+  "features": {
+    "ci_failures": true,
+    "pull_requests": false
+  },
+  "agent": {
+    "timeout": 600,
+    "context": "AGENTS.md"
+  }
+}
+```
+
+| Parameter | Meaning |
+|-----------|---------|
+| `context.ros.workspace` | Gitea/GitHub project reference in `<user/org>/<repo>` form. Selects the CCWS workspace repository directly and implies `ccws` checkout behavior, without resolving the workspace repository through a Redmine project. If omitted, the presence of `.repos` selects `ccws`. |
+| `features.ci_failures` | Boolean; default `true`. `false` disables automatic CI-failure handling. `true` has no effect and cannot enable a globally disabled feature. |
+| `features.pull_requests` | Boolean; default `true`. `false` disables pull-request creation and responses to pull-request commands. Tasks still push their changes, and CI repair branches are still pushed when CI-failure handling is enabled. |
+| `agent.timeout` | Positive number of seconds. Caps each agent prompt, and is respected only when smaller than the global `SHOGGOTH_AGENT_TIMEOUT`. |
+| `agent.context` | Repository-relative Markdown filename to preload into agent prompts. The path must stay inside the repository. |
 
 Authentication
 --------------
@@ -599,6 +668,44 @@ the Gitea default branch is pushed to GitHub; other branches are pulled from
 GitHub when needed. Diverged branches and conflicting tags require manual
 reconciliation. Without the token, the workflow exits successfully without
 output.
+
+### AI Provider Tokens
+
+Provider token files live under `shoggoth/data/private`:
+
+- `stepfun-token.txt`
+- `ollama-token.txt`
+- `minimax-token.txt`
+
+StepFun is configured by default. To use another provider, set
+`ai.defaultProvider` and `ai.defaultModel` in the instance configuration,
+add its `tokenFileRef` under `ai.providers`, and place its token in the
+corresponding file. The default provider must name an entry under
+`ai.providers`; an unknown name fails Helm rendering. Only configured
+providers are mirrored into OpenBao and projected into Kubernetes. All
+provider routes are always exposed through LiteLLM; providers without a
+configured token receive an empty credential.
+
+On startup, `openbao-bootstrap` mirrors each configured file into OpenBao at
+`ai/<provider>-token`, and the matching ExternalSecret projects it into the
+`ai-<provider>-token` Kubernetes Secret. LiteLLM exposes all providers through
+the `stepfun/*`, `ollama/*`, and `minimax/*` model routes. The
+`shoggoth-default` model uses the provider selected by `ai.defaultProvider`
+and the model selected by `ai.defaultModel`. Provider credentials are read
+from environment variables populated from those Kubernetes Secrets, so
+switching the default provider requires only instance values, not chart
+changes.
+
+For example, to make Ollama the default:
+
+```yaml
+ai:
+  defaultProvider: ollama
+  defaultModel: openai/<model>
+  providers:
+    ollama:
+      tokenFileRef: /shoggoth/private/ollama-token.txt
+```
 
 ### Gitea MCP Server (AI Agent Integration)
 

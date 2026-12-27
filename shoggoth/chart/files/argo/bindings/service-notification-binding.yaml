@@ -25,4 +25,4 @@ spec:
         value: service
       - name: SHOGGOTH_NOTIFICATION_PAYLOAD
         valueFrom:
-          event: payload
+          event: 'toBase64(toJSON(payload))'

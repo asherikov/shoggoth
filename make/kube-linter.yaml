@@ -1,7 +1,7 @@
 # kube-linter configuration for shoggoth.
 #
 # Consumed by `make helm_lint_kube_linter` and `make helm_lint_inspektor`
-# through `--config $(KUBE_LINTER_CONFIG)`. Everything the target buys
+# through `--config make/kube-linter.yaml`. Everything the target buys
 # beyond the 63 built-in checks lives in the five custom checks below: CEL
 # is the only extensibility mechanism kube-linter offers, and it turns out
 # to be enough for the three chart invariants below, plus a

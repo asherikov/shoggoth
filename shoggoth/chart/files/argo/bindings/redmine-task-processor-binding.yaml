@@ -108,7 +108,7 @@ spec:
           event: string(payload.data.issue.id)
       - name: payload
         valueFrom:
-          event: 'payload'
+          event: 'toBase64(toJSON(payload))'
       - name: SHOGGOTH_NOTIFICATION_COMMAND
         valueFrom:
           event: '"task #" + string(payload.data.issue.id)'

@@ -1,0 +1,57 @@
+{{- /*
+  templates/ai-provider-tokens.yaml — ExternalSecrets projecting AI
+  provider tokens into K8s Secrets for litellm.
+
+  ``creationPolicy: Owner``: when a provider's
+  ``.Values.ai.providers.<name>.tokenFileRef`` is set, openbao-bootstrap
+  Phase B mirrors the file contents to ``ai/<name>-token`` in OpenBao on
+  every bootstrap run, so the file stays authoritative. ESO owns the
+  projected Kubernetes Secret and removes it when the provider's
+  ExternalSecret is removed. The credential shape: the read-scoped
+  ``secretStoreRef`` and the stable ``remoteRef`` path.
+
+  Gated on ``litellm`` and ``secret-store``: litellm consumes the results,
+  and using ``secret-store`` (the read-side SecretStore gate) keeps its
+  toggle independent of the Secret projection. Both are default-on, so a
+  default install is unaffected.
+*/}}
+{{- if and (include "shoggoth.isServiceEnabled" (list . "litellm")) (include "shoggoth.isServiceEnabled" (list . "secret-store")) }}
+{{- $ai := include "shoggoth.aiConfig" . | fromJson }}
+{{- range $name, $provider := $ai.providers }}
+{{- if $provider.tokenFileRef }}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: ai-{{ $name }}-token-pull
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "shoggoth.labels" $ | nindent 4 }}
+    app: litellm
+    app.kubernetes.io/component: litellm
+    shoggoth.io/group: ai
+    shoggoth.io/exposure: vpn
+spec:
+  secretStoreRef:
+    name: shoggoth-openbao
+    kind: SecretStore
+  target:
+    name: ai-{{ $name }}-token
+    creationPolicy: Owner
+    template:
+      metadata:
+        labels:
+          {{- include "shoggoth.labels" $ | nindent 10 }}
+          app: litellm
+          app.kubernetes.io/component: litellm
+          shoggoth.io/group: ai
+          shoggoth.io/exposure: vpn
+  data:
+    - secretKey: token
+      remoteRef:
+        key: ai/{{ $name }}-token
+        property: value
+  refreshInterval: 5m
+{{- end }}
+{{- end }}
+{{- end }}

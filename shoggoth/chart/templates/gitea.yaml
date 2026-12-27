@@ -369,9 +369,9 @@ spec:
           value: main
         - name: GITEA__repository__DEFAULT_PRIVATE
           value: private
-        - name: GITEA__repository__DEFAULT_MERGE_STYLE
+        - name: GITEA__REPOSITORY_0X2E_PULL_0X2D_REQUEST__DEFAULT_MERGE_STYLE
           value: fast-forward-only
-        - name: GITEA__repository__DEFAULT_DELETE_BRANCH_AFTER_MERGE
+        - name: GITEA__REPOSITORY_0X2E_PULL_0X2D_REQUEST__DEFAULT_DELETE_BRANCH_AFTER_MERGE
           value: 'true'
         - name: GITEA__repository__DEFAULT_REPO_UNITS
           value: repo.code,repo.releases,repo.issues,repo.pulls,repo.wiki,repo.projects,repo.actions

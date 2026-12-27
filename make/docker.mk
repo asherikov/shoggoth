@@ -31,13 +31,11 @@ slave:
 #
 # The context is the repo root, not shoggoth/: the client stage mounts
 # ansible/requirements.yml, which sits at the root.
-TOOLS_IMAGE_HOST?=asherikov/shoggoth_tools:host
-
 tools_host:
 	docker build \
 		--target tools \
 		-f shoggoth/data/dockerfiles/tools \
-		-t $(TOOLS_IMAGE_HOST) \
+		-t asherikov/shoggoth_tools:host \
 		--progress plain \
 		.
 

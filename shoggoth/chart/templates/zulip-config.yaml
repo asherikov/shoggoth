@@ -153,6 +153,7 @@ data:
             realm, [shoggoth_stream], [admin, shoggoth_bot], acting_user=admin)
         Service.objects.filter(user_profile=shoggoth_bot).delete()
   shoggoth_bot.py: |
+    import base64
     import json
     import os
     import threading
@@ -249,7 +250,8 @@ data:
                         "command=shoggoth-sandbox",
                         "task_id=",
                         "SHOGGOTH_NOTIFICATION_COMMAND=sandbox",
-                        "payload=" + json.dumps({"message": message}),
+                        "payload=" + base64.b64encode(
+                            json.dumps({"message": message}).encode()).decode(),
                     ],
                 },
             })

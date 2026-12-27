@@ -47,6 +47,12 @@ app.kubernetes.io/name: {{ include "shoggoth.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
+{{- define "shoggoth.aiConfig" -}}
+{{- $providers := deepCopy (.Values.ai.providers | default dict) -}}
+{{- $defaultProvider := .Values.ai.defaultProvider | default "stepfun" -}}
+{{- dict "providers" $providers "defaultProvider" $defaultProvider | toJson -}}
+{{- end -}}
+
 {{/*
 LDAP base DN, derived from identity.domain.
   s.local -> dc=s,dc=local

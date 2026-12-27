@@ -3,9 +3,8 @@
 #
 # Separate from make/updatecli.yaml because it reads from a different kind of
 # source and writes to a different file: this one's only target file is the
-# ARG block the `client` stage is built from. `make update` runs both configs
-# (UPDATECLI_CONFIGS in make/chore.mk), and neither writes a file the other
-# touches, so the two runs are independent.
+# ARG block the `client` stage is built from. `make update` runs both configs,
+# and neither writes a file the other touches, so the two runs are independent.
 #
 # `sources` and `targets` are maps keyed by resource id, as in the other
 # config: a target consumes exactly one `sourceid`, and the six targets below

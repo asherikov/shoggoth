@@ -2,6 +2,8 @@
 import os
 
 from ..git import Git, WsHandler
+from ..project import agent_timeout, feature_enabled
+from ..state import params
 from ..util import die
 
 class CommandBase:
@@ -10,6 +12,21 @@ class CommandBase:
         self.redmine = redmine
         self.agent = agent
         self.shoggoth = shoggoth
+
+    def _feature_enabled(self, name):
+        shoggoth = getattr(self, "shoggoth", None)
+        manifest = getattr(shoggoth, "manifest", {})
+        return feature_enabled(manifest, name)
+
+    def _agent_timeout(self):
+        shoggoth = getattr(self, "shoggoth", None)
+        manifest = getattr(shoggoth, "manifest", {})
+        return agent_timeout(manifest, params.shoggoth_agent_timeout)
+
+    def _context_repo_dir(self, repo_dir=None):
+        if repo_dir is not None:
+            return repo_dir
+        return self.shoggoth.context_repo_dir()
 
     def _source_tree_guidance(self, repo_dir=None, allow_sibling_reads=False):
         source_space = os.path.abspath(self.shoggoth.repo_dir)

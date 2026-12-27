@@ -20,11 +20,9 @@
 # Selector filtering (the drop-list):
 #   The hook subscribes to event types — pull_request_review,
 #   pull_request_review_request, and pull_request_comment — each with its
-#   own sub-action set. Most sub-actions are interesting (submitted,
-#   review_requested, created, deleted); a small set are no-ops that
-#   nevertheless pass the Gitea-side subscription filter and would
-#   otherwise spawn a workflow pod. The selector drops those before any
-#   pod is created, so the per-event cost collapses.
+#   own sub-action set. The selector drops a small set of no-ops that
+#   would otherwise spawn a workflow pod. The dispatcher makes the
+#   final actionability decision for the events that remain.
 #
 #   Dropped actions:
 #     payload.action == "dismissed"
@@ -40,16 +38,17 @@
 #         is a bot account.
 #
 #   Kept actions (NOT dropped by the selector):
-#     payload.action == "submitted"
-#         pull_request_review. The main review case.
+#     payload.action in {"submitted", "reviewed"}
+#         pull_request_review. The dispatcher passes the review to
+#         the worker, which executes its ``/do`` comments.
 #     payload.action == "review_requested"
 #         pull_request_review_request. The F2 case (state-gated by
 #         the worker's `slave_has_submitted_review_on_head` check).
 #     payload.action in {"created", "edited"}
-#         pull_request_comment. `created` triggers the slash-command
-#         path; `edited` re-reads the comment thread after a user
-#         fixes their request, which can be actionable (a wording
-#         change may unblock the agent).
+#         pull_request_comment. `created` enters slash-command routing;
+#         plain comments and unsupported commands are ignored by the
+#         dispatcher. `edited` is always ignored and never re-fires a
+#         command.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowEventBinding
 metadata:
@@ -124,7 +123,7 @@ spec:
           event: '""'
       - name: payload
         valueFrom:
-          event: 'payload'
+          event: 'toBase64(toJSON(payload))'
       - name: SHOGGOTH_NOTIFICATION_COMMAND
         valueFrom:
           event: >-

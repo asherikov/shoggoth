@@ -1,15 +1,13 @@
 """Part of the shoggoth workflow package; see the package __init__ for the module map."""
 import base64
-import io
 import json
 import sys
-import zipfile
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 from urllib.error import URLError, HTTPError
 
 from .http import HttpApiClient
-from .util import die, log
+from .util import decode_payload, die, log
 from .state import params, secrets_store
 
 class Gitea(HttpApiClient):
@@ -83,7 +81,7 @@ class Gitea(HttpApiClient):
     # ----- payload (workflow context) --------------------------------
 
     def load_payload(self):
-        self._payload = json.loads(params.gitea_payload)
+        self._payload = decode_payload(params.gitea_payload)
 
     def get_repo_full_name(self):
         return self._payload.get("repository", {}).get("full_name", "")
@@ -145,7 +143,26 @@ class Gitea(HttpApiClient):
         return self._payload.get("workflow_run", {}).get("head_sha", "")
 
     def get_ci_branch(self):
-        return self._payload.get("workflow_run", {}).get("head_branch", "")
+        run = self._payload.get("workflow_run") or {}
+        branch = run.get("head_branch")
+        if branch:
+            return branch
+        sha = run.get("head_sha")
+        if not sha:
+            return ""
+        matches = [
+            pr for pr in run.get("pull_requests") or []
+            if isinstance(pr, dict)
+            and (pr.get("head") or {}).get("sha") == sha
+        ]
+        branches = {
+            (pr.get("head") or {}).get("ref") for pr in matches
+        }
+        branches.discard(None)
+        branches.discard("")
+        if len(matches) == 1 and len(branches) == 1:
+            return branches.pop()
+        return ""
 
     def get_ci_run_url(self):
         return self._payload.get("workflow_run", {}).get("html_url", "")
@@ -153,8 +170,14 @@ class Gitea(HttpApiClient):
     def get_ci_run_id(self):
         return self._payload.get("workflow_run", {}).get("id")
 
+    def get_ci_run_attempt(self):
+        return self._payload.get("workflow_run", {}).get("run_attempt")
+
     def get_ci_workflow_name(self):
         return self._payload.get("workflow", {}).get("name", "")
+
+    def get_ci_workflow_path(self):
+        return self._payload.get("workflow", {}).get("path", "")
 
     def get_open_pull_requests(self, repo):
         items, error = self.get_list(
@@ -167,26 +190,38 @@ class Gitea(HttpApiClient):
 
     # ----- CI logs (workflow) ----------------------------------------
 
-    def get_ci_logs(self, repo, run_id):
-        if not run_id:
-            return "CI logs unavailable: no run ID in payload"
-        url = f"{self.api_url}/repos/{repo}/actions/runs/{run_id}/logs"
+    def get_ci_jobs(self, repo, run_id, run_attempt=None):
+        jobs = []
+        page = 1
+        path = f"repos/{repo}/actions/runs/{run_id}/jobs"
+        if run_attempt and run_attempt > 0:
+            path = f"repos/{repo}/actions/runs/{run_id}/attempts/{run_attempt}/jobs"
+        while True:
+            data = self.get(
+                path,
+                params={"page": page, "limit": 50})
+            if not isinstance(data, dict) or not isinstance(data.get("jobs"), list):
+                die(f"failed to list CI jobs for {repo} run {run_id}")
+            batch = data["jobs"]
+            jobs.extend(batch)
+            if len(batch) < 50:
+                return jobs
+            page += 1
+
+    def get_ci_job_log(self, repo, job_id):
+        if not job_id:
+            die("CI logs unavailable: no job ID")
+        url = f"{self.api_url}/repos/{repo}/actions/jobs/{job_id}/logs"
         req = Request(url, headers=self._auth_header())
         try:
             with urlopen(req, timeout=HttpApiClient.HTTP_TIMEOUT) as resp:
-                data = resp.read()
-        except (URLError, HTTPError, OSError) as e:
-            return f"CI logs unavailable: {e}"
-        try:
-            buf = io.BytesIO(data)
-            with zipfile.ZipFile(buf) as zf:
-                parts = []
-                for name in sorted(zf.namelist()):
-                    if name.endswith(".txt") or name.endswith(".log"):
-                        parts.append(f"=== {name} ===\n{zf.read(name).decode(errors='replace')}")
-                return "\n".join(parts) if parts else "CI logs unavailable: no log files in archive"
-        except Exception as e:
-            return f"CI logs unavailable: failed to parse zip: {e}"
+                return resp.read().decode(errors="replace")
+        except HTTPError as e:
+            if e.code == 404:
+                return None
+            die(f"CI logs unavailable for job {job_id}: {e}")
+        except (URLError, OSError) as e:
+            die(f"CI logs unavailable for job {job_id}: {e}")
 
     # ----- repo file lookup (workflow) -------------------------------
 
@@ -194,13 +229,29 @@ class Gitea(HttpApiClient):
         params = {}
         if ref:
             params["ref"] = ref
-        data = self.get(f"repos/{repo}/contents/{filepath}", params=params)
-        if data is None or "content" not in data:
-            return None
+        url, headers = self._resolve(
+            f"repos/{repo}/contents/{filepath}", headers=self._headers())
+        if params:
+            url += "?" + urlencode(params)
+        log(f"GET {url}")
         try:
-            return base64.b64decode(data["content"]).decode()
-        except Exception:
-            return None
+            with urlopen(Request(url, headers=headers),
+                         timeout=self.HTTP_TIMEOUT) as response:
+                data = json.loads(response.read().decode())
+                log(f"GET {url} -> {response.status}")
+        except HTTPError as error:
+            if error.code == 404:
+                return None
+            die(f"failed to read {filepath} from {repo}: HTTP {error.code}")
+        except (URLError, OSError, json.JSONDecodeError) as error:
+            die(f"failed to read {filepath} from {repo}: {error}")
+        if not isinstance(data, dict) or not isinstance(data.get("content"), str):
+            die(f"invalid contents response for {filepath} from {repo}")
+        try:
+            return base64.b64decode(
+                "".join(data["content"].split()), validate=True).decode()
+        except (ValueError, UnicodeError) as error:
+            die(f"invalid contents encoding for {filepath} from {repo}: {error}")
 
     # ----- repo helpers (workflow) -----------------------------------
 
@@ -295,15 +346,10 @@ class Gitea(HttpApiClient):
         (the root comment's ``CommitSHA``). Threads are scoped by
         review, path, line and side, matching Gitea's conversation
         model.
-        Resolution is evaluated per THREAD, not per comment:
-        Gitea resolves a conversation by writing
-        ``resolve_doer_id`` onto the single root comment row
-        (``MarkConversation`` updates one id; replies never carry
-        a resolver), so a thread is closed as soon as ANY of its
-        comments has a resolver. Filtering per comment would
-        resurrect a resolved thread through its unresolved
-        replies -- e.g. a ``/do`` reply inside a closed
-        conversation.
+        Resolution is evaluated per THREAD using its top-most
+        comment: only a resolver on the root comment closes the
+        conversation. Resolver metadata on a reply does not
+        resolve the thread.
 
         ``is_command_comment`` is an optional predicate applied to
         each comment body: comments that are slash-command
@@ -337,7 +383,8 @@ class Gitea(HttpApiClient):
 
         result = []
         for thread_key, thread_comments in threads.items():
-            if any(c.get("resolver") for c in thread_comments):
+            thread_comments.sort(key=lambda c: c.get("id", 0))
+            if thread_comments[0].get("resolver"):
                 continue
             if is_command_comment is not None:
                 thread_comments = [
@@ -352,7 +399,6 @@ class Gitea(HttpApiClient):
             if not has_trusted:
                 continue
 
-            thread_comments.sort(key=lambda c: c.get("id", 0))
             combined_body = "\n\n".join(
                 c.get("body", "") for c in thread_comments)
             root_comment = thread_comments[0]
@@ -368,31 +414,18 @@ class Gitea(HttpApiClient):
 
         return result
 
+    def get_pr_review_comments(self, repo, pr_number, review_id):
+        return self._paginate(lambda page, limit: self.get(
+            f"repos/{repo}/pulls/{pr_number}/reviews/{review_id}/comments",
+            params={"page": page, "limit": limit}))
+
     def get_pr_review_thread(self, repo, pr_number, review_id, path, line,
                              is_command_comment=None, original=False):
         """Fetch a SINGLE review-comment thread on a PR,
         identified by its ``(review_id, path, line)`` anchor.
         Returns a thread dict with the combined body of all
         participants, or ``None`` if no such thread exists
-        (or all its comments are resolved).
-
-        Reply-only: the triggering ``/do`` comment must
-        be a reply to a specific review comment (so the
-        thread anchor is recoverable by id-lookup
-        against the per-review comments endpoint — see
-        ``find_review_comment_by_id``, since the webhook
-        payload itself only carries the reply's ``id``).
-        Gitea is asked for JUST that thread and its body
-        is fed to the agent — no other comments on the PR
-        are visible to the agent.
-        This is the load-bearing property for the
-        "``/do`` should never apply to all comments in
-        the MR" requirement: a function that returns
-        the full PR comment list (even if filtered
-        client-side afterwards) makes it easy for the
-        agent to be re-introduced to the rest of the
-        comments via MCP reads; a function that returns
-        ONE thread, by contract, cannot leak the rest.
+        (or its top-most comment is resolved).
 
         The Gitea REST API exposes comments for one review via
         ``GET /repos/{owner}/{repo}/pulls/{index}/reviews/{id}/comments``.
@@ -421,11 +454,8 @@ class Gitea(HttpApiClient):
 
         Returns ``None`` if the PR has no review comments at
         the requested ``(review_id, path, line)`` anchor, the
-        thread is resolved (Gitea writes the resolver onto the
-        conversation's root comment row only -- see
-        ``get_unresolved_review_comments`` -- so any comment
-        carrying a resolver closes the whole thread), or every
-        comment in it is a slash-command invocation dropped by
+        thread's top-most comment is resolved, or every comment
+        in it is a slash-command invocation dropped by
         ``is_command_comment``.
         """
         if review_id is None:
@@ -433,12 +463,12 @@ class Gitea(HttpApiClient):
         comments = self._paginate(lambda page, limit: self.get(
             f"repos/{repo}/pulls/{pr_number}/reviews/{review_id}/comments",
             params={"page": page, "limit": limit}))
-        thread_comments = [
-            c for c in comments
-            if self._matches_review_anchor(c, path, line, original)
-        ]
+        thread_comments = sorted(
+            [c for c in comments
+             if self._matches_review_anchor(c, path, line, original)],
+            key=lambda c: c.get("id", 0))
 
-        if any(c.get("resolver") for c in thread_comments):
+        if not thread_comments or thread_comments[0].get("resolver"):
             return None
 
         if is_command_comment is not None:
@@ -449,7 +479,6 @@ class Gitea(HttpApiClient):
         if not thread_comments:
             return None
 
-        thread_comments.sort(key=lambda c: c.get("id", 0))
         combined_body = "\n\n".join(
             c.get("body", "") for c in thread_comments)
         root_comment = thread_comments[0]
@@ -468,11 +497,10 @@ class Gitea(HttpApiClient):
         database id, or ``None`` if no review comment with that
         id exists on the PR.
 
-        The webhook payload for a comment reply carries only the
-        comment ``id`` — ``path``/``position`` are not serialised
-        on that path — so the inline anchor is recovered here by
-        id lookup rather than read off the payload.
-        payload directly.
+        The webhook payload for an inline review comment carries only
+        the comment ``id`` — ``path``/``position`` are not serialised
+        on that path — so the inline anchor is recovered here by id
+        lookup rather than read off the payload.
 
         Gitea does not expose a "review comment by id"
         endpoint — the only list-comment route is
@@ -497,16 +525,18 @@ class Gitea(HttpApiClient):
         """
         if not comment_id:
             return None
-        all_reviews = self._paginate(lambda page, limit: self.get(
-            f"repos/{repo}/pulls/{pr_number}/reviews",
-            params={"page": page, "limit": limit}))
+        all_reviews, error = self.get_list(
+            f"repos/{repo}/pulls/{pr_number}/reviews")
+        if error is not None:
+            die(f"failed to look up review comment {comment_id}: {error}")
         for review in all_reviews:
             review_id = review.get("id")
             if review_id is None:
                 continue
-            comments = self._paginate(lambda page, limit: self.get(
-                f"repos/{repo}/pulls/{pr_number}/reviews/{review_id}/comments",
-                params={"page": page, "limit": limit}))
+            comments, error = self.get_list(
+                f"repos/{repo}/pulls/{pr_number}/reviews/{review_id}/comments")
+            if error is not None:
+                die(f"failed to look up review comment {comment_id}: {error}")
             for c in comments:
                 if c.get("id") == comment_id:
                     return c
@@ -590,6 +620,61 @@ class Gitea(HttpApiClient):
     #     head.
     _SUBMITTED_REVIEW_STATES = frozenset(
         {"COMMENT", "APPROVED", "REQUEST_CHANGES"})
+
+    def resolve_submitted_review(self, repo, pr_number, review):
+        review_id = review.get("id")
+        is_review_comment = review.get("type") == "pull_request_review_comment"
+        if (review_id is not None
+                and not is_review_comment
+                and review.get("state") in self._SUBMITTED_REVIEW_STATES):
+            return review
+
+        reviews = self.list_pr_reviews(repo, pr_number) or []
+        if review_id is not None and not is_review_comment:
+            for candidate in reviews:
+                if (candidate.get("id") == review_id
+                        and candidate.get("state") in self._SUBMITTED_REVIEW_STATES):
+                    return candidate
+            return None
+
+        pr = self._payload.get("pull_request") or {}
+        head_sha = (review.get("commit_id")
+                    or (pr.get("head") or {}).get("sha"))
+        submitted_at = (review.get("submitted_at")
+                        or review.get("updated_at"))
+        author = ((review.get("user") or {}).get("login")
+                  or (self._payload.get("sender") or {}).get("login"))
+        if not author or not head_sha:
+            return None
+        candidates = [
+            candidate for candidate in reviews
+            if candidate.get("state") in self._SUBMITTED_REVIEW_STATES
+            and (candidate.get("user") or {}).get("login") == author
+            and candidate.get("commit_id") == head_sha
+        ]
+        if review.get("state") in self._SUBMITTED_REVIEW_STATES:
+            candidates = [
+                candidate for candidate in candidates
+                if candidate.get("state") == review.get("state")
+            ]
+        has_body = "body" in review or "content" in review
+        if has_body:
+            review_body = review.get("body")
+            if review_body is None:
+                review_body = review.get("content")
+            candidates = [
+                candidate for candidate in candidates
+                if candidate.get("body") == review_body
+            ]
+        if submitted_at:
+            candidates = [
+                candidate for candidate in candidates
+                if submitted_at in (candidate.get("submitted_at"),
+                                    candidate.get("updated_at"))
+            ]
+        if len(candidates) != 1:
+            return None
+        return candidates[0]
 
     def slave_has_submitted_review_on_head(self, slave_user, head_sha):
         """Return ``True`` iff ``slave_user`` has at least

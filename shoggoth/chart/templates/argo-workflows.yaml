@@ -1166,7 +1166,7 @@ data:
   SHOGGOTH_GITHUB_ORG: {{ .Values.identity.githubOrg }}
   SHOGGOTH_INSTANCE_DIR: {{ .Values.identity.instanceDir }}
   SHOGGOTH_NOTIFICATION_SOURCE: {{ "argo" | quote }}
-  SHOGGOTH_NOTIFICATION_PAYLOAD: {{ "{}" | quote }}
+  SHOGGOTH_NOTIFICATION_PAYLOAD: {{ "e30=" | quote }}
   SHOGGOTH_ZULIP_NOTIFICATIONS_STREAM: {{ .Values.zulip.notificationsStream | quote }}
   SHOGGOTH_ZULIP_ENABLED: {{ if (include "shoggoth.isServiceEnabled" (list . "zulip")) }}"true"{{ else }}"false"{{ end }}
   # Custom CoreDNS service IP. The
@@ -1202,6 +1202,10 @@ metadata:
     shoggoth.io/group: workflow
     shoggoth.io/exposure: vpn
 data:
+  executor: |
+    env:
+    - name: TRANSIENT_ERROR_PATTERN
+      value: Unauthorized
   resourceRateLimit: |
     limit: 32
     burst: 64

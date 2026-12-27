@@ -6,13 +6,14 @@ import sys
 import tempfile
 import time
 import uuid
+from datetime import datetime
 
-from ..agent import Agent
 from ..git import Git
 from ..gitea import Gitea
-from ..memory import memory_load_prompt, memory_update_prompt
+from ..memory import memory_load_prompt
 from ..util import die, log
 from .base import CommandBase
+from . import slash_commands
 from ..state import params
 
 
@@ -43,29 +44,7 @@ REVIEW_LINE_CONTEXT_MAX_BYTES = 4096
 
 
 class PrUpdateCommand(CommandBase):
-    # Slash command regex: a comment whose body is exactly
-    # ``/command_name`` — no leading/trailing whitespace, no other
-    # content. The ``\w+`` class excludes slashes / spaces so a
-    # ``/command extra`` comment falls through to the normal
-    # ``_pr_comment`` review-comments flow. ``action == "created"``
-    # is enforced in ``_detect_slash_command`` so edits / deletes
-    # do not re-fire commands (only the original invocation does).
-    SLASH_COMMAND_RE = re.compile(r"^/(\w+)$")
-
-    # ``/do`` is the bare trigger: it carries no instructions
-    # itself. Posting ``/do`` on a PR tells the agent to
-    # re-read the PR's comment thread and execute the
-    # instructions left there — even instructions that were
-    # left by the slave user (which the regular review-
-    # comments flow ignores via the trusted-user filter).
-    # ``SLASH_DO_RE`` matches just the bare command word
-    # (with optional trailing whitespace); any text after
-    # ``/do`` falls through to the regular review-comments
-    # path so ``/do something`` is treated as a normal
-    # comment, not a trigger.
-    SLASH_DO_RE = re.compile(r"^/do\s*$")
-
-    SLASH_SANDBOX_RE = re.compile(r"^/sandbox(?:\s|$)")
+    SLASH_DO_RE = slash_commands.SLASH_DO_RE
 
     # ``/drop SHA1 [SHA2 ...]`` -- accepts a space-separated
     # list of commit SHAs to remove from the PR branch. The
@@ -82,9 +61,7 @@ class PrUpdateCommand(CommandBase):
     # ``git log --oneline`` short SHA, a full ``git rev-parse
     # HEAD`` output) without accepting accidental matches
     # (e.g. a hex-shaped word inside a sentence).
-    SLASH_DROP_RE = re.compile(
-        r"^/drop(\s+[0-9a-f]{7,40}){1,}\s*$",
-        re.IGNORECASE)
+    SLASH_DROP_RE = slash_commands.SLASH_DROP_RE
 
     # Which slash commands this worker handles is defined by the
     # slash-command catalog: ``slash_commands.SUPPORTED_COMMANDS``
@@ -98,6 +75,9 @@ class PrUpdateCommand(CommandBase):
         super().__init__(gitea, redmine, agent, shoggoth=shoggoth)
 
     def execute(self):
+        if not self._feature_enabled("pull_requests"):
+            log("pr-update: disabled by shoggoth.json")
+            return
         action = self.gitea.get_pr_action()
         log(f"pr-update: action={action}")
         if action in ("review_request_removed", "synchronize"):
@@ -108,29 +88,16 @@ class PrUpdateCommand(CommandBase):
         log(f"pr-update: pr_url={pr_url}")
 
         if action == "deleted":
-            # DEFENCE IN DEPTH: re-run the PR comment check on a
-            # comment-deletion event. This branch is not expected to
-            # run — the event is filtered upstream — so the
-            # distinctive log line ("DEFENCE IN DEPTH") makes any such
-            # execution visible in the Argo log. The log line is also
-            # the load-bearing audit trail if ``_pr_comment`` ever
-            # throws on a non-Gitea code path (Redmine updates, etc.)
-            # — the operator can grep for it in the workflow log.
-            print(f"=== DEFENCE IN DEPTH: PR COMMENT CHECK "
-                  f"AFTER COMMENT DELETION: pr={pr_url} "
-                  f"repo={self.shoggoth.working_repo} ===",
-                  flush=True)
-            self._pr_comment(pr_number, pr_url)
+            log("pr-update: comment deletion, ignoring")
             return
 
         if self.gitea.has_review():
-            if self.gitea.is_review_by_slave_user():
-                log("pr-update: review is by slave user, skipping")
+            if action in ("submitted", "reviewed"):
+                self._handle_submitted_review(pr_number, pr_url)
             else:
-                print(f"=== PR COMMENT ADDRESSING: pr={pr_url} "
-                      f"repo={self.shoggoth.working_repo} ===", flush=True)
-                self._pr_comment(self.gitea.get_pr_number(), pr_url)
-        elif action == "review_requested" and self.gitea.is_slave_user_reviewer():
+                log("pr-update: review event is not a submission, ignoring")
+            return
+        if action == "review_requested" and self.gitea.is_slave_user_reviewer():
             # Gitea fires ``review_requested`` for both the
             # first request and any re-request, so the
             # ``is_slave_user_reviewer`` test alone is not
@@ -169,23 +136,108 @@ class PrUpdateCommand(CommandBase):
                   f"repo={self.shoggoth.working_repo} ===", flush=True)
             self._pr_review(pr_url)
         else:
-            # Slash-command dispatch fires before the generic
-            # review-comments walk so a comment whose body is just
-            # ``/command_name`` is consumed by the command handler
-            # instead of being treated as a (text-only) review
-            # comment that has nothing to address.
-            if action == "created":
-                slash_command = self._detect_slash_command()
-                if slash_command:
-                    print(f"=== PR SLASH COMMAND: pr={pr_url} "
-                          f"repo={self.shoggoth.working_repo} "
-                          f"command=/{slash_command} ===", flush=True)
-                    self._handle_slash_command(slash_command,
-                                               pr_number, pr_url)
-                    return
-            print(f"=== PR COMMENT CHECK: pr={pr_url} "
-                  f"repo={self.shoggoth.working_repo} ===", flush=True)
-            self._pr_comment(self.gitea.get_pr_number(), pr_url)
+            if action != "created":
+                log(f"pr-update: comment action {action!r}, ignoring")
+                return
+            slash_commands = self._detect_slash_commands()
+            if not slash_commands:
+                log("pr-update: comment is not a slash command, ignoring")
+                return
+            for slash_command, command_body in slash_commands:
+                print(f"=== PR SLASH COMMAND: pr={pr_url} "
+                      f"repo={self.shoggoth.working_repo} "
+                      f"command=/{slash_command} ===", flush=True)
+                self._handle_slash_command(
+                    slash_command, pr_number, pr_url,
+                    command_body=command_body)
+
+    def _is_trusted_user(self, login):
+        trusted_users = set(
+            (params.shoggoth_trusted_users or "").split(","))
+        trusted_users.discard("")
+        trusted_users.discard(params.shoggoth_slave_user)
+        return bool(login) and login in trusted_users
+
+    def _handle_submitted_review(self, pr_number, pr_url):
+        pr_repo = self.shoggoth.working_repo
+        review = self.gitea._payload.get("review") or {}
+        review_author = (
+            (review.get("user") or {}).get("login")
+            or (self.gitea._payload.get("sender") or {}).get("login")
+            or "")
+        if not self._is_trusted_user(review_author):
+            log(f"pr-update: rejecting review /do commands from "
+                f"non-trusted user {review_author!r}")
+            return
+
+        resolved_review = self.gitea.resolve_submitted_review(
+            pr_repo, pr_number, review)
+        if resolved_review is None:
+            log("pr-update: could not resolve submitted review; ignoring")
+            return
+        resolved_author = (resolved_review.get("user") or {}).get("login")
+        if not self._is_trusted_user(resolved_author):
+            log(f"pr-update: rejecting review /do commands from "
+                f"non-trusted user {resolved_author!r}")
+            return
+        review_author = resolved_author
+        review_id = resolved_review.get("id")
+        if review_id is None:
+            log("pr-update: submitted review has no id; ignoring")
+            return
+
+        comments = self.gitea.get_pr_review_comments(
+            pr_repo, pr_number, review_id)
+        submitted_at = resolved_review.get("submitted_at")
+        if submitted_at:
+            submitted_at = datetime.fromisoformat(
+                submitted_at.replace("Z", "+00:00"))
+        do_comments = []
+        for comment in sorted(comments, key=lambda item: item.get("id", 0)):
+            created_at = comment.get("created_at")
+            if submitted_at and created_at:
+                created_at = datetime.fromisoformat(
+                    created_at.replace("Z", "+00:00"))
+                if created_at > submitted_at:
+                    continue
+            body = (comment.get("body") or "").strip()
+            if not self.SLASH_DO_RE.match(body) or comment.get("resolver"):
+                continue
+            author = (comment.get("user") or {}).get("login") or ""
+            if not self._is_trusted_user(author):
+                log(f"pr-update: rejecting review /do command from "
+                    f"non-trusted user {author!r}")
+                continue
+            do_comments.append(comment)
+
+        for comment in do_comments:
+            comment_id = comment.get("id")
+            body = (comment.get("body") or "").strip()
+            instructions = self.SLASH_DO_RE.sub("", body, count=1).strip()
+            if not instructions:
+                if comment_id is None:
+                    continue
+                result = self.gitea.resolve_comment(pr_repo, comment_id)
+                if result is None:
+                    log(f"slash-do: WARNING resolve failed for "
+                        f"comment {comment_id}")
+                continue
+
+            repo_dir = self.shoggoth._resolve_working_repo_dir(pr_repo)
+            prompt = (
+                "Address the following pull request review comment "
+                f"instructions:\n\nComment:\n{instructions}\n\n"
+                f"{self._source_tree_guidance(repo_dir)}"
+            )
+            print(f"=== PR SLASH COMMAND: pr={pr_url} "
+                  f"repo={pr_repo} command=/do "
+                  f"review_comment={comment_id} ===", flush=True)
+            self._run_do_prompt(
+                pr_repo, pr_number, pr_url, prompt,
+                commit_subject="do: instructions from PR review comment",
+                comment_ids=[comment_id] if comment_id is not None else [],
+                resolve_ids=[comment_id] if comment_id is not None else [],
+                failure_comment_id=comment_id)
 
     def _pr_review(self, pr_url):
         pr_repo = self.shoggoth.working_repo
@@ -317,9 +369,11 @@ class PrUpdateCommand(CommandBase):
                 f"prompt_chars={len(review_prompt)})")
 
             t0 = time.time()
+            context_root = self._context_repo_dir(wt_path)
             rc = self.agent.prompt_with_retry(review_prompt,
-                                              timeout=Agent.AGENT_TIMEOUT,
+                                              timeout=self._agent_timeout(),
                                               cwd=wt_path,
+                                              context_repo_dir=context_root,
                                               retry_label="pr-review")
             elapsed = time.time() - t0
 
@@ -441,66 +495,6 @@ class PrUpdateCommand(CommandBase):
             f"review_chars={len(review_md)}")
         self.agent.stop_session()
 
-    def _resolve_task(self, branch):
-        task = self.redmine.find_task_for_branch(
-            branch, self.shoggoth.working_repo)
-        if task is None:
-            return None
-        return task.get("id")
-
-    def _is_trusted_commenter(self):
-        comment = self.gitea._payload.get("comment") or {}
-        author = (comment.get("user") or {}).get("login") or ""
-        trusted_users = set(
-            (params.shoggoth_trusted_users or "").split(","))
-        trusted_users.discard("")
-        trusted_users.discard(params.shoggoth_slave_user)
-        return bool(author) and author in trusted_users
-
-    def _is_command_comment(self, body):
-        # A comment whose body is a slash-command invocation is a
-        # trigger for the command handlers, not a review comment to
-        # address: the addressing flows must not feed ``/do`` (or
-        # ``/review``, ``/drop <sha>``, ...) to the agent as if it
-        # were an instruction -- that is how a ``/do`` reply inside
-        # a conversation ends up "addressed" as a review comment.
-        # The shapes mirror the command dispatch regexes so
-        # the two can never disagree about what is a command;
-        # ``/do something`` deliberately stays a regular comment
-        # (the documented contract of SLASH_DO_RE).
-        body = (body or "").strip()
-        return bool(
-            self.SLASH_COMMAND_RE.match(body)
-            or self.SLASH_DO_RE.match(body)
-            or self.SLASH_SANDBOX_RE.match(body)
-            or self.SLASH_DROP_RE.match(body))
-
-    def _trigger_review_thread(self, pr_repo, pr_number):
-        # The payload's comment struct carries only the id (no
-        # path/position -- see Gitea.find_review_comment_by_id), so
-        # the anchor is recovered by id-lookup and the thread is
-        # then fetched by (review id, path, position): the same
-        # two-step path the /do dispatcher uses. Returns None
-        # whenever the trigger cannot be scoped to a single
-        # unresolved thread (no comment on the payload, top-level
-        # PR comment, deleted comment, or an already-resolved
-        # thread), which sends the caller to the full unresolved-
-        # thread sweep.
-        comment = self.gitea._payload.get("comment") or {}
-        comment_id = comment.get("id")
-        if comment_id is None:
-            return None
-        match = self.gitea.find_review_comment_by_id(
-            pr_repo, pr_number, comment_id)
-        if match is None:
-            return None
-        path, line, original = Gitea.review_comment_anchor(match)
-        kwargs = {"original": True} if original else {}
-        return self.gitea.get_pr_review_thread(
-            pr_repo, pr_number, match.get("pull_request_review_id"),
-            path, line, is_command_comment=self._is_command_comment,
-            **kwargs)
-
     def _review_line_context(self, pr_repo, path, line):
         if not path or not line:
             return ""
@@ -538,208 +532,23 @@ class PrUpdateCommand(CommandBase):
             pass
         return ""
 
-    def _pr_comment(self, pr_number, pr_url):
-        pr_repo = self.shoggoth.working_repo
-        pr_branch = self.shoggoth.working_branch
-        task_subject = self.shoggoth.task_subject
-        repo_dir = self.shoggoth._resolve_working_repo_dir(pr_repo)
-        log(f"pr-comment: repo={pr_repo} pr={pr_number} branch={pr_branch}")
-
-        # Trigger-scoped addressing: when the triggering comment is
-        # an unresolved review comment from a trusted user, address
-        # only its thread. Every other trigger (top-level PR
-        # comment, review / review-request events with no comment
-        # field, untrusted author, resolved thread) falls back to
-        # the full unresolved-thread sweep, preserving the
-        # backlog behaviour for comments posted while no workflow
-        # ran.
-        thread = self._trigger_review_thread(pr_repo, pr_number)
-        if thread is not None and self._is_trusted_commenter():
-            unresolved = [thread]
-            log(f"pr-comment: addressing triggering thread only "
-                f"({thread.get('path')}:{thread.get('line')})")
-        else:
-            unresolved = self.gitea.get_unresolved_review_comments(
-                pr_repo, pr_number,
-                is_command_comment=self._is_command_comment)
-            log(f"pr-comment: unresolved comments="
-                f"{len(unresolved) if unresolved else 0}")
-
-        if not unresolved:
-            print("No unresolved review comments")
-            return
-
-        resolved_comments = []
-        deferred_resolves = []
-        redmine_task_id = None
-        redmine_note = None
-        changes_produced = False
-
-        self.agent.start_session("pr-comment")
-
-        try:
-            mem_prompt = memory_load_prompt(self.shoggoth.project,
-                                            task_subject)
-            rc = self.agent.prompt_with_retry(mem_prompt,
-                                              retry_label="pr-comment-mem")
-            if rc != 0:
-                die(f"qwen agent exited with code {rc}")
-
-            for comment in unresolved:
-                c_path = comment.get("path", "unknown")
-                c_line = comment.get("line")
-                c_body = comment.get("body", "")
-                comment_id = comment.get("id")
-                if not c_body:
-                    if comment_id is not None:
-                        deferred_resolves.append(comment_id)
-                    resolved_comments.append(comment)
-                    continue
-                location = f"{c_path}:{c_line}" if c_line is not None else c_path
-                task_context = (
-                    f" for the task \"{task_subject}\""
-                    if task_subject else "")
-                line_context = (
-                    "" if comment.get("original") else
-                    self._review_line_context(pr_repo, c_path, c_line))
-                context_block = (
-                    f"Source line {c_line}:\n{line_context}\n\n"
-                    if line_context else "")
-                prompt = (
-                    f"Address the following review comment on the "
-                    f"PR{task_context} (file: {location}):\n\n"
-                    f"{context_block}"
-                    f"{c_body}. Use the codebase-memory skill to understand "
-                    f"the code context around the comment. "
-                    f"Leave all changes uncommitted in the working tree. "
-                    f"{self._source_tree_guidance(repo_dir)} "
-                    f"Do not post comments, reviews, or replies via Gitea MCP tools."
-                )
-                rc = self.agent.prompt_with_retry(prompt, resume=True,
-                                                  timeout=Agent.AGENT_TIMEOUT,
-                                                  retry_label="pr-comment")
-                if rc == 124:
-                    self._handle_timeout(pr_repo, pr_number, pr_url, resolved_comments)
-                if rc != 0:
-                    die(f"qwen agent exited with code {rc}")
-
-                summary = self.agent.otlp.get_review_text().strip()
-                summary_lines = summary.split("\n") if summary else []
-                body_first_line = c_body.split("\n")[0].strip()
-                commit_subject = body_first_line[:72]
-                comment_link = f"{pr_url}#issuecomment-{comment_id}" if comment_id is not None else pr_url
-                run_url = params.shoggoth_argo_run_url
-                run_url_line = f"\nArgo run: {run_url}" if run_url else ""
-                if summary_lines:
-                    commit_body = summary[-1000:]
-                    if len(summary) > 1000:
-                        commit_body = "... (truncated)\n" + commit_body
-                    commit_msg = f"{commit_subject}\n\n{comment_link}{run_url_line}\n\n{commit_body}"
-                else:
-                    commit_msg = f"{commit_subject}\n\n{comment_link}{run_url_line}"
-                committed = self._commit_only(commit_msg)
-                if committed:
-                    resolved_comments.append(comment)
-                    if comment_id is not None:
-                        deferred_resolves.append(comment_id)
-
-            rc = self.agent.prompt_with_retry(
-                memory_update_prompt(self.shoggoth.project),
-                resume=True, timeout=Agent.AGENT_TIMEOUT,
-                retry_label="pr-comment-finalize")
-            if rc == 124:
-                self._handle_timeout(pr_repo, pr_number, pr_url, resolved_comments)
-            if rc != 0:
-                die(f"qwen agent exited with code {rc}")
-
-            if task_subject:
-                rc = self.agent.prompt_with_retry(
-                    memory_update_prompt(self.shoggoth.project, task_subject),
-                    resume=True, timeout=Agent.AGENT_TIMEOUT,
-                    retry_label="pr-comment-finalize-task")
-                if rc == 124:
-                    self._handle_timeout(pr_repo, pr_number, pr_url, resolved_comments)
-                if rc != 0:
-                    die(f"qwen agent exited with code {rc}")
-
-            self.agent.stop_session()
-
-            changes_produced = len(resolved_comments) > 0
-            log(f"pr-comment: resolved_comments={len(resolved_comments)}")
-
-            redmine_task_id = self._resolve_task(pr_branch)
-            log(f"pr-comment: redmine_task_id={redmine_task_id} changes_produced={changes_produced}")
-            if redmine_task_id:
-                note = f"Review comments on {pr_url} have been addressed."
-                run_url = params.shoggoth_argo_run_url
-                if run_url:
-                    note += f" Argo run: {run_url}."
-                redmine_note = note
-        finally:
-            self._push_pending_commits()
-            for comment_id in deferred_resolves:
-                r = self.gitea.resolve_comment(pr_repo, comment_id)
-                if r is None:
-                    log(f"pr-comment: WARNING resolve failed for comment {comment_id}")
-                else:
-                    log(f"pr-comment: resolved comment {comment_id}")
-            if redmine_task_id and redmine_note is not None:
-                if changes_produced:
-                    self.redmine.update_issue(redmine_task_id,
-                         "--status", "Resolved",
-                         "--note", redmine_note)
-                else:
-                    self.redmine.update_issue(redmine_task_id,
-                         "--note", redmine_note)
-
     # ----- slash commands (workflow) ---------------------------------
 
-    def _detect_slash_command(self):
-        """Return the slash-command name (without the leading ``/``)
-        if the current PR comment is a slash command, otherwise
-        ``None``.
+    def _slash_command_bodies(self, body):
+        return slash_commands.slash_command_bodies(body)
 
-        Matches ``SLASH_COMMAND_RE`` against the stripped body of the
-        ``comment`` field in the webhook payload. ``action ==
-        "created"`` is enforced so an ``edited``/``deleted`` comment
-        does not re-fire the command — only the original invocation
-        counts, mirroring how GitHub slash-command bots typically
-        gate on ``action == "created"``.
-
-        The check is deliberately strict (``^/(\\w+)$``, no
-        content besides the command name) per the spec:
-        surrounding whitespace is stripped first (so an accidental
-        newline before ``/help`` is still recognised) but anything
-        after the command — e.g. ``/help please`` — falls through
-        to ``_pr_comment`` as a normal PR comment.
-
-        ``/do`` is matched by the separate ``SLASH_DO_RE`` first;
-        it's a bare trigger (no trailing text), and the handler
-        reads the comment thread rather than executing the
-        command body itself. A ``/do something`` body does NOT
-        match ``SLASH_DO_RE`` and falls through to the normal
-        review-comments path as a regular comment.
-
-        ``/drop <sha1> [<sha2> ...]`` is matched by
-        ``SLASH_DROP_RE``. The caller (see
-        ``_handle_slash_command``) re-parses the body to
-        extract the SHA list -- this function only returns
-        the command name string, the SHA extraction
-        happens at the call site because the args dict
-        would otherwise need to be threaded through every
-        consumer of ``_detect_slash_command``.
-        """
+    def _detect_slash_commands(self):
+        """Return ordered ``(command, command_body)`` pairs for a comment."""
         if self.gitea.get_pr_action() != "created":
-            return None
-        body = self.gitea.get_pr_comment_body().strip()
-        if self.SLASH_DO_RE.match(body):
-            return "do"
-        if self.SLASH_DROP_RE.match(body):
-            return "drop"
-        m = self.SLASH_COMMAND_RE.match(body)
-        return m.group(1) if m else None
+            return []
+        bodies = self._slash_command_bodies(
+            self.gitea.get_pr_comment_body())
+        if bodies is None:
+            return []
+        return [(body.split(None, 1)[0][1:], body) for body in bodies]
 
-    def _handle_slash_command(self, command, pr_number, pr_url):
+    def _handle_slash_command(self, command, pr_number, pr_url,
+                              command_body=None):
         """Dispatch ``/command`` to its handler.
 
         Looks up ``_slash_<command>`` on this class; unknown
@@ -764,11 +573,11 @@ class PrUpdateCommand(CommandBase):
         None)`` lookup. The trust check below is reached
         first (it inspects ``command`` for the audit log
         and verifies the author) and the body is then
-        re-fetched from the gitea payload to extract the
-        SHA list -- the re-fetch is cheap (it's already
-        loaded into ``self.gitea._payload``) and avoids
+        taken from ``command_body`` when supplied, or
+        from the gitea payload for a single-command
+        invocation, to extract the SHA list. This avoids
         threading a parallel args dict through
-        ``_detect_slash_command`` / the executor.
+        ``_detect_slash_commands`` / the executor.
         """
         pr_repo = self.shoggoth.working_repo
         log(f"slash-command: command=/{command} repo={pr_repo} "
@@ -781,8 +590,9 @@ class PrUpdateCommand(CommandBase):
         # ``/drop <sha>`` still gets silently dropped).
         drop_shas = None
         if command == "drop":
-            body = self.gitea.get_pr_comment_body().strip()
-            m_drop = self.SLASH_DROP_RE.match(body)
+            body = (command_body
+                    or self.gitea.get_pr_comment_body()).strip()
+            m_drop = self.SLASH_DROP_RE.fullmatch(body)
             if m_drop:
                 # Strip the leading "/drop" + whitespace, split
                 # on whitespace, keep the order the user typed
@@ -806,22 +616,16 @@ class PrUpdateCommand(CommandBase):
         # In particular the slave user (the agent's own
         # account) is NOT allowed to trigger slash
         # commands. The trust model requires a trusted
-        # human in the loop. ``/do`` is reply-only — the
-        # trusted human replies to a review comment with
-        # ``/do`` to drive the agent on that thread —
-        # so the slave's own comments inside the thread
-        # still surface (they are part of the thread
-        # body), but only the trusted human can press
-        # the trigger.
+        # human in the loop. ``/do`` runs from a top-level PR comment
+        # or an inline review conversation, either as its root comment
+        # or as a reply, so the slave's own comments inside the
+        # conversation still surface as discussion, but only the
+        # trusted human can press the trigger.
         comment = self.gitea._payload.get("comment") or {}
         author = (comment.get("user") or {}).get("login") or ""
-        trusted_users = set(
-            (params.shoggoth_trusted_users or "").split(","))
-        trusted_users.discard("")
-        if not author or author not in trusted_users:
+        if not self._is_trusted_user(author):
             log(f"slash-command: rejecting /{command} from "
-                f"non-trusted user {author!r} "
-                f"(allowed={sorted(trusted_users)})",
+                f"non-trusted user {author!r}",
                 file=sys.stderr)
             return
 
@@ -875,63 +679,39 @@ class PrUpdateCommand(CommandBase):
             log(f"slash-command: no handler for /{command}; "
                 f"silently no-op (no PR-visible response)")
             return
-        # ``/do`` needs the inline review anchor for the thread
-        # the user replied to. The webhook
-        # payload's ``IssueCommentPayload.Comment`` struct
-        # (Gitea ``modules/structs/issue_comment.go``) is
-        # the stripped-down ``*api.Comment`` — it carries
-        # only ``id`` (plus body, user, urls, timestamps);
-        # ``path`` and ``position`` are NOT serialised
-        # because replies to inline review comments are
-        # dispatched through
-        # ``notify_service.CreateIssueComment`` with
-        # ``convert.ToAPIComment`` rather than through
-        # ``PullRequestReview`` with
-        # ``*api.PullReviewComment``. Reading ``comment.path``/
-        # ``comment.position`` from the webhook always
-        # returns ``None`` — see the inline comments on
-        # ``Gitea.find_review_comment_by_id`` for the full
-        # trace through the Gitea source.
-        #
-        # Recovery: take the reply's ``comment.id`` (which
-        # IS the database id of the row created by
-        # ``CreateCodeComment(..., replyReviewID=parent.ReviewID, ...\,
-        # parent.Line, parent.TreePath, ...)``) and id-match
-        # it against ``/reviews/{id}/comments``. The matched
-        # row carries the same review id, ``path``/``position``
-        # as the parent comment (the reply row inherits them from
-        # the parent at creation time — see
-        # ``services/pull/review.go``'s
-        # ``CreateCodeComment``), which is exactly
-        # the thread anchor ``get_pr_review_thread`` filters
-        # on.
-        #
-        # When the lookup returns ``None`` — top-level PR
-        # comments (``Type == CommentTypeComment``, which the
-        # review-comments endpoint never surfaces), or
-        # ``comment.id`` is absent on the payload, or the id
-        # belongs to a deleted comment — ``thread_path``,
-        # ``thread_line`` and ``thread_review_id`` stay ``None``
-        # and the existing gate inside ``_slash_do`` silently
-        # drops the trigger. That matches the "no parent thread
-        # = no-op" policy and recovers ``/do`` on inline replies,
-        # which a Webhook-only lookup silently no-op'd on.
+        # The webhook comment carries no review anchor. Recover it by
+        # matching the triggering comment id against the per-review
+        # comments endpoint; both root comments and replies are code
+        # comments there, and Gitea serializes the review id as
+        # ``pull_request_review_id``.
+        comment_id = comment.get("id")
         thread_path = None
         thread_line = None
         thread_review_id = None
         thread_original = False
+        top_level_instructions = None
         if command == "do":
-            comment_id = comment.get("id")
+            review_match = None
             if comment_id is not None:
-                match = self.gitea.find_review_comment_by_id(
+                review_match = self.gitea.find_review_comment_by_id(
                     pr_repo, pr_number, comment_id)
-                if match is not None:
-                    thread_path, thread_line, thread_original = (
-                        Gitea.review_comment_anchor(match))
-                    thread_review_id = match.get("pull_request_review_id")
+            if review_match is None:
+                body = (
+                    command_body or self.gitea.get_pr_comment_body()).strip()
+                top_level_instructions = self.SLASH_DO_RE.sub(
+                    "", body, count=1).strip()
+                if not top_level_instructions:
+                    log("slash-do: bare top-level /do; ignoring")
+                    return
+            else:
+                thread_path, thread_line, thread_original = (
+                    Gitea.review_comment_anchor(review_match))
+                thread_review_id = review_match.get("pull_request_review_id")
         try:
             if command == "do":
                 kwargs = {"thread_original": True} if thread_original else {}
+                if top_level_instructions is not None:
+                    kwargs["instructions"] = top_level_instructions
                 handler(pr_repo, pr_number, pr_url,
                         thread_path, thread_line, thread_review_id,
                         comment_id, **kwargs)
@@ -940,14 +720,11 @@ class PrUpdateCommand(CommandBase):
         except Exception as e:
             log(f"slash-command: command=/{command} failed: {e}",
                 file=sys.stderr)
-            if (command == "do" and thread_path and thread_line
+            if command == "do" and (
+                    thread_path and thread_line
                     and thread_review_id is not None):
-                # ``/do`` reports every failure in the review
-                # thread the trigger replied to (see
-                # ``_post_do_failure``), so the unexpected-
-                # exception path posts there too instead of
-                # falling back to a top-level comment.
-                self._post_do_failure(pr_repo, pr_number, comment_id)
+                self._post_do_failure(
+                    pr_repo, pr_number, comment_id)
             else:
                 # One generic failure message per command: the
                 # per-mode detail (the exception, git stderr,
@@ -1051,99 +828,24 @@ class PrUpdateCommand(CommandBase):
     def _slash_do(self, pr_repo, pr_number, pr_url,
                   thread_path=None, thread_line=None,
                   thread_review_id=None, thread_comment_id=None,
-                  thread_original=False):
-        """``/do`` — execute the instructions in the
-        inline-review-comment conversation the user
-        replied to.
+                  thread_original=False, instructions=None):
+        repo_dir = self.shoggoth._resolve_working_repo_dir(pr_repo)
+        if instructions is not None:
+            prompt = (
+                "Address the following pull request comment instructions:\n\n"
+                f"Comment:\n{instructions}\n\n"
+                f"{self._source_tree_guidance(repo_dir)}"
+            )
+            comment_ids = (
+                [thread_comment_id] if thread_comment_id is not None else [])
+            self._run_do_prompt(
+                pr_repo, pr_number, pr_url, prompt,
+                commit_subject="do: instructions from PR comment",
+                comment_ids=comment_ids,
+                resolve_ids=[],
+                failure_comment_id=None)
+            return
 
-        ``/do`` is REPLY-ONLY on a Gitea "conversation".
-        Gitea's "conversation" data structure is
-        defined exclusively for inline review comments
-        (``CommentTypeCode``), grouped by review, path and
-        line — see ``models/issues/comment_code.go`` and
-        ``models/issues/review.go`` (the
-        ``MarkConversation`` function explicitly
-        checks ``comment.Type != CommentTypeCode``
-        and returns early for anything else).
-        Issue comments on a PR are rendered as a flat
-        chronological list with NO parent-of-reply
-        relationship in Gitea's data model, so they
-        have no "conversation" to target. The
-        ``if thread cannot be identified do nothing``
-        rule is therefore load-bearing for the
-        issue-comment case: the thread cannot be
-        identified (Gitea has no concept of an issue
-        comment thread), so the handler does nothing.
-
-        The webhook payload's comment carries only its id on
-        this path. The workflow recovers the review id, path and
-        position by matching that id against the per-review
-        comments endpoints. Top-level issue comments (and
-        replies to them, which are also top-level issue
-        comments) have no review anchor; ``/do`` posted there is
-        dropped on the floor with a log line and no response
-        comment (the gate is silent, matching the trust-gate
-        pattern).
-
-        Once the review anchor is recovered, the workflow asks
-        Gitea for JUST that conversation via
-        ``get_pr_review_thread`` (a single-conversation query —
-        not a "list all + filter" roundtrip) and feeds the
-        conversation's combined body, review anchor, and non-empty
-        source line to the agent as the prompt. The agent prompt
-        identifies the exact ``path:line`` location, but contains no
-        PR URL, other comments, or references to them.
-        The agent's working tree has the PR diff
-        applied (set up elsewhere in the workflow)
-        and the codebase is available via the
-        agent's normal tools; the anchor and comment body
-        identify what the user wants changed.
-
-        One commit per ``/do`` invocation, covering
-        whatever the agent changed. The
-        conversation's root comment id is recorded
-        in the commit body so the link back to the
-        originating comment stays intact. The
-        conversation is resolved only if the agent
-        produced a non-empty commit (mirrors the
-        ``_pr_comment`` discipline: failed/no-op
-        runs leave the conversation unresolved for
-        the next ``/do`` invocation).
-
-        No success comment is posted — same
-        discipline as ``_slash_review``'s review
-        request: the commit and the resolved
-        conversation are the visible outcome in the
-        PR thread, and the user who typed ``/do``
-        already knows they asked for it, so an
-        "Executed ..." confirmation adds noise
-        without information. Success is reported by
-        the conversation being RESOLVED (closed) once
-        a non-empty commit lands, and by nothing
-        else.
-
-        Failure is reported by exactly one message,
-        posted as a reply to the triggering review comment
-        (see ``_post_do_failure``): agent timeout,
-        non-zero agent exit, or an unexpected
-        exception. The message is generic — the agent
-        output, the exit code and the exception stay
-        in the Argo log, which the message points at.
-        A ``/do`` with no unresolved comments at the
-        anchor posts nothing at all: there is nothing
-        to report that the already-resolved thread
-        does not already say, and the log line
-        carries the no-op for the workflow log.
-        """
-        # Conversation-identification gate. Gitea
-        # defines a "conversation" only for inline
-        # review comments, scoped by review, path and
-        # position; issue comments are flat chronological
-        # lists with no parent relation, so they have no
-        # conversation to address. A ``/do`` posted as a
-        # reply to an issue comment (or as a top-level
-        # issue comment) reaches here without a review
-        # anchor, and the handler silently returns.
         if (thread_path is None or thread_line is None
                 or thread_review_id is None):
             log(f"slash-do: /do without identifiable thread "
@@ -1155,33 +857,16 @@ class PrUpdateCommand(CommandBase):
         log(f"slash-do: fetching conversation at "
             f"review={thread_review_id} {thread_path}:{thread_line} "
             f"for pr={pr_url}")
-        kwargs = {"original": True} if thread_original else {}
         thread = self.gitea.get_pr_review_thread(
             pr_repo, pr_number, thread_review_id, thread_path, thread_line,
-            is_command_comment=self._is_command_comment, **kwargs)
+            original=thread_original)
         if thread is None:
-            # No unresolved comments at this anchor
-            # (the conversation was the only one and
-            # is now resolved, or the anchor doesn't
-            # match any review comment). Nothing to
-            # execute, so nothing to report: the
-            # already-resolved thread says more than
-            # any comment this handler could post,
-            # and the log line below carries the no-op
-            # for the workflow log.
             log(f"slash-do: no unresolved review comments in the "
                 f"conversation at review={thread_review_id} "
                 f"{thread_path}:{thread_line}; nothing to execute")
             return
 
-        # The body is the conversation's combined
-        # body: ``body1\n\nbody2\n…``
-        # All participants (slave, trusted humans,
-        # replies in the same review) are included. The agent sees
-        # the body, its review anchor, and the non-empty source
-        # line, not the PR URL or the rest of the PR's comments.
         location = f"{thread_path}:{thread_line}"
-        repo_dir = self.shoggoth._resolve_working_repo_dir(pr_repo)
         line_context = (
             "" if thread_original else
             self._review_line_context(pr_repo, thread_path, thread_line))
@@ -1194,71 +879,43 @@ class PrUpdateCommand(CommandBase):
             f"Comment:\n{thread.get('body', '')}\n\n"
             f"{self._source_tree_guidance(repo_dir)}"
         )
-        thread_id = thread.get("id")
+        comment_id = thread.get("id")
+        comment_ids = [comment_id] if comment_id is not None else []
+        resolve_ids = list(comment_ids)
+        failure_comment_id = (
+            thread_comment_id if thread_comment_id is not None else comment_id)
+        commit_subject = (
+            f"do: instruction(s) from PR comment conversation at "
+            f"`{thread_path}:{thread_line}`"
+        )
+        self._run_do_prompt(
+            pr_repo, pr_number, pr_url, prompt,
+            commit_subject=commit_subject,
+            comment_ids=comment_ids,
+            resolve_ids=resolve_ids,
+            failure_comment_id=failure_comment_id)
 
+    def _run_do_prompt(self, pr_repo, pr_number, pr_url, prompt,
+                       commit_subject, comment_ids, resolve_ids,
+                       failure_comment_id):
+        repo_dir = self.shoggoth._resolve_working_repo_dir(pr_repo)
         self.agent.start_session("pr-do")
         deferred_resolves = []
         try:
-            # ``resume=False`` (NOT ``True``): the session was
-            # JUST minted by ``start_session("pr-do")`` a
-            # microsecond ago, so qwen has no on-disk record
-            # to look up under ``--resume``. ``Agent.prompt``
-            # maps ``resume=False`` to ``--session-id <uuid>``,
-            # which tells qwen to create a fresh on-disk
-            # session under our chosen uuid (the only way to
-            # establish the session in the first place).
-            # ``resume=True`` here would be wrong for this
-            # handler: ``_pr_comment`` chains several
-            # prompts and needs ``--resume`` to keep them in
-            # one conversation; ``_slash_do`` makes a single
-            # prompt then ``stop_session``s immediately, so there
-            # is no chain to rejoin. Passing ``resume=True``
-            # against a brand-new session id surfaces as
-            # ``qwen --resume`` failing with
-            # "No saved session found with ID <uuid>",
-            # ``qwen exited with code 1``, and the run dying
-            # in ``die(f"qwen agent exited with code {rc}")``
-            # below — even though the conversation was
-            # correctly identified and the prompt body
-            # faithfully built.
             rc = self.agent.prompt_with_retry(
                 prompt,
-                timeout=Agent.AGENT_TIMEOUT,
+                timeout=self._agent_timeout(),
+                context_repo_dir=self._context_repo_dir(repo_dir),
                 retry_label="pr-do")
             if rc != 0:
-                # One failure path for both failure
-                # modes — the retry wrapper's timeout
-                # (rc == 124) and any other non-zero
-                # exit. One generic message, posted
-                # INTO the conversation this ``/do``
-                # was replying to (see
-                # ``_post_do_failure``); the agent
-                # output and the exit code stay in
-                # the workflow log. The ``finally``
-                # block below still pushes any
-                # pending commits and stops the agent
-                # session as the ``SystemExit`` from
-                # ``die()`` unwinds through it.
-                self._post_do_failure(pr_repo, pr_number,
-                                      thread_comment_id)
+                self._post_do_failure(
+                    pr_repo, pr_number, failure_comment_id)
                 die(f"qwen agent exited with code {rc}")
 
             summary = self.agent.otlp.get_review_text().strip()
-            # One commit per /do invocation. The
-            # subject pins the command and the
-            # conversation location; the body
-            # carries the link back to the
-            # originating review comment and
-            # (optionally) the Argo run URL and
-            # the agent's summary.
-            commit_subject = (
-                f"do: instruction(s) from PR comment conversation at "
-                f"`{thread_path}:{thread_line}`"
-            )
-            comment_links = ""
-            if thread_id is not None:
-                comment_links = (
-                    f"- {pr_url}#issuecomment-{thread_id}\n")
+            comment_links = "".join(
+                f"- {pr_url}#issuecomment-{comment_id}\n"
+                for comment_id in comment_ids)
             run_url = params.shoggoth_argo_run_url
             run_url_line = (f"\nArgo run: {run_url}"
                              if run_url else "")
@@ -1271,26 +928,19 @@ class PrUpdateCommand(CommandBase):
                 f"{comment_links}{run_url_line}"
                 f"{summary_section}"
             ).rstrip() + "\n"
-            committed = self._commit_only(commit_msg)
-            # Only resolve the conversation if a
-            # non-empty commit actually landed. A
-            # no-op agent run leaves the
-            # conversation unresolved for the next
-            # ``/do`` invocation — same discipline
-            # as ``_pr_comment``.
-            if committed and thread_id is not None:
-                deferred_resolves.append(thread_id)
+            if self._commit_only(commit_msg):
+                deferred_resolves.extend(resolve_ids)
         finally:
             self._push_pending_commits()
             for comment_id in deferred_resolves:
-                r = self.gitea.resolve_comment(pr_repo, comment_id)
-                if r is None:
+                result = self.gitea.resolve_comment(pr_repo, comment_id)
+                if result is None:
                     log(f"slash-do: WARNING resolve failed for "
                         f"comment {comment_id}")
             self.agent.stop_session()
 
     def _post_do_failure(self, pr_repo, pr_number, thread_comment_id):
-        """Post the generic ``/do`` failure into the triggering thread."""
+        """Post the generic ``/do`` failure to the appropriate PR surface."""
         body = "`/do` failed. See the workflow log for details."
         run_url = params.shoggoth_argo_run_url
         if run_url:
@@ -1506,7 +1156,8 @@ class PrUpdateCommand(CommandBase):
                 f"output schema.\n"
             )
             rc = self.agent.prompt_with_retry(
-                prompt, timeout=Agent.AGENT_TIMEOUT,
+                prompt, timeout=self._agent_timeout(),
+                context_repo_dir=self._context_repo_dir(repo_dir),
                 retry_label="pr-squash",
                 json_schema=SQUASH_MESSAGE_SCHEMA)
             if rc != 0:
@@ -2265,8 +1916,9 @@ class PrUpdateCommand(CommandBase):
     def _rebase_agent_result(self, prompt, repo_dir, resume, label):
         prompt = f"{self._source_tree_guidance(repo_dir)}\n\n{prompt}"
         rc = self.agent.prompt_with_retry(
-            prompt, timeout=Agent.AGENT_TIMEOUT,
-            resume=resume, retry_label=label, json_schema=REBASE_AGENT_SCHEMA)
+            prompt, timeout=self._agent_timeout(),
+            resume=resume, retry_label=label, json_schema=REBASE_AGENT_SCHEMA,
+            context_repo_dir=self._context_repo_dir(repo_dir))
         if rc != 0:
             log(f"slash-rebase: {label} agent rc={rc}", file=sys.stderr)
             return None
@@ -2592,21 +2244,17 @@ class PrUpdateCommand(CommandBase):
                         resolved_comments):
         """Post a timeout message and ``die()``.
 
-        ``resolved_comments`` is the per-comment progress
-        ``_pr_comment`` accumulated before the timeout. The
-        message is per-comment framing ("Addressed N comment(s)
-        before timeout") because ``_pr_comment`` is the only
-        caller: ``/do`` posts its own generic failure into the
-        review thread instead (see ``_post_do_failure``) — one
-        failure message per command, and the ``/do`` one has to
-        land in the conversation.
+        ``resolved_comments`` is any per-comment progress
+        accumulated before the timeout. ``/do`` posts its own
+        generic failure into the review thread instead (see
+        ``_post_do_failure``).
 
         ``die()`` fires after the body is posted, so the wording
         in the final line of ``timeout_msg`` is the last thing
         the workflow template surfaces — it must be accurate for
         the call site.
         """
-        log(f"pr-comment: handling timeout"
+        log(f"pr-review: handling timeout"
             f"{(' resolved so far=' + str(len(resolved_comments))) if resolved_comments else ''}")
         self.agent.stop_session()
         resolved_count = len(resolved_comments) if resolved_comments else 0
@@ -2614,7 +2262,7 @@ class PrUpdateCommand(CommandBase):
         run_url_suffix = f" Argo run: {run_url}." if run_url else ""
         self._push_pending_commits()
         timeout_msg = (
-            f"Agent timed out after {Agent.AGENT_TIMEOUT // 60} minutes. "
+            f"Agent timed out after {self._agent_timeout() // 60} minutes. "
             f"Addressed {resolved_count} comment(s) before timeout. "
             f"Committed changes have been pushed."
             f"{run_url_suffix}"

@@ -6,8 +6,8 @@
 # operator whose own KUBECONFIG is exported would have it overwritten by the
 # cluster-admin credential.
 export KUBECONFIG=$(CURDIR)/private/kubeconfig
-K3S_TMP_DIR?=.tmp
-K3S_TUNNEL_PID?=${K3S_TMP_DIR}/k3s-tunnel.pid
+override K3S_TMP_DIR := .tmp
+override K3S_TUNNEL_PID := ${K3S_TMP_DIR}/k3s-tunnel.pid
 
 K3S_SSH=ssh ${SSH_COMMON_ARGS} -t ${USER}@${HOST_IP}
 
@@ -67,7 +67,7 @@ control_setup: ssh_agent_setup
 # connection & health
 # -----
 
-K3S_TUNNEL_LOG?=${K3S_TMP_DIR}/k3s-tunnel.log
+override K3S_TUNNEL_LOG := ${K3S_TMP_DIR}/k3s-tunnel.log
 
 # The SSH tunnel to the k3s API, opened on the OPERATOR HOST in front of
 # the client containers. `ssh -L` binds the forward on the host's own

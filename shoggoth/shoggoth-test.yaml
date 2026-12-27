@@ -37,9 +37,11 @@ network:
     hostPort: "81"
 
 ai:
-  defaultModel: openai/MiniMax-M3
-  defaultApi: https://api.minimax.io/v1
-  defaultTokenFileRef: /shoggoth/private/ai-default-token.txt
+  defaultProvider: stepfun
+  defaultModel: openai/step-5
+  providers:
+    stepfun:
+      tokenFileRef: /shoggoth/private/stepfun-token.txt
 
 gitea:
   serverTokenFileRef: /shoggoth/private/gitea-server-token.txt

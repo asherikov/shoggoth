@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import ssl
@@ -83,8 +84,10 @@ def format_message(source, payload_text, workflow_name, workflow_namespace,
                    workflow_status, workflow_url, workflow_command="",
                    domain=""):
     try:
-        payload = json.loads(payload_text) if payload_text else {}
-    except json.JSONDecodeError:
+        payload = json.loads(
+            base64.b64decode(payload_text, validate=True).decode()
+        ) if payload_text else {}
+    except ValueError:
         payload = {"message": payload_text}
     if not isinstance(payload, dict):
         payload = {"message": str(payload)}
@@ -135,7 +138,7 @@ def main():
     )
     message = format_message(
         os.environ.get("SHOGGOTH_NOTIFICATION_SOURCE", "argo"),
-        os.environ.get("SHOGGOTH_NOTIFICATION_PAYLOAD", "{}"),
+        os.environ.get("SHOGGOTH_NOTIFICATION_PAYLOAD", "e30="),
         workflow_name,
         workflow_namespace,
         os.environ.get("SHOGGOTH_WORKFLOW_STATUS", ""),

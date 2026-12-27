@@ -9,10 +9,7 @@ restating the catalog or the handler/worker split: the dispatcher
 the event to the worker, and the worker
 (``shoggoth/workflow/shoggoth/commands/pr_update.py``) implements
 handlers for the worker-owned commands directly and treats every
-other command name as a silent no-op. Keeping the worker free of
-catalog imports (no round-trip dependency on ``SUPPORTED_COMMANDS``
-or ``format_help_text``) means a dispatcher-owned command that still
-reaches the worker no-ops there instead of double-posting.
+other command name as a silent no-op.
 
 Handler field
 -------------
@@ -28,26 +25,34 @@ Each ``SlashCommand`` carries a ``handler`` field, one of:
     ``/review``, ``/squash``, ``/rebase``, ``/drop``, ``/do``.
 
 The dispatcher's ``_handle_pr_update`` body-shape router is the
-authoritative gate for which commands are recognised at all. The
-single ``gitea-pr-update`` binding only filters by cheap shape
-(drop dismissed/deleted/slave-authored); commands not in the
-catalog are still routed through the dispatcher (as
-``command: pr-update``), which falls through to pass-through, and
-the worker's ``_handle_slash_command`` returns a silent no-op for
-unknown names (a PR-visible "not a command" reply would leak
-command-name existence to untrusted users and turn the comment
-thread into a probe channel).
+authoritative gate for which events are actionable. Created comments
+beginning with a supported command are routed to the dispatcher or
+worker according to the catalog. Plain comments, unsupported
+commands, edited or deleted comments, and non-submitted review events are
+ignored without starting the worker. Submitted reviews are passed to the
+worker so their ``/do`` comments can be executed. ``review_requested``
+events remain actionable for the automatic review flow. The single
+``gitea-pr-update`` binding only performs cheap pre-filtering; the
+dispatcher makes the final actionability decision.
 
 Adding a new slash command
 --------------------------
 
 Append a ``SlashCommand`` to ``SUPPORTED_COMMANDS`` below.
 """
+import re
 from collections import namedtuple
 
 
 SANDBOX_DISTROS = ("jammy", "noble", "resolute")
 SANDBOX_DEFAULT_DISTRO = "noble"
+
+SLASH_COMMAND_RE = re.compile(r"^/(\w+)$")
+SLASH_DO_RE = re.compile(r"^/do(?:\s|$)")
+SLASH_SANDBOX_RE = re.compile(r"^/sandbox(?:\s|$)")
+SLASH_DROP_RE = re.compile(
+    r"^/drop(\s+[0-9a-f]{7,40}){1,}\s*$",
+    re.IGNORECASE)
 
 
 # Use a namedtuple rather than a plain tuple so accidental
@@ -118,10 +123,10 @@ SUPPORTED_COMMANDS = (
     SlashCommand(
         name="do",
         handler="worker",
-        description="Re-read the PR's comment thread and execute "
-                    "the instructions left there. The trigger "
-                    "must be a reply to a specific inline review "
-                    "comment",
+        description="Execute `/do <instructions>` from a top-level PR comment "
+                    "or a submitted review; a bare review `/do` resolves the "
+                    "comment. In an inline thread, `/do` executes the whole "
+                    "conversation and resolves it on completion",
     ),
 )
 
@@ -151,6 +156,25 @@ def _validate_catalog():
 
 
 _validate_catalog()
+
+
+def slash_command_bodies(body):
+    text = (body or "").strip()
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if lines:
+        for line in lines:
+            if not (
+                SLASH_COMMAND_RE.fullmatch(line)
+                or SLASH_DO_RE.match(line)
+                or SLASH_SANDBOX_RE.match(line)
+                or SLASH_DROP_RE.fullmatch(line)
+            ):
+                break
+        else:
+            return lines
+    if SLASH_DO_RE.match(text):
+        return [text]
+    return None
 
 
 def format_help_text():

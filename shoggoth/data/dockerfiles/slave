@@ -98,7 +98,7 @@ RUN { printf '# PAM service for the sandbox SSH server -- see the\n'; \
 
 USER ccws
 
-ARG PYTHON_PKG="mcp opentelemetry-api opentelemetry-sdk opentelemetry-exporter-otlp-proto-http"
+ARG PYTHON_PKG="mcp opentelemetry-api opentelemetry-sdk opentelemetry-exporter-otlp-proto-http pyyaml"
 RUN \
 --mount=type=cache,target=/cache/ccws/pip,sharing=locked,uid=1000,gid=1000,mode=0755 \
     (test -z "${SHOGGOTH_DOMAIN}" && pip install ${PYTHON_PKG}) \

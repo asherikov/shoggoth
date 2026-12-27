@@ -14,6 +14,7 @@
   Helm is the whole of the pre-pod stage.
 */}}
 {{- if or (include "shoggoth.isServiceEnabled" (list . "openbao")) (include "shoggoth.isServiceEnabled" (list . "openbao-bootstrap")) }}
+{{- $ai := include "shoggoth.aiConfig" . | fromJson }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -368,22 +369,29 @@ data:
     SEEDED=0
     SKIPPED=0
     OVERRIDDEN=0
-    # ai/default-token: when the token file is provided it is the source of
-    # truth — the OpenBao value is ALWAYS overwritten from it so that token
-    # rotation in the file propagates on every bootstrap run. Only when the
-    # file is absent does the skip-if-exists / random-seed logic apply.
-    AI_TOKEN_FILE="{{ .Values.ai.defaultTokenFileRef }}"
-    if [ -n "${AI_TOKEN_FILE}" ] && [ -f "${AI_TOKEN_FILE}" ]; then
-        AI_TOKEN="$(tr -d '\n\r' < "${AI_TOKEN_FILE}")"
-        [ -z "${AI_TOKEN}" ] && die "AI default token file is empty: ${AI_TOKEN_FILE}"
-        bao_put_value "ai/default-token" "${AI_TOKEN}"
+    # Provider token files are authoritative when configured; OpenBao values
+    # are overwritten on every bootstrap run so file rotation propagates.
+    {{- $providerTokenFiles := dict }}
+    {{- range $name, $provider := $ai.providers }}
+    {{- if $provider.tokenFileRef }}
+    {{- $_ := set $providerTokenFiles $name $provider.tokenFileRef }}
+    {{- end }}
+    {{- end }}
+    AI_PROVIDER_TOKEN_FILES_B64="{{ $providerTokenFiles | toJson | b64enc }}"
+    AI_PROVIDER_TOKEN_FILES_JSON="$(printf '%s' "${AI_PROVIDER_TOKEN_FILES_B64}" | base64 --decode | jq -c '.')"
+    mapfile -d '' -t AI_PROVIDER_TOKEN_FILES < <(jq -j 'to_entries[] | .key, "\u0000", .value, "\u0000"' <<< "${AI_PROVIDER_TOKEN_FILES_JSON}")
+    for ((AI_PROVIDER_TOKEN_INDEX = 0; AI_PROVIDER_TOKEN_INDEX < ${#AI_PROVIDER_TOKEN_FILES[@]}; AI_PROVIDER_TOKEN_INDEX += 2)); do
+        AI_PROVIDER="${AI_PROVIDER_TOKEN_FILES[AI_PROVIDER_TOKEN_INDEX]}"
+        AI_PROVIDER_TOKEN_FILE="${AI_PROVIDER_TOKEN_FILES[AI_PROVIDER_TOKEN_INDEX + 1]}"
+        AI_PROVIDER_TOKEN_PATH="ai/${AI_PROVIDER}-token"
+        if [ ! -f "${AI_PROVIDER_TOKEN_FILE}" ]; then
+            die "AI ${AI_PROVIDER} token file does not exist: ${AI_PROVIDER_TOKEN_FILE}"
+        fi
+        AI_PROVIDER_TOKEN="$(tr -d '\n\r' < "${AI_PROVIDER_TOKEN_FILE}")"
+        [ -z "${AI_PROVIDER_TOKEN}" ] && die "AI ${AI_PROVIDER} token file is empty: ${AI_PROVIDER_TOKEN_FILE}"
+        bao_put_value "${AI_PROVIDER_TOKEN_PATH}" "${AI_PROVIDER_TOKEN}"
         OVERRIDDEN=$((OVERRIDDEN + 1))
-    elif bao_get_value "ai/default-token" >/dev/null 2>&1; then
-        SKIPPED=$((SKIPPED + 1))
-    else
-        bao_put_value "ai/default-token" "$(openssl rand -base64 32 | tr -d '\n')"
-        SEEDED=$((SEEDED + 1))
-    fi
+    done
     GITHUB_TOKEN_FILE="{{ .Values.github.tokenFileRef }}"
     if [ -n "${GITHUB_TOKEN_FILE}" ] && [ -f "${GITHUB_TOKEN_FILE}" ]; then
         GITHUB_TOKEN="$(tr -d '\n\r' < "${GITHUB_TOKEN_FILE}")"
@@ -1451,6 +1459,7 @@ spec:
 ---
 {{- end }}
 {{- if (include "shoggoth.isServiceEnabled" (list . "openbao-bootstrap")) }}
+{{- $ai := include "shoggoth.aiConfig" . | fromJson }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -1513,8 +1522,12 @@ spec:
               value: "{{ .Values.identity.domain }}"
             - name: SHOGGOTH_GITEA_SERVER_TOKEN_FILE
               value: "{{ .Values.gitea.serverTokenFileRef }}"
-            - name: SHOGGOTH_AI_DEFAULT_TOKEN_FILE
-              value: "{{ .Values.ai.defaultTokenFileRef }}"
+            - name: SHOGGOTH_AI_STEPFUN_TOKEN_FILE
+              value: "{{ $ai.providers.stepfun.tokenFileRef }}"
+            - name: SHOGGOTH_AI_OLLAMA_TOKEN_FILE
+              value: "{{ $ai.providers.ollama.tokenFileRef }}"
+            - name: SHOGGOTH_AI_MINIMAX_TOKEN_FILE
+              value: "{{ $ai.providers.minimax.tokenFileRef }}"
             - name: SHOGGOTH_GITHUB_TOKEN_FILE
               value: "{{ .Values.github.tokenFileRef }}"
           resources:

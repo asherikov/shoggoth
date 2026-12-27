@@ -14,11 +14,13 @@ shape decides where a clone lands:
     ``wshandler update`` fills the listed sub-repositories into
     subdirectories of it.
 """
+import json
 import os
 import re
 import shutil
 import sys
 import time
+from urllib.parse import urlparse
 
 from .git import Git, WsHandler
 from .util import die, log, run
@@ -43,6 +45,81 @@ def repo_dir_name(repo):
         name = name[:-4]
     name = re.sub(r"[^A-Za-z0-9._-]", "-", name)
     return name or "repo"
+
+
+def repo_key_for_url(content, repo_full):
+    if not content:
+        return None
+    entries = []
+    try:
+        data = json.loads(content)
+    except (json.JSONDecodeError, TypeError):
+        data = None
+    if isinstance(data, dict):
+        repos = data.get("repos", data)
+        if isinstance(repos, dict):
+            for key, value in repos.items():
+                url = value.get("url") if isinstance(value, dict) else value
+                if isinstance(url, str):
+                    entries.append((str(key), url))
+    else:
+        repo_indent = None
+        current_key = None
+        current_url = None
+        in_repos = False
+        for raw in content.splitlines():
+            stripped = raw.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            indent = len(raw) - len(raw.lstrip(" "))
+            if not in_repos:
+                if stripped.split("#", 1)[0].strip() == "repos:":
+                    in_repos = True
+                continue
+            if repo_indent is None:
+                repo_indent = indent
+            if indent < repo_indent:
+                break
+            if indent == repo_indent:
+                if current_key is not None:
+                    entries.append((current_key, current_url))
+                key, separator, value = stripped.partition(":")
+                if not separator:
+                    current_key = None
+                    current_url = None
+                    continue
+                current_key = key.strip().strip("'\"")
+                current_url = None
+                if current_key == "url":
+                    current_url = value.split("#", 1)[0].strip().strip("'\"")
+            elif current_key is not None:
+                key, separator, value = stripped.partition(":")
+                if separator and key.strip().strip("'\"") == "url":
+                    current_url = value.split("#", 1)[0].strip().strip("'\"")
+        if current_key is not None:
+            entries.append((current_key, current_url))
+
+    for key, url in entries:
+        if not isinstance(url, str):
+            continue
+        value = url.strip().strip("'\"")
+        if "://" in value:
+            path = urlparse(value).path
+        else:
+            match = re.match(r"(?:[^@/]+@)?[^:/]+:(.+)$", value)
+            path = match.group(1) if match else value
+        path = path.strip("/")
+        if path.endswith(".git"):
+            path = path[:-4]
+        if path == repo_full or path.endswith("/" + repo_full):
+            normalized_key = os.path.normpath(key)
+            if (os.path.isabs(key)
+                    or normalized_key in ("", ".", os.pardir)
+                    or normalized_key.startswith(os.pardir + os.sep)
+                    or "\0" in key):
+                continue
+            return key
+    return None
 
 
 def clear_dir(path):

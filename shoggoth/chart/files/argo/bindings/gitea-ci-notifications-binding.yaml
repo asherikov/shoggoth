@@ -27,4 +27,4 @@ spec:
         value: ci
       - name: SHOGGOTH_NOTIFICATION_PAYLOAD
         valueFrom:
-          event: payload
+          event: 'toBase64(toJSON(payload))'

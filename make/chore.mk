@@ -3,7 +3,7 @@
 SHOGGOTH_HELM_COMMON_ARGS = --namespace $(INSTANCE) --values $(SHOGGOTH_CONFIG)
 
 DIAGRAMS_RESOURCES=$(shell find ${HOME} ${PIPX_HOME} ${PIPX_GLOBAL_HOME} -ipath "*/resources/alibabacloud" | head -1 | xargs -I {} dirname {})
-SKILL_DIR?=shoggoth/ai/plugin/skills/
+override SKILL_DIR := shoggoth/ai/plugin/skills/
 
 # clusterviz — render all K8s manifests as one static cluster diagram
 #
@@ -131,7 +131,7 @@ ghpages:
 
 ghpages_action:
 	sudo apt update
-	sudo ${APT_INSTALL} pandoc
+	sudo env DEBIAN_FRONTEND=noninteractive apt --yes --no-install-recommends install pandoc
 	${MAKE} ghpages
 
 yamlfmt:
@@ -172,24 +172,17 @@ skills:
 
 # update — bump managed pinned versions in this tree, in place, and stop there.
 
-UPDATECLI_CONFIG?=make/updatecli.yaml
-
 # The second config, for the versions pinned in the client image. It is a
 # separate file because it reads from different sources and writes to a
 # different file: shoggoth/data/dockerfiles/tools, the ARG block the `client`
 # stage is built from. `make update` runs both, and neither writes a file the
 # other touches, so the two runs are independent and unordered.
-UPDATECLI_IMAGE_CONFIG?=make/updatecli-images.yaml
-
-# Both configs, in the order they run. Override to run one half.
-UPDATECLI_CONFIGS?=$(UPDATECLI_CONFIG) $(UPDATECLI_IMAGE_CONFIG)
 
 # The two CRD submodules updatecli cannot reach. A submodule pointer is a gitlink
 # (mode 160000) recorded in the superproject's index, not file content, so there is
 # nothing on disk for a `file` target to match: updatecli bumps the tag in
 # shoggoth/crd/versions.yaml instead, and the loop below checks the submodule out
 # to it. Each name is both a key of that file and a directory under shoggoth/crd/.
-CRD_SUBMODULES?=argo-workflows external-secrets
 
 .PHONY: update
 
@@ -200,7 +193,7 @@ CRD_SUBMODULES?=argo-workflows external-secrets
 # image declares no VOLUME /tmp, and the container is --rm, so nothing
 # survives the run.
 update:
-	set -e; for cfg in $(UPDATECLI_CONFIGS); do \
+	set -e; for cfg in make/updatecli.yaml make/updatecli-images.yaml; do \
 		$(TOOLS_CLIENT_RUN) $(TOOLS_CLIENT_REPO) \
 			$(TOOLS_IMAGE_CLIENT) \
 			updatecli pipeline apply \
@@ -208,7 +201,7 @@ update:
 			--commit=false \
 			--push=false; \
 	done
-	set -e; for m in $(CRD_SUBMODULES); do \
+	set -e; for m in argo-workflows external-secrets; do \
 		v=$$($(TOOLS_CLIENT_YQ) -r ".$$m" shoggoth/crd/versions.yaml); \
 		echo ">>>>>>>>>>>> shoggoth/crd/$$m -> $$v"; \
 		git -C shoggoth/crd/$$m fetch --tags --quiet; \

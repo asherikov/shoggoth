@@ -45,9 +45,18 @@ network:
 
 # AI defaults.
 ai:
-  defaultModel: ""
-  defaultApi: ""
-  defaultTokenFileRef: ""
+  defaultProvider: stepfun
+  defaultModel: openai/step-5
+  providers:
+    stepfun:
+      apiBase: https://api.stepfun.ai/step_plan/v1/
+      tokenFileRef: ""
+    ollama:
+      apiBase: https://ollama.com/v1/
+      tokenFileRef: ""
+    minimax:
+      apiBase: https://api.minimax.io/v1
+      tokenFileRef: ""
 
 # Workflow agent behaviour. Renders the SHOGGOTH_AGENT_TIMEOUT pod env var,
 # which ``Agent.AGENT_TIMEOUT`` reads.

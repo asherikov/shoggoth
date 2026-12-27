@@ -4,12 +4,6 @@
         helm_lint_gates helm_lint_collision helm_lint_netpol \
         helm_lint_rollout helm_lint_embedded helm_lint_inspektor
 
-# kube-linter's own config, kept beside the make fragments that consume it
-# rather than at the repo root, so `.kube-linter.yaml` is not left lying
-# around for kube-linter to pick up implicitly when someone runs it by hand
-# against the chart directory.
-KUBE_LINTER_CONFIG?=make/kube-linter.yaml
-
 # kube-linter runs from the client toolchain image (`--target client` in
 # shoggoth/data/dockerfiles/tools), so docker is the only prerequisite and the
 # version is pinned in that file's ARGs.
@@ -32,10 +26,10 @@ KUBE_LINTER_CONFIG?=make/kube-linter.yaml
 # outside the repo: that tree is not mounted, so the render prerequisite
 # never appears and the target fails on a missing file. `.tmp`, the
 # default, is inside.
-KUBE_LINTER_WORKDIR?=/lint
+override KUBE_LINTER_WORKDIR := /lint
 KUBE_LINTER_RENDER=$(patsubst $(CURDIR)/%,%,$(LINT_RENDER))
 KUBE_LINTER_OFF=$(patsubst $(CURDIR)/%,%,$(LINT_INSPEKTOR_OFF))
-KUBE_LINTER_CFG=$(patsubst $(CURDIR)/%,%,$(KUBE_LINTER_CONFIG))
+override KUBE_LINTER_CFG := make/kube-linter.yaml
 
 # The kube-linter invocation, shared by helm_lint_kube_linter and
 # helm_lint_inspektor — one container, one read-only mount of the repo at

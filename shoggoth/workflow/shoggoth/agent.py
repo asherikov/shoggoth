@@ -1,8 +1,11 @@
 """Part of the shoggoth workflow package; see the package __init__ for the module map."""
+import ctypes
 import json
 import os
+import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -345,9 +348,12 @@ class Agent:
         self.otlp = OtlpLogger(params.otel_endpoint)
         self.tool_profile = "full"
         self._qwen_settings_path = None
+        self._context_prompts = set()
+        self._plugin_installed = False
 
-    def start_session(self, event_type):
+    def start_session(self, event_type, index_repo_dir=None):
         self.tool_profile = Agent.TOOL_PROFILE_BY_SESSION.get(event_type, "full")
+        self._context_prompts = set()
         log(f"start_session: event_type={event_type} "
             f"tool_profile={self.tool_profile}")
         self.otlp.start_session(event_type)
@@ -380,20 +386,26 @@ class Agent:
                   f"{settings_path}: {e}", file=sys.stderr)
             self._qwen_settings_path = None
 
-        plugin_url = f"http://{self.shoggoth.domain}/plugin.tar.gz"
-        plugin_archive = run(["curl", "-sfS", "--max-time", "30", "-o", "/tmp/plugin.tar.gz", plugin_url],
-                             check=False, capture_output=True, text=True, timeout=60)
-        if plugin_archive.returncode != 0:
-            die(f"failed to download plugin from {plugin_url}: {plugin_archive.stderr.strip()}")
+        if not self._plugin_installed:
+            plugin_url = f"http://{self.shoggoth.domain}/plugin.tar.gz"
+            plugin_archive = run(
+                ["curl", "-sfS", "--max-time", "30", "-o",
+                 "/tmp/plugin.tar.gz", plugin_url],
+                check=False, capture_output=True, text=True, timeout=60)
+            if plugin_archive.returncode != 0:
+                die(f"failed to download plugin from {plugin_url}: "
+                    f"{plugin_archive.stderr.strip()}")
 
-        plugin_install = run(["qwen", "extensions", "install", "/tmp/plugin.tar.gz",
-                              "--scope", "user", "--consent"],
-                             check=False, capture_output=True, text=True, timeout=60)
-        if plugin_install.returncode != 0:
-            err = (plugin_install.stderr or plugin_install.stdout or "").strip()
-            die(f"failed to install plugin from {plugin_url}: {err}")
+            plugin_install = run(
+                ["qwen", "extensions", "install", "/tmp/plugin.tar.gz",
+                 "--scope", "user", "--consent"],
+                check=False, capture_output=True, text=True, timeout=60)
+            if plugin_install.returncode != 0:
+                err = (plugin_install.stderr or plugin_install.stdout or "").strip()
+                die(f"failed to install plugin from {plugin_url}: {err}")
+            self._plugin_installed = True
 
-        index_path = self.shoggoth.repo_dir
+        index_path = index_repo_dir or self.shoggoth.repo_dir
         index_result = run(
             ["codebase-memory-mcp", "cli", "index_repository",
              json.dumps({"repo_path": index_path})],
@@ -403,13 +415,68 @@ class Agent:
             print(f"WARNING: codebase-memory-mcp indexing failed: "
                   f"{index_result.stderr.strip()}", file=sys.stderr)
 
+    @staticmethod
+    def _enable_child_subreaper():
+        try:
+            libc = ctypes.CDLL(None, use_errno=True)
+            prctl = libc.prctl
+        except (OSError, AttributeError):
+            return None
+        previous = ctypes.c_int()
+        if prctl(37, ctypes.byref(previous), 0, 0, 0) != 0 or previous.value:
+            return None
+        if prctl(36, 1, 0, 0, 0) != 0:
+            return None
+        return libc
+
+    @staticmethod
+    def _direct_children():
+        path = f"/proc/{os.getpid()}/task/{os.getpid()}/children"
+        try:
+            with open(path, encoding="utf-8") as stream:
+                return {int(pid) for pid in stream.read().split()}
+        except (OSError, ValueError):
+            return set()
+
+    @staticmethod
+    def _kill_orphaned_children(previous_children):
+        pending = set()
+        deadline = time.monotonic() + 5
+        while True:
+            pending.update(Agent._direct_children() - previous_children)
+            if not pending:
+                return
+            for pid in pending:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            for pid in tuple(pending):
+                try:
+                    waited, _ = os.waitpid(pid, os.WNOHANG)
+                except ChildProcessError:
+                    pending.remove(pid)
+                else:
+                    if waited == pid:
+                        pending.remove(pid)
+            if time.monotonic() >= deadline:
+                die(f"agent child processes {sorted(pending)} did not terminate")
+            time.sleep(0.01)
+
     def prompt(self, text, resume=False, timeout=None, cwd=None,
-               json_schema=None):
+               json_schema=None, env=None, context_repo_dir=None):
+        effective_timeout = self.shoggoth.agent_timeout()
+        timeout = (effective_timeout if timeout is None
+                   else min(timeout, effective_timeout))
         if cwd is None:
             if self.shoggoth.type == "ccws":
                 cwd = "/ccws"
             else:
                 cwd = self.shoggoth.repo_dir
+        context = self.shoggoth.agent_context(context_repo_dir)
+        if context and context not in self._context_prompts:
+            text = f"{context}\n{text}"
+            self._context_prompts.add(context)
         os.chdir(cwd)
         log(f"prompt: cwd={cwd}")
 
@@ -424,7 +491,7 @@ class Agent:
             cmd.extend(["--resume", self.otlp.session_id])
         else:
             cmd.extend(["--session-id", self.otlp.session_id])
-        cmd.extend(["--prompt", Agent.ANTI_LEAK_DIRECTIVE + text])
+        cmd.extend(["--prompt", "Process the input from stdin."])
 
         log(f"prompt: resume={resume} session={self.otlp.session_id} "
             f"timeout={timeout} tool_profile={self.tool_profile}")
@@ -451,43 +518,69 @@ class Agent:
                 stream.close()
 
         qwen_env = self._filter_qwen_env()
+        if env:
+            qwen_env.update(env)
         if self._qwen_settings_path:
             qwen_env["QWEN_CODE_SYSTEM_SETTINGS_PATH"] = self._qwen_settings_path
 
         self.otlp.reset()
-        qwen = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=qwen_env,
-        )
-        stdout_thread = threading.Thread(
-            target=_pump, args=(qwen.stdout, "stdout"), daemon=True)
-        stderr_thread = threading.Thread(
-            target=_pump, args=(qwen.stderr, "stderr"), daemon=True)
-        stdout_thread.start()
-        stderr_thread.start()
-        timed_out = False
+        previous_children = Agent._direct_children()
+        subreaper = Agent._enable_child_subreaper()
         try:
-            qwen.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            log(f"prompt: TIMEOUT after {timeout}s, killing qwen")
-            qwen.kill()
-            timed_out = True
-            qwen.wait()
-        stdout_thread.join(timeout=10)
-        stderr_thread.join(timeout=10)
-        if timed_out:
-            log("prompt: qwen killed due to timeout")
-            return 124
-        log(f"prompt: qwen exited with code {qwen.returncode}")
-        if self.otlp.last_error:
-            log(f"prompt: agent reported an error: {str(self.otlp.last_error)[:200]}")
-            return 125
-        return qwen.returncode
+            with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as prompt_input:
+                prompt_input.write(Agent.ANTI_LEAK_DIRECTIVE + text)
+                prompt_input.seek(0)
+                qwen = subprocess.Popen(
+                    cmd,
+                    stdin=prompt_input,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    env=qwen_env,
+                    start_new_session=True,
+                )
+
+                def _kill_process_group():
+                    try:
+                        os.killpg(qwen.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    Agent._kill_orphaned_children(previous_children)
+
+                stdout_thread = threading.Thread(
+                    target=_pump, args=(qwen.stdout, "stdout"), daemon=True)
+                stderr_thread = threading.Thread(
+                    target=_pump, args=(qwen.stderr, "stderr"), daemon=True)
+                stdout_thread.start()
+                stderr_thread.start()
+                timed_out = False
+                try:
+                    qwen.wait(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    log(f"prompt: TIMEOUT after {timeout}s, killing qwen")
+                    qwen.kill()
+                    qwen.wait()
+                    timed_out = True
+                _kill_process_group()
+                stdout_thread.join(timeout=10)
+                stderr_thread.join(timeout=10)
+                if timed_out:
+                    log("prompt: qwen killed due to timeout")
+                    return 124
+                log(f"prompt: qwen exited with code {qwen.returncode}")
+                if self.otlp.last_error:
+                    log(f"prompt: agent reported an error: {str(self.otlp.last_error)[:200]}")
+                    return 125
+                return qwen.returncode
+        finally:
+            try:
+                Agent._kill_orphaned_children(previous_children)
+            finally:
+                if subreaper is not None:
+                    subreaper.prctl(36, 0, 0, 0, 0)
 
     def prompt_with_retry(self, text, resume=False, timeout=None, cwd=None,
-                          max_retries=3, retry_label=None, json_schema=None):
+                          max_retries=3, retry_label=None, json_schema=None,
+                          env=None, context_repo_dir=None):
         """Wrap prompt() with retry on leaked-thinking-tag errors.
 
         The bundled qwen-code parser throws
@@ -512,9 +605,11 @@ class Agent:
                 time.sleep(delay)
                 self.otlp.reset()
                 self.otlp.session_id = str(uuid.uuid4())
+                self._context_prompts.clear()
                 resume = False
             rc = self.prompt(text, resume=resume, timeout=timeout, cwd=cwd,
-                             json_schema=json_schema)
+                             json_schema=json_schema, env=env,
+                             context_repo_dir=context_repo_dir)
             if rc == 0:
                 return rc
             err = str(self.otlp.last_error or "")
@@ -536,6 +631,8 @@ class Agent:
                 os.unlink(self._qwen_settings_path)
                 log(f"stop_session: removed qwen system settings file "
                     f"{self._qwen_settings_path}")
+            except FileNotFoundError:
+                pass
             except OSError as e:
                 print(f"WARNING: failed to remove qwen system settings file "
                       f"{self._qwen_settings_path}: {e}", file=sys.stderr)

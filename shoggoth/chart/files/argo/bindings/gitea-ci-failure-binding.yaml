@@ -14,7 +14,8 @@ spec:
     selector: |
       discriminator == "gitea-ci-failure" &&
       payload.workflow_run.status == "completed" &&
-      payload.workflow_run.conclusion == "failure"
+      payload.workflow_run.conclusion == "failure" &&
+      !(payload.workflow_run.head_branch startsWith "ci-failure/")
   submit:
     metadata:
       generateName: '"ci-failure-"'
@@ -27,14 +28,12 @@ spec:
       - name: command
         valueFrom:
           event: '"ci-failure"'
-      - name: SHOGGOTH_WORKFLOW_RETRY_LIMIT
-        value: "3"
       - name: task_id
         valueFrom:
           event: '""'
       - name: payload
         valueFrom:
-          event: 'payload'
+          event: 'toBase64(toJSON(payload))'
       - name: SHOGGOTH_NOTIFICATION_COMMAND
         valueFrom:
           event: '"CI failure repair"'

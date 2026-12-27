@@ -1,5 +1,7 @@
 """Part of the shoggoth workflow package; see the package __init__ for the module map."""
 from datetime import datetime, timezone
+import base64
+import json
 import re
 import subprocess
 import sys
@@ -68,6 +70,10 @@ def log(msg, file=None):
 def die(msg):
     print(f"ERROR: {msg}", file=sys.stderr, flush=True)
     sys.exit(1)
+
+def decode_payload(value):
+    return json.loads(base64.b64decode(value, validate=True).decode())
+
 def _redact_argv_for_log(cmd):
     """Return a copy of ``cmd`` with secret-bearing tokens masked.
 

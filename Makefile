@@ -1,11 +1,11 @@
 JOBS?=4
 INSTANCE?=shoggoth
-SHOGGOTH_CONFIG?=shoggoth/${INSTANCE}.yaml
+override SHOGGOTH_CONFIG := shoggoth/${INSTANCE}.yaml
 # Absolute, because the make-side prerequisites (CHART_SOURCES in
 # make/lint.mk) name it. The container-side spellings remap it to
 # $(SHOGGOTH_CHART_ROOT_CLIENT), defined further down with the other
 # container mappings.
-SHOGGOTH_CHART_ROOT?=$(CURDIR)/shoggoth/chart
+override SHOGGOTH_CHART_ROOT := $(CURDIR)/shoggoth/chart
 
 # The `--values` half of the instance config, for callers that spell
 # `--namespace` themselves. SHOGGOTH_HELM_COMMON_ARGS (make/chore.mk) is the
@@ -71,7 +71,7 @@ SSH_COMMON_ARGS=-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o I
 # to, ansible-core with the collections and the `kubernetes` client its
 # modules import, kubectl, helm, yq, jq, yamlfmt, yamllint and rsync, so every
 # target that would otherwise need one of those on the host needs only docker.
-TOOLS_IMAGE_CLIENT?=asherikov/shoggoth_tools:client
+override TOOLS_IMAGE_CLIENT := asherikov/shoggoth_tools:client
 
 # Where the repo is mounted inside the container. Every path these fragments
 # pass is repo-relative, so a fixed root is what makes them resolve with no
@@ -79,7 +79,7 @@ TOOLS_IMAGE_CLIENT?=asherikov/shoggoth_tools:client
 # (WORKDIR in the client stage of shoggoth/data/dockerfiles/tools), not passed
 # per call site; the one exception, the kube-linter targets in make/lint.mk,
 # keep their own read-only mount at $(KUBE_LINTER_WORKDIR).
-TOOLS_CLIENT_WORKDIR?=/work
+override TOOLS_CLIENT_WORKDIR := /work
 
 # -it when the recipe has a terminal, -i otherwise. The ansible family needs
 # stdin: `--ask-become-pass` prompts, and a prompt on /dev/null is an error

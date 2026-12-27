@@ -28,6 +28,9 @@ class TaskCommand(CommandBase):
         return subject.replace("\n", " ").replace("\r", "")[:200]
 
     def create_pull_request(self, repo, branch, task_id, title, base="main"):
+        if not self._feature_enabled("pull_requests"):
+            log("task: pull request creation disabled by shoggoth.json")
+            return None
         self.gitea.ensure_pull_requests_enabled(repo)
         slave_user = params.shoggoth_slave_user
         review_user = params.shoggoth_review_user
@@ -219,8 +222,13 @@ class TaskCommand(CommandBase):
             for url in pr_urls:
                 print(f"Pull request created: {url}")
         elif pushed:
-            redmine_update_args = ["--note",
-                                   f"Changes pushed to branch {shoggoth_branch} but MR creation failed"]
+            if self._feature_enabled("pull_requests"):
+                note = (f"Changes pushed to branch {shoggoth_branch} "
+                        "but MR creation failed")
+            else:
+                note = (f"Changes pushed to branch {shoggoth_branch}; "
+                        "pull request creation disabled by shoggoth.json")
+            redmine_update_args = ["--note", note]
         else:
             redmine_update_args = ["--status", "Feedback",
                                    "--note", "Reverted to Feedback: agent produced no source code changes"]

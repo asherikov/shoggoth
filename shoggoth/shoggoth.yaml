@@ -46,14 +46,16 @@ network:
     hostPort: "80"
 
 ai:
+  defaultProvider: stepfun
   defaultModel: openai/step-5
-  defaultApi: https://api.stepfun.ai/step_plan/v1/
-  # Path to the token FILE inside the openbao-init Job container, not to a K8s
-  # Secret. The Job mounts the host's synced copy of shoggoth/data/private at
+  # Paths to token FILEs inside the openbao-init Job container, not to K8s
+  # Secrets. The Job mounts the host's synced copy of shoggoth/data/private at
   # /shoggoth/private (chart/templates/openbao.yaml), and openbao-bootstrap
-  # reads this file on every run and mirrors it into OpenBao's
-  # ai/default-token, which the ai-default-token ExternalSecret then projects.
-  defaultTokenFileRef: /shoggoth/private/ai-default-token.txt
+  # reads each file on every run and mirrors it into OpenBao's
+  # ai/<provider>-token, which the matching ExternalSecret then projects.
+  providers:
+    stepfun:
+      tokenFileRef: /shoggoth/private/stepfun-token.txt
 
 workflow:
   # Per-prompt wall-clock cap, in seconds. Default 1200 (20 min); raise it for

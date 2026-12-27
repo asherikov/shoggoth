@@ -11,6 +11,11 @@ from .k8s import K8s
 from .util import die, log, normalize_for_branch
 from .state import params, secrets_store
 
+
+class RedmineLookupUnavailable(Exception):
+    pass
+
+
 class Redmine(HttpApiClient):
     def __init__(self, k8s=None, read_tokens=True):
         server = params.redmine_server
@@ -275,10 +280,13 @@ class Redmine(HttpApiClient):
             die(f"unknown Redmine status: {name}")
         return status_id
 
-    def match_project(self, normalized):
+    def match_project(self, normalized, allow_unavailable=False):
         if self._projects is None:
             data = self.get("projects.json", params={"limit": 100})
             if data is None:
+                if allow_unavailable:
+                    raise RedmineLookupUnavailable(
+                        "failed to list redmine projects")
                 die("failed to list redmine projects")
             self._projects = data.get("projects", [])
 
@@ -289,16 +297,24 @@ class Redmine(HttpApiClient):
                 return proj
         return None
 
-    def identify_project_from_branch(self, branch, repo_full):
+    def identify_project_from_branch(self, branch, repo_full,
+                                     fallback_to_repo=True,
+                                     allow_unavailable=False):
         if branch and "/" in branch:
             branch_prefix = branch.split("/", 1)[0]
             normalized = normalize_for_branch(branch_prefix)
-            proj = self.match_project(normalized)
+            try:
+                proj = self.match_project(
+                    normalized, allow_unavailable=allow_unavailable)
+            except RedmineLookupUnavailable:
+                if not allow_unavailable:
+                    raise
+                proj = None
             if proj:
                 identifier = proj.get("identifier", "")
                 if identifier:
                     return identifier
-        if repo_full:
+        if fallback_to_repo and repo_full:
             repo_name = repo_full.split("/")[-1] if "/" in repo_full else repo_full
             return re.sub(r"\.git$", "", repo_name)
         return None
@@ -310,9 +326,12 @@ class Redmine(HttpApiClient):
             die(f"failed to get redmine issue #{task_id}")
         return data.get("issue", data)
 
-    def get_project_repo(self, project_id, domain):
+    def get_project_repo(self, project_id, domain, allow_unavailable=False):
         data = self.get(f"projects/{project_id}.json")
         if data is None:
+            if allow_unavailable:
+                raise RedmineLookupUnavailable(
+                    "failed to fetch redmine project info")
             die("failed to fetch redmine project info")
         project_info = data.get("project", data)
 

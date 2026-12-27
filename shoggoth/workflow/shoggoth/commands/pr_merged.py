@@ -99,7 +99,8 @@ class PrMergedCommand(CommandBase):
         )
 
         rc = self.agent.prompt_with_retry(prompt,
-                                          retry_label="pr-merged-consolidate")
+                                          retry_label="pr-merged-consolidate",
+                                          timeout=self._agent_timeout())
         if rc != 0:
             die(f"pr-merged: qwen agent exited with code {rc}")
 

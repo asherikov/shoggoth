@@ -7,11 +7,11 @@ import secrets as _secrets
 import sys
 import time
 
-from ..util import die, log, run
+from ..util import decode_payload, die, log, run
 from .base import CommandBase
 from ..project import ProjectResolver
 from ..state import params
-from ..workspace import REPO_TYPE_WORKSPACE
+from ..workspace import REPO_TYPE_WORKSPACE, repo_key_for_url
 from . import slash_commands
 
 
@@ -75,11 +75,9 @@ class DispatchCommand(CommandBase):
     worker step -- a separate pod that does the heavy lifting (git
     clone, agent run, git push) -- is actually needed.
 
-    For most commands this is a near-pass-through -- the same
-    validation runs here so we can ``sys.exit(0)`` before spending
-    5-10s booting the agent image. The worker keeps the same checks
-    as defence-in-depth in case the state changes between dispatch
-    and worker start.
+    Actionable worker commands pass through here. The worker
+    repeats its own checks as defence in depth in case state changes
+    between dispatch and worker start.
 
     The dispatcher also writes two argo workflow outputs read by
     the DAG's `worker` step:
@@ -260,10 +258,17 @@ class DispatchCommand(CommandBase):
         """Validate the CI workflow_run payload before booting
         the worker.
 
-        Mirrors the worker's ``CiFailureCommand.execute`` first
-        three lines: ``conclusion`` must be ``"failure"``. The
-        worker keeps its own copy (defence-in-depth).
+        Mirrors the worker's ``CiFailureCommand.execute`` gates:
+        repair branches are ignored and ``conclusion`` must be
+        ``"failure"``. The worker keeps its own copy
+        (defence-in-depth).
         """
+        branch = self.gitea.get_ci_branch()
+        if branch.startswith("ci-failure/"):
+            log("dispatch: ci-failure: ignoring repair branch "
+                f"{branch!r}; exiting 0 (not actionable)")
+            self._emit_output("should_run_worker", "false")
+            sys.exit(0)
         conclusion = self.gitea.get_ci_conclusion()
         log(f"dispatch: ci-failure: conclusion={conclusion!r}")
         if conclusion != "failure":
@@ -271,41 +276,97 @@ class DispatchCommand(CommandBase):
                 "exiting 0 (not actionable)")
             self._emit_output("should_run_worker", "false")
             sys.exit(0)
+        resolver = ProjectResolver(self.gitea, self.redmine,
+                                   params.shoggoth_domain)
+        manifest = resolver.manifest_for_ci_branch(
+            branch, self.gitea.get_repo_full_name())
+        if not manifest.get("features", {}).get("ci_failures", True):
+            log("dispatch: ci-failure: disabled by shoggoth.json; "
+                "exiting 0 (not actionable)")
+            self._emit_output("should_run_worker", "false")
+            return
         self._emit_output("should_run_worker", "true")
 
     def _handle_pr_update(self):
         """Route a pr-update event by comment body shape.
 
-        The ``gitea-pr-update`` binding now subscribes to all
-        three Gitea event classes (review, review_request,
-        comment) and its selector is a pure cheap pre-filter
-        (drop dismissed/deleted/slave-authored). Slash-command
-        body-shape routing for ``/sandbox`` and ``/help``
-        happens here so the dispatcher's pod is the only
-        place that inspects the body:
+        The ``gitea-pr-update`` binding subscribes to review,
+        review_request and comment events. Created comment bodies are
+        parsed as complete slash-command sequences:
 
-          * ``/sandbox [distro]`` -> ``_handle_sandbox`` (worker skipped,
-            dispatcher kubectl-applies the sandbox pod and
-            posts the URL).
-          * ``/help`` -> ``_handle_help`` (worker skipped,
-            dispatcher posts the static catalog).
-          * Everything else (reviews, review_requests, plain
-            comments, ``/do`` / ``/review`` / ``/squash`` /
-            ``/rebase``) -> pass-through. The remaining
-            per-event validation lives in the worker
-            because it depends on Gitea state at the moment
-            the worker runs.
+          * Every command in a dispatcher-owned sequence (``/sandbox``,
+            ``/help``) runs in body order; the worker is skipped.
+          * Every command in a worker-owned sequence (``/do``, ``/review``,
+            ``/squash``, ``/rebase`` or ``/drop``) -> pass-through.
+          * Mixed dispatcher/worker sequences and unsupported commands
+            are ignored without starting either side.
+          * ``review_requested`` -> pass-through for the automatic
+            review flow.
+          * ``submitted`` or ``reviewed`` with a review -> pass-through
+            for ``/do`` commands in the submitted review's comments.
+          * Everything else -> ignored without starting the worker.
+
+        The manifest's ``pull_requests`` feature gate applies before
+        either owner runs.
         """
-        # Non-comment events (review / review_request) have
-        # no ``comment`` field; the helper returns ``None``
-        # and we fall through to pass-through.
-        slash = self._detect_slash_command_from_body()
-        if slash == "sandbox":
-            self._handle_sandbox()
+        # Only created comments can carry slash commands. This gate
+        # must precede dispatcher-owned handlers so edited or deleted
+        # ``/help`` and ``/sandbox`` comments remain inert.
+        payload = self.gitea._payload
+        comment = payload.get("comment") or None
+        if comment is not None and payload.get("action") != "created":
+            log("dispatch: pr-update: ignoring comment action "
+                f"{payload.get('action')!r}")
+            self._emit_output("should_run_worker", "false")
             return
-        if slash == "help":
-            self._handle_help()
+
+        sequence = self._slash_command_sequence_from_body()
+        dispatcher_sequence = False
+        if comment is None:
+            if payload.get("action") == "review_requested":
+                pass
+            elif (payload.get("action") in ("submitted", "reviewed")
+                  and payload.get("review")):
+                pass
+            else:
+                log("dispatch: pr-update: ignoring non-comment event")
+                self._emit_output("should_run_worker", "false")
+                return
+        elif sequence is None:
+            log("dispatch: pr-update: ignoring non-command comment")
+            self._emit_output("should_run_worker", "false")
             return
+        else:
+            handlers = {cmd.name: cmd.handler
+                        for cmd in slash_commands.SUPPORTED_COMMANDS}
+            owners = {handlers[name] for name, _ in sequence}
+            if owners == {"dispatcher"}:
+                dispatcher_sequence = True
+            elif owners != {"worker"}:
+                log("dispatch: pr-update: ignoring mixed dispatcher/worker "
+                    "command sequence")
+                self._emit_output("should_run_worker", "false")
+                return
+
+        repo_full_name = self.gitea.get_repo_full_name()
+        resolver = ProjectResolver(self.gitea, self.redmine,
+                                   params.shoggoth_domain)
+        manifest = resolver.manifest_for_branch(
+            self.gitea.get_pr_branch(), repo_full_name)
+        if not manifest.get("features", {}).get("pull_requests", True):
+            log("dispatch: pr-update: disabled by shoggoth.json; "
+                "exiting 0 (not actionable)")
+            self._emit_output("should_run_worker", "false")
+            return
+
+        if dispatcher_sequence:
+            for name, body in sequence:
+                if name == "sandbox":
+                    self._handle_sandbox(body)
+                else:
+                    self._handle_help()
+            return
+
         log("dispatch: pr-update: pass-through")
         self._emit_output("should_run_worker", "true")
 
@@ -368,6 +429,22 @@ class DispatchCommand(CommandBase):
             f"handing to worker (read-only dispatch)")
         self._emit_output("should_run_worker", "true")
 
+    def _slash_command_sequence_from_body(self):
+        comment = self.gitea._payload.get("comment") or {}
+        body = (comment.get("body") or "").strip()
+        bodies = slash_commands.slash_command_bodies(body)
+        if bodies is None:
+            return None
+        handlers = {cmd.name: cmd.handler
+                    for cmd in slash_commands.SUPPORTED_COMMANDS}
+        sequence = []
+        for command_body in bodies:
+            name = command_body.split(None, 1)[0][1:]
+            if name not in handlers:
+                return None
+            sequence.append((name, command_body))
+        return sequence
+
     def _detect_slash_command_from_body(self):
         """Return ``"sandbox"`` / ``"help"`` / ``None``.
 
@@ -384,15 +461,13 @@ class DispatchCommand(CommandBase):
         Body is trimmed before parsing so leading / trailing
         whitespace doesn't silently break command detection —
         a user who types ``"/help "`` (with a trailing space)
-        still triggers the help post.
+        still triggers the help post. Multi-line sequences return
+        ``None``; ``_handle_pr_update`` routes those separately.
         """
-        comment = self.gitea._payload.get("comment") or {}
-        body = (comment.get("body") or "").strip()
-        parts = body.split()
-        if parts and parts[0] == "/sandbox":
-            return "sandbox"
-        if body == "/help":
-            return "help"
+        sequence = self._slash_command_sequence_from_body()
+        if sequence and len(sequence) == 1 and sequence[0][0] in (
+                "sandbox", "help"):
+            return sequence[0][0]
         return None
 
     def _handle_help(self):
@@ -471,7 +546,7 @@ class DispatchCommand(CommandBase):
         # ``slave:noble`` image pull on a cold cache.
         self._emit_output("should_run_worker", "false")
 
-    def _handle_sandbox(self):
+    def _handle_sandbox(self, command_body=None):
         """Launch a per-request sandbox pod + Service and post its URL.
 
         Triggered by a ``/sandbox [distro]`` PR comment. The dispatcher
@@ -527,14 +602,14 @@ class DispatchCommand(CommandBase):
         # parameter resolution fails even though the dispatcher did
         # its job (and reported the failure).
         try:
-            self._handle_sandbox_inner()
+            self._handle_sandbox_inner(command_body)
         finally:
             self._emit_output("should_run_worker", "false")
 
-    def _handle_sandbox_inner(self):
+    def _handle_sandbox_inner(self, command_body=None):
         log("dispatch: sandbox: launching per-request sandbox pod")
         try:
-            distro = self._sandbox_distro_from_body()
+            distro = self._sandbox_distro_from_body(command_body)
             sandbox_id = self._sandbox_id()
             sandbox_url = self._sandbox_url_for(sandbox_id)
             # PR-comment repo (base) -- this is where the
@@ -696,7 +771,7 @@ class DispatchCommand(CommandBase):
             self._emit_output("should_run_worker", "false")
 
     def _handle_shoggoth_sandbox_inner(self):
-        event = json.loads(os.environ["ZULIP_PAYLOAD"])
+        event = decode_payload(os.environ["ZULIP_PAYLOAD"])
         message = event["message"]
         parts = message["content"].strip().split()
         if len(parts) != 2 or parts[0] != "/sandbox":
@@ -811,10 +886,11 @@ class DispatchCommand(CommandBase):
     # image pull) have happened -- so it explains nothing.
     SANDBOX_WAIT_POLL_S = 30
 
-    def _sandbox_distro_from_body(self):
-        comment = (self.gitea._payload or {}).get("comment") or {}
-        return self._parse_sandbox_distro(
-            (comment.get("body") or "").split())
+    def _sandbox_distro_from_body(self, command_body=None):
+        if command_body is None:
+            comment = (self.gitea._payload or {}).get("comment") or {}
+            command_body = comment.get("body") or ""
+        return self._parse_sandbox_distro(command_body.split())
 
     def _parse_sandbox_distro(self, parts):
         if len(parts) > 2:
@@ -922,11 +998,12 @@ class DispatchCommand(CommandBase):
             # The PR is against a sub-repository of the workspace:
             # the PR's repository is the sub-repository to check the
             # head ref out in.
-            name = pr_repo.rsplit("/", 1)[-1]
-            if name in self._workspace_sub_repos(project_repo):
+            key = repo_key_for_url(
+                self.gitea.get_file(project_repo, ".repos"), pr_repo)
+            if key:
                 log(f"dispatch: sandbox: PR is against sub-repo "
                     f"{pr_repo}")
-                return name
+                return key
             log(f"dispatch: sandbox: PR repo {pr_repo} is not a "
                 f"sub-repo of {project_repo}; checking out at the "
                 f"workspace level")
@@ -940,25 +1017,6 @@ class DispatchCommand(CommandBase):
             log(f"dispatch: sandbox: PR touches {len(prefixes)} "
                 f"sub-repos, checking out at the workspace level")
         return ""
-
-    def _workspace_sub_repos(self, project_repo):
-        """Directory names the workspace's repository list names.
-
-        The list's keys are the checkout directories -- ``name:``, or
-        ``path/name:`` for a nested one -- and the last path
-        component of a key identifies the repository it names.
-        """
-        content = self.gitea.get_file(project_repo, ".repos")
-        if not content:
-            return set()
-        names = set()
-        for line in content.splitlines():
-            if not line.startswith("    ") or line.startswith("     "):
-                continue
-            key = line.strip()
-            if key.endswith(":") and " " not in key:
-                names.add(key[:-1].rsplit("/", 1)[-1])
-        return names
 
     def _apply_sandbox_pod(self, sandbox_id, project_repo=None, repo_type="",
                            pr_branch="", pr_number=None, sub_repo="",

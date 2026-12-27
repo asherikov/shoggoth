@@ -2,14 +2,20 @@
   templates/litellm.yaml — LiteLLM proxy + its rendered-config pipeline.
 
   The `litellm-templates` ConfigMap ships the *template* form of config.yaml.
-  `${OLLAMA_CLOUD_TOKEN}`, `${GITEA_SLAVE_TOKEN}` and `${CRAWL4AI_API_TOKEN}`
-  stay literal and are expanded at *pod* runtime by the render-config
-  init container's inline envsubst; nothing expands them on the way through
-  Helm, because there is no envsubst pass over the rendered manifests. The
-  SHOGGOTH_AI_DEFAULT_* vars are not in that class: they are .Values.ai.*,
-  filled by Helm at render time.
+  `${GITEA_SLAVE_TOKEN}` and `${CRAWL4AI_API_TOKEN}` stay literal and are
+  expanded at *pod* runtime by the render-config init container's inline
+  envsubst; nothing expands them on the way through Helm, because there is
+  no envsubst pass over the rendered manifests. Provider credentials use
+  LiteLLM environment references. Provider API bases, the default provider
+  and the default model are `.Values.ai.*`, filled by Helm at render time.
 */}}
 {{- if (include "shoggoth.isServiceEnabled" (list . "litellm")) }}
+{{- $ai := include "shoggoth.aiConfig" . | fromJson }}
+{{- $defaultProviderName := required "ai.defaultProvider is required" $ai.defaultProvider }}
+{{- $defaultProvider := index $ai.providers $defaultProviderName }}
+{{- if not $defaultProvider }}
+{{- fail (printf "ai.defaultProvider %q does not name an entry under ai.providers" $defaultProviderName) }}
+{{- end }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -75,8 +81,15 @@ spec:
         app.kubernetes.io/component: litellm
         shoggoth.io/group: ai
         shoggoth.io/exposure: vpn
+      {{- $reloadSecrets := list "gitea-slave-token" }}
+      {{- range $name, $provider := $ai.providers }}
+      {{- if $provider.tokenFileRef }}
+      {{- $reloadSecrets = append $reloadSecrets (printf "ai-%s-token" $name) }}
+      {{- end }}
+      {{- end }}
+      {{- $reloadSecrets = append $reloadSecrets "crawl4ai-token" }}
       annotations:
-        secret.reloader.stakater.com/reload: gitea-slave-token,ai-default-token,crawl4ai-token
+        secret.reloader.stakater.com/reload: {{ join "," $reloadSecrets }}
     spec:
       {{- include "shoggoth.podDnsConfig" . | nindent 6 }}
       initContainers:
@@ -84,11 +97,6 @@ spec:
         image: asherikov/shoggoth_tools:host
         imagePullPolicy: IfNotPresent
         env:
-        - name: OLLAMA_CLOUD_TOKEN
-          valueFrom:
-            secretKeyRef:
-              name: ai-default-token
-              key: token
         - name: GITEA_SLAVE_TOKEN
           valueFrom:
             secretKeyRef:
@@ -105,7 +113,7 @@ spec:
         args:
         - |
           set -euo pipefail
-          exec envsubst '${OLLAMA_CLOUD_TOKEN}${GITEA_SLAVE_TOKEN}${CRAWL4AI_API_TOKEN}' \
+          exec envsubst '${GITEA_SLAVE_TOKEN}${CRAWL4AI_API_TOKEN}' \
             < /templates/config.yaml > /rendered/config.yaml
         resources:
           requests:
@@ -130,13 +138,12 @@ spec:
         - |
           set -euo pipefail
           NS="{{ .Release.Namespace }}"
-          # The K8s Secrets this pod needs (ai-default-token,
-          # gitea-slave-token, crawl4ai-token) are mounted natively —
-          # the render-config init container resolves each through
-          # secretKeyRef, so the kubelet holds that container until
-          # they exist. Only the
-          # headroom Service readiness below has no native equivalent,
-          # so it is the only thing left to poll for.
+          # The K8s Secrets this pod needs (configured AI provider tokens,
+          # gitea-slave-token, crawl4ai-token) are mounted natively.
+          # render-config carries the Gitea and Crawl4AI references; the main
+          # container carries the provider references. Only the headroom
+          # Service readiness below has no native equivalent, so it is the
+          # only thing left to poll for.
           # Block until the headroom Service has at least one
           # ready endpoint subset (i.e. the headroom pod's
           # readinessProbe is passing). Without this the
@@ -192,6 +199,17 @@ spec:
         - --port
         - '80'
         env:
+        {{- range $name, $provider := $ai.providers }}
+        - name: {{ printf "%s_TOKEN" (regexReplaceAll "[^A-Za-z0-9]" $name "_" | upper) }}
+          {{- if $provider.tokenFileRef }}
+          valueFrom:
+            secretKeyRef:
+              name: ai-{{ $name }}-token
+              key: token
+          {{- else }}
+          value: ""
+          {{- end }}
+        {{- end }}
         - name: OTEL_SERVICE_NAME
           value: litellm
         - name: OTEL_EXPORTER_OTLP_ENDPOINT
@@ -322,11 +340,9 @@ metadata:
     shoggoth.io/exposure: vpn
 rules:
 # No `secrets` rule and no `externalsecrets` rule: the secrets this pod
-# needs (ai-default-token, gitea-slave-token, crawl4ai-token) are
-# resolved by the kubelet itself — render-config declares non-optional
-# `secretKeyRef`s, so the kubelet refuses to start that init container
-# until the Secrets and their keys exist, with no API read and therefore
-# no RBAC needed.
+# needs (configured AI provider tokens, gitea-slave-token, crawl4ai-token)
+# are resolved by the kubelet itself through `secretKeyRef`, with no API
+# read and therefore no RBAC needed.
 # `wait_for_service_endpoints` (see the wait-bootstrap init container
 # in this Deployment) polls `kubectl get services/endpoints` to block
 # the main litellm container until the headroom Service has at least
@@ -403,17 +419,19 @@ data:
         - model_name: "shoggoth-default"
           litellm_params:
               model: "{{ .Values.ai.defaultModel }}"
-              api_base: {{ .Values.ai.defaultApi }}
-              api_key: "${OLLAMA_CLOUD_TOKEN}"
+              api_base: {{ $defaultProvider.apiBase }}
+              api_key: {{ printf "os.environ/%s_TOKEN" (regexReplaceAll "[^A-Za-z0-9]" $defaultProviderName "_" | upper) | quote }}
           model_info:
               supports_function_calling: true
-        - model_name: "*"
+        {{- range $name, $provider := $ai.providers }}
+        - model_name: {{ printf "%s/*" $name | quote }}
           litellm_params:
               model: "openai/*"
-              api_base: {{ .Values.ai.defaultApi }}
-              api_key: "${OLLAMA_CLOUD_TOKEN}"
+              api_base: {{ $provider.apiBase }}
+              api_key: {{ printf "os.environ/%s_TOKEN" (regexReplaceAll "[^A-Za-z0-9]" $name "_" | upper) | quote }}
           model_info:
               supports_function_calling: true
+        {{- end }}
     litellm_settings:
         callbacks:
             - prometheus

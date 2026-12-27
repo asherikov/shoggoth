@@ -97,9 +97,10 @@ plus their `*-bootstrap-wait` Role:
   the poll stays; the Role grants `services` / `endpoints` `get` and `pods`
   `list` (the latter only for the failure-path diagnostics). The init
   containers are ordered so that `render-config` — which carries the native
-  `secretKeyRef` dependency on `ai-default-token` and `gitea-slave-token` —
-  runs first, so the poll's 300 s budget only starts once those Secrets
-  exist.
+  `secretKeyRef` dependencies on `gitea-slave-token` and
+  `crawl4ai-token` — runs first, so the poll's 300 s budget only starts once
+  those Secrets exist. AI provider token dependencies are declared on the
+  main LiteLLM container.
 - the per-template Argo `podSpecPatch` — on command-handler's worker-step
   and slave-test's check, the templates whose containers run git —
   waits for ExternalSecrets to reach

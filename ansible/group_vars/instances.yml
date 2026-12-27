@@ -91,10 +91,10 @@ shoggoth_host_paths:
     src: data/dockerfiles
   # `dst: private` is the name the CHART mounts, not the repo path: openbao.yaml
   # mounts /var/lib/rancher/k3s/storage/<instance>/private at /shoggoth/private
-  # in the openbao-init Job, and `.Values.ai.defaultTokenFileRef` points inside
-  # that container path. Renaming `dst` would move the secrets somewhere the
-  # mount does not reach, and the bootstrap would silently seed a random token
-  # instead of reading the file. The repo-side source lives under data/.
+  # in the openbao-init Job, and `.Values.ai.providers.*.tokenFileRef` point
+  # inside that container path. Renaming `dst` would move the secrets somewhere
+  # the mount does not reach, and the bootstrap would fail before reading the
+  # files. The repo-side source lives under data/.
   - dst: private
     src: data/private
 
