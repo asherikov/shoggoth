@@ -5,7 +5,7 @@ import shutil
 import sys
 import uuid
 
-from .git import Git
+from .git import Git, WsHandler
 from .project import (
     ProjectResolver,
     agent_context,
@@ -14,11 +14,10 @@ from .project import (
     read_manifest,
     repo_type_from_manifest,
 )
-from .util import die, log, normalize_for_branch
+from .util import ci_source_branch, die, log, normalize_for_branch
 from .workspace import (
     REPO_TYPE_WORKSPACE,
     materialize,
-    repo_key_for_url,
 )
 from .state import params
 
@@ -66,8 +65,9 @@ class Shoggoth:
         if args.command == "pr-merged":
             self.checkout_branch = None
         self.task_subject = ""
-        if "/" in self.working_branch:
-            self.task_subject = self.working_branch.split("/", 1)[1]
+        source_branch = ci_source_branch(self.working_branch)
+        if "/" in source_branch:
+            self.task_subject = source_branch.split("/", 1)[1]
         if args.command == "ci-failure":
             resolver = ProjectResolver(gitea, redmine, self.domain)
             self.project = resolver.project_for_ci_branch(
@@ -75,7 +75,9 @@ class Shoggoth:
         else:
             self.project = redmine.identify_project_from_branch(
                 self.working_branch, self.working_repo)
-        log(f"identify_project: repo={self.working_repo} branch={self.working_branch} project={self.project}")
+        log(f"identify_project: repo={self.working_repo} "
+            f"branch={self.working_branch} source_branch={source_branch} "
+            f"project={self.project}")
 
     def _check_task_actionable(self, task, redmine):
         task_id = task.get("id")
@@ -107,6 +109,11 @@ class Shoggoth:
                 self.project, self.working_repo,
                 fallback_to_working_repo=fallback_to_working_repo))
         if not self.project_repo:
+            log(f"identify_project_repo: no repository resolved "
+                f"project={self.project!r} repo={self.working_repo!r} "
+                f"fallback_to_working_repo={fallback_to_working_repo} "
+                f"project_repo={self.project_repo!r} "
+                f"clone_url={self.clone_url!r}")
             die(f"could not find redmine project for '{self.project}'")
         log(f"identify_project_repo: project_repo={self.project_repo} "
             f"clone_url={self.clone_url}")
@@ -402,11 +409,10 @@ class Shoggoth:
     def _workspace_repo_dir(self, repo_full):
         if repo_full == self.project_repo:
             return self.repo_dir
-        content = self.gitea.get_file(self.project_repo, ".repos")
-        key = repo_key_for_url(content, repo_full)
+        key = WsHandler(self.repo_dir).repo_key_for_url(repo_full)
         if not key:
-            die(f"repository {repo_full} is not listed in "
-                f"{self.project_repo}/.repos")
+            die(f"repository {repo_full} is not listed in the workspace "
+                "repository list")
         root = os.path.realpath(self.repo_dir)
         path = os.path.realpath(os.path.join(root, key))
         if os.path.commonpath([root, path]) != root:

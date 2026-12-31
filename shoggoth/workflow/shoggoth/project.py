@@ -8,7 +8,7 @@ import math
 import os
 import re
 
-from .util import die, log, normalize_for_branch
+from .util import ci_source_branch, die, log, normalize_for_branch
 from .redmine import RedmineLookupUnavailable
 from .workspace import REPO_TYPE_PLAIN, REPO_TYPE_WORKSPACE
 
@@ -89,13 +89,22 @@ class ProjectResolver:
 
     def project_for_ci_branch(self, branch, repo_full):
         """Resolve a CI project from its branch or repository."""
+        source_branch = ci_source_branch(branch)
+        log(f"project_for_ci_branch: branch={branch!r} repo={repo_full!r} "
+            f"source_branch={source_branch!r}")
         project = self.redmine.identify_project_from_branch(
             branch, repo_full, fallback_to_repo=False,
             allow_unavailable=True)
         if project:
+            log(f"project_for_ci_branch: matched project={project!r} "
+                "from source branch")
             return project
-        return self.redmine.identify_project_from_branch(
+        log("project_for_ci_branch: no project matched source branch; "
+            "falling back to repository name")
+        project = self.redmine.identify_project_from_branch(
             branch, repo_full, allow_unavailable=True)
+        log(f"project_for_ci_branch: resolved project={project!r}")
+        return project
 
     def manifest_for_ci_branch(self, branch, repo_full):
         repo_manifest = read_manifest(self.gitea, repo_full)
@@ -115,6 +124,9 @@ class ProjectResolver:
             proj = self.redmine.match_project(
                 normalized, allow_unavailable=allow_unavailable)
             if not proj:
+                log(f"project: no Redmine project matched "
+                    f"normalized={normalized!r} "
+                    f"allow_unavailable={allow_unavailable}")
                 return None, None
             project_id = proj.get("id")
             log(f"project: redmine project_id={project_id}")
@@ -124,6 +136,8 @@ class ProjectResolver:
         except RedmineLookupUnavailable:
             if not allow_unavailable:
                 raise
+            log(f"project: Redmine lookup unavailable for "
+                f"normalized={normalized!r}; treating as unmatched")
             return None, None
         if project_repo:
             clone_url = self._clone_url(project_repo)
@@ -146,6 +160,7 @@ class ProjectResolver:
 
     def manifest_for_branch(self, branch, repo_full):
         """Load the project manifest that governs a repository branch."""
+        log(f"manifest_for_branch: branch={branch!r} repo={repo_full!r}")
         repo_manifest = read_manifest(self.gitea, repo_full)
         project = None
         if not workspace_repo(repo_manifest):

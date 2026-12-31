@@ -19,6 +19,7 @@ make start SERVICE=gitea
 make stop SERVICE=gitea
 make control_setup     # fetch the kubeconfig
 make host_install_nixos  # render the NixOS host config and deploy it (host-level)
+make console_install_nixos  # deploy host console blanking independently
 make drop_image_tag IMAGE=library/nginx TAG=latest
 make k3s_clear_endpoints K3S_STALE_IPS=192.0.2.111   # host-level: stops k3s
 make k3s_reconcile_endpoint                          # host-level: keeps configured node IP
@@ -26,8 +27,9 @@ make ansible_lint      # offline: syntax, inventory, group_vars
 make ansible_check     # --check --diff over every play, needs the host
 ```
 
-`make up`, `make purge`, `make host_install_nixos`, `make k3s_clear_endpoints`
-and `make k3s_reconcile_endpoint` prompt for the become password, because they
+`make up`, `make purge`, `make host_install_nixos`,
+`make console_install_nixos`, `make k3s_clear_endpoints` and
+`make k3s_reconcile_endpoint` prompt for the become password, because they
 pass `--ask-become-pass`; the container is started with `-it` so the prompt has
 a terminal to read from.
 
@@ -55,7 +57,8 @@ checks for a current context first.
 
 The host is configured by the NixOS module, and `host.yml` is the play that
 renders and deploys it (`host_install_nixos`) — see "The host-OS contract"
-below.
+below. Host-wide console blanking lives in `console-blanking.nix` and is
+deployed independently by `console.yml` (`console_install_nixos`).
 
 ### The dry run is not a rehearsal
 
@@ -186,6 +189,10 @@ module stays the source of truth, and the play renders it with the instance's
 values, deploys it to `/etc/nixos` and rebuilds, configuring nothing on its own.
 After the rebuild it reconciles k3s's persisted master leases with
 `identity.k3sNodeIp`, removing leases left by previous node addresses.
+
+`console-blanking.nix` follows the same manual-import contract, but
+`console.yml` deploys and rebuilds it independently of the Shoggoth instance
+module. Add `./console-blanking.nix` to `/etc/nixos/configuration.nix` once.
 
 ## Decisions that keep a future host-OS migration cheap
 

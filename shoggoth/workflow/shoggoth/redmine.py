@@ -8,7 +8,7 @@ from urllib.error import URLError, HTTPError
 
 from .http import HttpApiClient
 from .k8s import K8s
-from .util import die, log, normalize_for_branch
+from .util import ci_source_branch, die, log, normalize_for_branch
 from .state import params, secrets_store
 
 
@@ -281,42 +281,72 @@ class Redmine(HttpApiClient):
         return status_id
 
     def match_project(self, normalized, allow_unavailable=False):
+        log(f"match_project: normalized={normalized!r} "
+            f"allow_unavailable={allow_unavailable}")
         if self._projects is None:
             data = self.get("projects.json", params={"limit": 100})
             if data is None:
+                log("match_project: failed to list Redmine projects")
                 if allow_unavailable:
                     raise RedmineLookupUnavailable(
                         "failed to list redmine projects")
                 die("failed to list redmine projects")
             self._projects = data.get("projects", [])
 
+        log(f"match_project: checking {len(self._projects)} Redmine projects")
         for proj in self._projects:
             identifier = proj.get("identifier", "")
             name = proj.get("name", "")
             if identifier == normalized or normalize_for_branch(name) == normalized:
                 return proj
+        log(f"match_project: no project matched normalized={normalized!r}")
         return None
 
     def identify_project_from_branch(self, branch, repo_full,
                                      fallback_to_repo=True,
                                      allow_unavailable=False):
-        if branch and "/" in branch:
-            branch_prefix = branch.split("/", 1)[0]
+        source_branch = ci_source_branch(branch)
+        log(f"identify_project_from_branch: branch={branch!r} "
+            f"source_branch={source_branch!r} repo={repo_full!r} "
+            f"fallback_to_repo={fallback_to_repo} "
+            f"allow_unavailable={allow_unavailable}")
+        if source_branch and "/" in source_branch:
+            branch_prefix = source_branch.split("/", 1)[0]
             normalized = normalize_for_branch(branch_prefix)
+            log("identify_project_from_branch: "
+                f"branch_prefix={branch_prefix!r} normalized={normalized!r}")
             try:
                 proj = self.match_project(
                     normalized, allow_unavailable=allow_unavailable)
             except RedmineLookupUnavailable:
                 if not allow_unavailable:
                     raise
+                log("identify_project_from_branch: Redmine lookup "
+                    "unavailable; treating branch prefix as unmatched")
                 proj = None
             if proj:
                 identifier = proj.get("identifier", "")
                 if identifier:
+                    log("identify_project_from_branch: "
+                        f"matched redmine project={identifier!r} "
+                        f"name={proj.get('name', '')!r}")
                     return identifier
+                log("identify_project_from_branch: matched Redmine project "
+                    "has no identifier; treating as unmatched")
+            log("identify_project_from_branch: no Redmine project matched "
+                "branch prefix")
+        elif source_branch:
+            log("identify_project_from_branch: branch has no project prefix")
+        else:
+            log("identify_project_from_branch: source branch is empty")
         if fallback_to_repo and repo_full:
             repo_name = repo_full.split("/")[-1] if "/" in repo_full else repo_full
-            return re.sub(r"\.git$", "", repo_name)
+            project = re.sub(r"\.git$", "", repo_name)
+            log("identify_project_from_branch: "
+                f"falling back to repository name={project!r}")
+            return project
+        log("identify_project_from_branch: no project identified "
+            f"fallback_to_repo={fallback_to_repo} repo_full={repo_full!r}")
         return None
 
     def get_issue(self, task_id):
@@ -387,18 +417,29 @@ class Redmine(HttpApiClient):
         ``None`` when the branch names no task (no project, no
         matching subject, or the issue list is unreachable).
         """
-        if not branch or "/" not in branch:
+        source_branch = ci_source_branch(branch)
+        log(f"find_task_for_branch: branch={branch!r} "
+            f"source_branch={source_branch!r} repo={repo_full!r}")
+        if not source_branch or "/" not in source_branch:
+            log("find_task_for_branch: source branch has no project/topic shape")
             return None
-        project = self.identify_project_from_branch(branch, repo_full)
+        project = self.identify_project_from_branch(
+            source_branch, repo_full)
         if not project:
+            log("find_task_for_branch: no project identified")
             return None
         issues = self.list_issues(project)
         if issues is None:
+            log(f"find_task_for_branch: failed to list issues "
+                f"project={project!r}")
             return None
-        branch_subject = normalize_for_branch(branch.split("/", 1)[1])
+        branch_subject = normalize_for_branch(source_branch.split("/", 1)[1])
+        log(f"find_task_for_branch: project={project!r} "
+            f"subject={branch_subject!r} issues={len(issues)}")
         for issue in issues:
             if normalize_for_branch(issue.get("subject", "")) == branch_subject:
                 return issue
+        log("find_task_for_branch: no issue matched branch subject")
         return None
 
     def list_issues(self, project):

@@ -1,6 +1,9 @@
 """Part of the shoggoth workflow package; see the package __init__ for the module map."""
 import os
+import re
+import tempfile
 import time
+from urllib.parse import urlsplit
 
 from .util import die, log, run
 
@@ -326,8 +329,8 @@ class Git:
     # ----- push ----------------------------------------------------
 
     def push(self, remote, *refs, force_with_lease=False,
-             set_upstream=False, credential_helper=None,
-             dry_run=False, check=None):
+             force_with_lease_ref=None, set_upstream=False,
+             credential_helper=None, dry_run=False, check=None):
         """``git push [--force-with-lease] [-u] [--dry-run] <remote> <refs…>``
         (or ``-c credential.helper=… git push …`` when a helper
         is supplied). ``force_with_lease`` is the
@@ -338,7 +341,10 @@ class Git:
 
         ``refs`` is variadic. ``--tags`` is not handled here — tag
         pushes are rare and sufficiently different that they go
-        through ``raw()``.
+        through ``raw()``. ``force_with_lease_ref`` takes the explicit
+        ``<ref>:<expected-sha>`` form and takes precedence over
+        ``force_with_lease``; an empty expected SHA requires the ref
+        to be absent.
 
         ``dry_run`` adds ``--dry-run`` so the push is exercised
         end-to-end (server talks back, lease check runs) without
@@ -351,7 +357,9 @@ class Git:
             argv = self._argv("push")
         if dry_run:
             argv.append("--dry-run")
-        if force_with_lease:
+        if force_with_lease_ref is not None:
+            argv.append(f"--force-with-lease={force_with_lease_ref}")
+        elif force_with_lease:
             argv.append("--force-with-lease")
         if set_upstream:
             argv.append("-u")
@@ -469,12 +477,15 @@ class WsHandler:
     """Wrapper around the wshandler CLI (``wshandler -r <repo_dir> <args>``).
     """
 
-    def __init__(self, repo_dir):
+    def __init__(self, repo_dir=None):
         self.repo_dir = repo_dir
 
     def _cmd(self, args):
         """Build the ``wshandler -r <repo_dir> <args>`` command list."""
-        return ["wshandler", "-r", self.repo_dir] + list(args)
+        command = ["wshandler"]
+        if self.repo_dir is not None:
+            command += ["-r", self.repo_dir]
+        return command + list(args)
 
     def run(self, args, **kwargs):
         """Run an arbitrary ``wshandler`` command in the workspace.
@@ -484,9 +495,52 @@ class WsHandler:
         """
         return run(self._cmd(args), **kwargs)
 
-    def status(self, quiet=False):
+    def status(self, quiet=False, check=True):
         args = ["-q", "status"] if quiet else ["status"]
-        return run(self._cmd(args))
+        return run(self._cmd(args), check=check)
+
+    def repo_key_for_url(self, repo_full, list_content=None):
+        if list_content is not None and not list_content:
+            return None
+        if list_content is None:
+            status = self.status(quiet=True, check=False)
+        else:
+            with tempfile.TemporaryDirectory(
+                    prefix="shoggoth-ws-list-") as temp_dir:
+                list_path = os.path.join(temp_dir, ".repos")
+                with open(list_path, "w", encoding="utf-8") as list_file:
+                    list_file.write(list_content)
+                status = self.run(
+                    ["-l", list_path, "-q", "status"], check=False)
+        if status.returncode != 0:
+            die(f"wshandler status failed: {status.stderr}")
+
+        for line in status.stdout.splitlines():
+            parts = line.split()
+            if len(parts) < 4:
+                continue
+            key = parts[0]
+            url = parts[-1].rstrip("/")
+            if "://" in url:
+                url = urlsplit(url).path
+            else:
+                scp_match = re.match(r"(?:[^@/]+@)?[^:/]+:(.+)$", url)
+                if scp_match:
+                    url = scp_match.group(1)
+                url = url.split("?", 1)[0].split("#", 1)[0]
+            url = url.rstrip("/")
+            if url.endswith(".git"):
+                url = url[:-4]
+            if url != repo_full and not url.endswith("/" + repo_full):
+                continue
+            normalized = os.path.normpath(key)
+            if (os.path.isabs(key)
+                    or normalized in ("", ".", os.pardir)
+                    or normalized.startswith(os.pardir + os.sep)
+                    or "\0" in key):
+                continue
+            return key
+        return None
 
     def parse_modified_repos(self, status_output):
         """Extract modified sub-repo names from ``wshandler status`` output.

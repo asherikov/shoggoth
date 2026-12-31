@@ -5,8 +5,11 @@ import tempfile
 
 from ..git import Git, WsHandler
 from ..state import params
-from ..util import die, log
+from ..util import CI_FAILURE_BRANCH_PREFIX, ci_source_branch, die, log
 from .base import CommandBase
+
+
+CI_REPAIR_COMMIT_MARKER = "Resolves CI failure on"
 
 
 CI_RESULT_SCHEMA = {
@@ -33,24 +36,54 @@ class CiFailureCommand(CommandBase):
             return
         conclusion = self.gitea.get_ci_conclusion()
         log(f"ci-failure: conclusion={conclusion}")
+        ci_branch = self.shoggoth.working_branch
+        ci_repo = self.shoggoth.working_repo
+        ci_sha = self.gitea.get_ci_sha()
+        if conclusion == "success":
+            if not ci_branch.startswith(CI_FAILURE_BRANCH_PREFIX):
+                print(f"Ignoring successful CI for non-repair branch: "
+                      f"{ci_branch}")
+                return
+            self._merge_successful_repair(ci_branch, ci_repo, ci_sha)
+            return
         if conclusion != "failure":
             print(f"Ignoring workflow_run conclusion: {conclusion}")
             return
 
-        ci_branch = self.shoggoth.working_branch
-        if ci_branch.startswith("ci-failure/"):
-            log(f"ci-failure: ignoring repair branch {ci_branch}")
-            return
+        repair_branch = (ci_branch if ci_branch.startswith(CI_FAILURE_BRANCH_PREFIX)
+                         else f"{CI_FAILURE_BRANCH_PREFIX}{ci_branch}")
+        log(f"ci-failure: repair_branch={repair_branch}")
 
-        ci_repo = self.shoggoth.working_repo
-        ci_sha = self.gitea.get_ci_sha()
         ci_run_url = self.gitea.get_ci_run_url()
         ci_workflow = self.gitea.get_ci_workflow_name()
         ci_run_id = self.gitea.get_ci_run_id()
         ci_run_attempt = self.gitea.get_ci_run_attempt()
         log(f"ci-failure: repo={ci_repo} sha={ci_sha} branch={ci_branch} workflow={ci_workflow} run_id={ci_run_id} attempt={ci_run_attempt}")
+
+        repo_dir = self._working_repo_dir()
+        remote_head = self._remote_branch_head(repo_dir, ci_branch)
+        if remote_head != ci_sha:
+            print(f"Ignoring CI failure: branch {ci_branch} is at "
+                  f"{remote_head or 'no remote head'}, not webhook commit "
+                  f"{ci_sha}")
+            return
+
         print(f"=== CI FAILURE FIX: repo={ci_repo} workflow={ci_workflow} "
               f"branch={ci_branch} sha={ci_sha} ===", flush=True)
+
+        if repair_branch == ci_branch:
+            iterations = self._repair_iterations(repo_dir, ci_branch, ci_sha)
+            max_iterations = params.shoggoth_ci_failure_max_iterations
+            log(f"ci-failure: repair branch {ci_branch} has "
+                f"{iterations}/{max_iterations} iterations")
+            if iterations >= max_iterations:
+                print(f"Ignoring CI failure: repair branch {repair_branch} "
+                      f"reached iteration cap {max_iterations}")
+                return
+        elif self._repair_branch_exists(repo_dir, repair_branch):
+            print(f"Ignoring CI failure: repair branch {repair_branch} "
+                  "already exists")
+            return
 
         jobs = self.gitea.get_ci_jobs(
             ci_repo, ci_run_id, ci_run_attempt)
@@ -61,13 +94,6 @@ class CiFailureCommand(CommandBase):
         if not failed_jobs:
             die(f"ci-failure: failure webhook selected no failed jobs "
                 f"for {ci_repo} run {ci_run_id} attempt {ci_run_attempt}")
-
-        repo_dir = self._working_repo_dir()
-        repair_branch = f"ci-failure/{ci_branch}"
-        if self._repair_branch_exists(repo_dir, repair_branch):
-            print(f"Ignoring CI failure: repair branch {repair_branch} "
-                  "already exists")
-            return
 
         if not self._repair_all(
                 repo_dir, ci_repo, ci_sha, ci_branch, ci_run_url,
@@ -81,6 +107,21 @@ class CiFailureCommand(CommandBase):
             if isinstance(step, dict) and step.get("conclusion") == "failure"
         ]
         return steps or [{"name": "job", "number": 0}]
+
+    @staticmethod
+    def _ensure_ci_commit(repo_dir, ci_sha):
+        git = Git(repo_dir)
+        available = git.raw("cat-file", "-e", f"{ci_sha}^{{commit}}",
+                            check=False)
+        if available.returncode != 0:
+            fetched = git.raw("fetch", "--no-tags", "origin", "--", ci_sha,
+                              check=False)
+            if fetched.returncode != 0:
+                die(f"failed to fetch CI commit {ci_sha}: {fetched.stderr}")
+            available = git.raw("cat-file", "-e", f"{ci_sha}^{{commit}}",
+                                check=False)
+            if available.returncode != 0:
+                die(f"CI commit {ci_sha} is unavailable: {available.stderr}")
 
     def _create_isolated_worktree(self, repo_dir, ci_sha, temp_dir):
         if self.shoggoth.type == "ccws":
@@ -127,17 +168,7 @@ class CiFailureCommand(CommandBase):
             env = None
 
         git = Git(repo_dir)
-        available = git.raw("cat-file", "-e", f"{ci_sha}^{{commit}}",
-                            check=False)
-        if available.returncode != 0:
-            fetched = git.raw("fetch", "--no-tags", "origin", "--", ci_sha,
-                              check=False)
-            if fetched.returncode != 0:
-                die(f"failed to fetch CI commit {ci_sha}: {fetched.stderr}")
-            available = git.raw("cat-file", "-e", f"{ci_sha}^{{commit}}",
-                                check=False)
-            if available.returncode != 0:
-                die(f"CI commit {ci_sha} is unavailable: {available.stderr}")
+        self._ensure_ci_commit(repo_dir, ci_sha)
         added = git.worktree_add(
             worktree_dir, ci_sha, detach=True, check=False)
         if added.returncode != 0:
@@ -276,6 +307,34 @@ class CiFailureCommand(CommandBase):
                 )
                 agent_cwd = worktree_dir
 
+            repair_history = self._repair_history(
+                worktree_dir, ci_branch, ci_sha)
+            same_branch = ci_branch.startswith(CI_FAILURE_BRANCH_PREFIX)
+            history_guidance = (
+                f"Before editing, inspect the commit history of branch "
+                f"`{ci_branch}`. Earlier automated repair iterations are "
+                f"recorded there. Do not repeat a fix that has already "
+                f"been attempted. If the history shows the same failure "
+                f"was already addressed, return status `failed` with a "
+                f"concise explanation instead of creating another loop.\n\n"
+                f"Previous repair commits:\n{repair_history or '- None.'}\n\n"
+            )
+            if same_branch:
+                delivery_guidance = (
+                    "The workflow script checkpoints each successful fix "
+                    "and creates one combined commit on the existing "
+                    f"repair branch `{ci_branch}`. It pushes the commit "
+                    "to the same branch; any existing merge request is "
+                    "updated automatically."
+                )
+            else:
+                delivery = ("merge request" if self._feature_enabled(
+                    "pull_requests") else "repair branch")
+                delivery_guidance = (
+                    "The workflow script checkpoints each successful fix "
+                    f"and creates one combined commit and {delivery} "
+                    f"targeting `{ci_branch}`."
+                )
             prompt = (
                 f"CI workflow '{ci_workflow}' failed on repository "
                 f"{ci_repo} at commit {ci_sha} (branch {ci_branch}).\n"
@@ -284,6 +343,7 @@ class CiFailureCommand(CommandBase):
                 f"Failed step: {step_number} {step_name}\n\n"
                 f"CI logs for this job are saved at {ci_log_path}. Read "
                 f"that file before fixing the failure.\n\n"
+                f"{history_guidance}"
                 f"The only repository you may modify is {ci_repo}, "
                 f"checked out at {worktree_dir}. Do not modify any other "
                 f"part of the workspace. {source_guidance}\n"
@@ -298,11 +358,7 @@ class CiFailureCommand(CommandBase):
                 f"explanation. Otherwise fix the code, leave all changes "
                 f"uncommitted in the working tree, do not create commits "
                 f"or change branches, and return status `fixed` with a "
-                f"concise summary. The workflow script checkpoints each "
-                f"successful fix and creates one combined commit and "
-                + ("merge request" if self._feature_enabled("pull_requests")
-                   else "repair branch")
-                + f" targeting `{ci_branch}`."
+                f"concise summary. {delivery_guidance}"
             )
 
             context_root = self._context_repo_dir(worktree_dir)
@@ -389,10 +445,14 @@ class CiFailureCommand(CommandBase):
         detached = git.raw("checkout", "--detach", "HEAD", check=False)
         if detached.returncode != 0:
             die(f"failed to detach repair worktree: {detached.stderr}")
-        checkout = git.raw("checkout", "-b", repair_branch, check=False)
-        if checkout.returncode != 0:
-            die(f"failed to create repair branch {repair_branch}: "
-                f"{checkout.stderr}")
+        if repair_branch == ci_branch:
+            log(f"ci-failure: pushing another repair iteration to "
+                f"existing branch {repair_branch}")
+        else:
+            checkout = git.raw("checkout", "-b", repair_branch, check=False)
+            if checkout.returncode != 0:
+                die(f"failed to create repair branch {repair_branch}: "
+                    f"{checkout.stderr}")
         reset = git.reset_soft(ci_sha, check=False)
         if reset.returncode != 0:
             die(f"failed to combine repair commits: {reset.stderr}")
@@ -416,12 +476,20 @@ class CiFailureCommand(CommandBase):
             die(f"git commit failed in {worktree_dir}: {committed.stderr}")
 
         log(f"ci-failure: committed fixes on branch {repair_branch}")
-        self._push_repair_branch(worktree_dir, repair_branch)
-        pr_url = self._create_repair_pr(
-            ci_repo, ci_branch, repair_branch, ci_sha, ci_workflow,
-            ci_run_url, fixed, unresolved)
-        if pr_url:
-            log(f"ci-failure: merge request: {pr_url}")
+        if repair_branch == ci_branch:
+            remote_head = self._remote_branch_head(worktree_dir, repair_branch)
+            if remote_head != ci_sha:
+                die(f"ci-failure: repair branch {repair_branch} advanced "
+                    f"from {ci_sha} to {remote_head or 'no remote head'} "
+                    "during repair; refusing to push")
+        expected_head = ci_sha if repair_branch == ci_branch else ""
+        self._push_repair_branch(worktree_dir, repair_branch, expected_head)
+        if repair_branch != ci_branch:
+            pr_url = self._create_repair_pr(
+                ci_repo, ci_branch, repair_branch, ci_sha, ci_workflow,
+                ci_run_url, fixed, unresolved)
+            if pr_url:
+                log(f"ci-failure: merge request: {pr_url}")
 
     @staticmethod
     def _format_failures(failures):
@@ -495,6 +563,79 @@ class CiFailureCommand(CommandBase):
                 f"{detached.stderr}")
 
     @staticmethod
+    def _ensure_full_history(repo_dir):
+        git = Git(repo_dir)
+        shallow = git.raw(
+            "rev-parse", "--is-shallow-repository", check=False)
+        if shallow.returncode != 0:
+            die(f"failed to inspect repository history in {repo_dir}: "
+                f"{shallow.stderr}")
+        if shallow.stdout.strip() == "true":
+            fetched = git.fetch(
+                remote="origin", unshallow=True, check=False)
+            if fetched.returncode != 0:
+                die(f"failed to fetch full repository history in {repo_dir}: "
+                    f"{fetched.stderr}")
+
+    @classmethod
+    def _repair_log(cls, repo_dir, ci_branch, ci_sha, *args):
+        cls._ensure_ci_commit(repo_dir, ci_sha)
+        cls._ensure_full_history(repo_dir)
+        source_branch = ci_source_branch(ci_branch)
+        source_ref = None
+        git = Git(repo_dir)
+        for ref in (f"refs/remotes/origin/{source_branch}",
+                    f"refs/heads/{source_branch}"):
+            resolved = git.rev_parse_verify_quiet(ref, check=False)
+            if resolved.returncode == 0:
+                source_ref = ref
+                break
+            if resolved.returncode != 1:
+                die(f"failed to inspect source branch {source_branch}: "
+                    f"{resolved.stderr}")
+        if source_ref is None:
+            fetched = git.fetch(
+                remote="origin", ref=source_branch,
+                local_ref=f"refs/remotes/origin/{source_branch}",
+                check=False)
+            if fetched.returncode == 0:
+                source_ref = f"refs/remotes/origin/{source_branch}"
+        revision = (f"{source_ref}..{ci_sha}" if source_ref else ci_sha)
+        result = git.raw(
+            "log", "--first-parent", *args, revision, check=False)
+        if result.returncode != 0:
+            die(f"failed to read repair history for {ci_branch}: "
+                f"{result.stderr}")
+        return result.stdout
+
+    @classmethod
+    def _repair_iterations(cls, repo_dir, ci_branch, ci_sha):
+        output = cls._repair_log(
+            repo_dir, ci_branch, ci_sha,
+            "--format=%H", "--fixed-strings",
+            f"--grep={CI_REPAIR_COMMIT_MARKER}")
+        return sum(1 for line in output.splitlines() if line.strip())
+
+    @classmethod
+    def _repair_history(cls, repo_dir, ci_branch, ci_sha):
+        return cls._repair_log(
+            repo_dir, ci_branch, ci_sha,
+            "--max-count=20", "--format=---%n%h %s%n%b",
+            "--fixed-strings", f"--grep={CI_REPAIR_COMMIT_MARKER}").strip()
+
+    @staticmethod
+    def _remote_branch_head(repo_dir, branch):
+        ref = f"refs/heads/{branch}"
+        remote = Git(repo_dir).ls_remote("origin", ref, check=False)
+        if remote.returncode != 0:
+            die(f"failed to inspect remote branch {branch}: {remote.stderr}")
+        for line in remote.stdout.splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[1] == ref:
+                return parts[0]
+        return None
+
+    @staticmethod
     def _repair_branch_exists(repo_dir, branch):
         g = Git(repo_dir)
         local_ref = f"refs/heads/{branch}"
@@ -510,16 +651,43 @@ class CiFailureCommand(CommandBase):
         return bool(remote.stdout.strip())
 
     @staticmethod
-    def _push_repair_branch(repo_dir, branch):
-        push = Git(repo_dir).push("origin", branch, check=False)
+    def _push_repair_branch(repo_dir, branch, expected_head):
+        lease_ref = f"refs/heads/{branch}:{expected_head}"
+        push = Git(repo_dir).push(
+            "origin", f"HEAD:refs/heads/{branch}",
+            force_with_lease_ref=lease_ref, check=False)
         if push.returncode != 0:
             die(f"failed to push repair branch {branch}: {push.stderr}")
 
-    def _create_repair_pr(self, ci_repo, ci_branch, repair_branch, ci_sha,
-                          ci_workflow, ci_run_url, fixed, unresolved):
-        if not self._feature_enabled("pull_requests"):
-            log("ci-failure: merge request creation disabled by shoggoth.json")
-            return None
+    def _merge_successful_repair(self, ci_branch, ci_repo, ci_sha):
+        source_branch = ci_source_branch(ci_branch)
+        _, separator, topic = source_branch.partition("/")
+        if (not separator or not topic
+                or not self.redmine.identify_project_from_branch(
+                    source_branch, ci_repo, fallback_to_repo=False,
+                    allow_unavailable=True)):
+            print(f"Ignoring successful CI: branch {source_branch!r} is not "
+                "a Shoggoth feature branch")
+            return
+        log(f"ci-failure: merging successful repair branch={ci_branch} "
+            f"sha={ci_sha}")
+        pull_requests = self._open_repair_pull_requests(
+            ci_repo, source_branch, ci_branch)
+        if not pull_requests:
+            print(f"Ignoring successful CI: no open repair merge request "
+                  f"for {ci_repo} branch {ci_branch}")
+            return
+        pull_request = pull_requests[0]
+        head_sha = (pull_request.get("head") or {}).get("sha")
+        if head_sha != ci_sha:
+            print(f"Ignoring successful CI: repair merge request "
+                  f"#{pull_request['number']} head {head_sha!r} does not "
+                  f"match webhook commit {ci_sha}")
+            return
+        self.gitea.merge_pull_request(
+            ci_repo, pull_request["number"], head_commit_id=ci_sha)
+
+    def _open_repair_pull_requests(self, ci_repo, ci_branch, repair_branch):
         open_prs = self.gitea.get_open_pull_requests(ci_repo) or []
         matches = []
         for pr in open_prs:
@@ -539,8 +707,17 @@ class CiFailureCommand(CommandBase):
         if len(numbers) > 1:
             die(f"ci-failure: multiple open repair merge requests found for "
                 f"{ci_repo} branch {repair_branch}")
-        if numbers:
-            pr = next(pr for pr in matches if pr.get("number") in numbers)
+        return [pr for pr in matches if pr.get("number") in numbers]
+
+    def _create_repair_pr(self, ci_repo, ci_branch, repair_branch, ci_sha,
+                          ci_workflow, ci_run_url, fixed, unresolved):
+        if not self._feature_enabled("pull_requests"):
+            log("ci-failure: merge request creation disabled by shoggoth.json")
+            return None
+        matches = self._open_repair_pull_requests(
+            ci_repo, ci_branch, repair_branch)
+        if matches:
+            pr = matches[0]
             log(f"ci-failure: reusing merge request #{pr['number']}")
             return pr.get("html_url")
 

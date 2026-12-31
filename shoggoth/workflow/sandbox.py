@@ -40,6 +40,7 @@ import argparse
 import json
 import os
 import pwd
+import re
 import shlex
 import signal
 import socket
@@ -358,23 +359,28 @@ def _workspace_url_rewrites(repo):
     sidecar provides a credential cache keyed on the in-cluster HTTP
     host, so the list's URLs are rewritten to that host.
 
-    The org comes from the environment, falling back to the owner of
-    ``repo`` -- the repository being materialized names it, and it is
-    the org whose mirror the workspace root itself is cloned from.
+    The orgs come from the environment, and the owner of ``repo``
+    is always included -- it is the org whose mirror the workspace
+    root itself is cloned from.
     """
     domain = os.environ.get("SHOGGOTH_DOMAIN", "")
-    org = os.environ.get("SHOGGOTH_GITHUB_ORG", "")
-    if not org and repo and "/" in repo:
-        org = repo.split("/", 1)[0]
-    if not domain or not org:
+    orgs = os.environ.get("SHOGGOTH_GITHUB_ORG", "").split()
+    if repo and "/" in repo:
+        owner = repo.split("/", 1)[0]
+        if owner not in orgs:
+            orgs.append(owner)
+    if not domain or not orgs:
         return []
-    org_re = org.replace(".", r"\.")
-    return [
-        f"s|https://github.com/{org_re}|http://git.{domain}/{org_re}|g",
-        f"s|git@github.com:{org_re}|http://git.{domain}/{org_re}|g",
-        f"s|ssh://git@github.com/{org_re}|http://git.{domain}/{org_re}|g",
-        f"s|git+ssh://git@github.com/{org_re}|http://git.{domain}/{org_re}|g",
-    ]
+    rules = []
+    for org in orgs:
+        org_re = re.escape(org)
+        rules += [
+            f"s|https://github.com/{org_re}/|http://git.{domain}/{org_re}/|g",
+            f"s|git@github.com:{org_re}/|http://git.{domain}/{org_re}/|g",
+            f"s|git+ssh://git@github.com/{org_re}/|http://git.{domain}/{org_re}/|g",
+            f"s|ssh://git@github.com/{org_re}/|http://git.{domain}/{org_re}/|g",
+        ]
+    return rules
 
 
 def _drop_privileges():
@@ -467,7 +473,8 @@ def _install_workspace_shell(target):
     log(f"sandbox: shell startup file {bashrc} -> {target}")
 
 
-def _materialize_workspace(repo, repo_type, branch, pr_number, sub_repo):
+def _materialize_workspace(repo, repo_type, branch, pr_number, sub_repo,
+                           pr_repo):
     """Materialize the workspace; return the directory to work in.
 
     The materialization runs in a forked child that drops to the
@@ -489,7 +496,7 @@ def _materialize_workspace(repo, repo_type, branch, pr_number, sub_repo):
         code = 0
         try:
             payload = _materialize_workspace_as_user(
-                repo, repo_type, branch, pr_number, sub_repo)
+                repo, repo_type, branch, pr_number, sub_repo, pr_repo)
         except BaseException as e:
             # ``BaseException`` because ``die()`` raises
             # ``SystemExit``; the reason is what the user gets to
@@ -520,23 +527,21 @@ def _materialize_workspace(repo, repo_type, branch, pr_number, sub_repo):
 
 
 def _materialize_workspace_as_user(repo, repo_type, branch, pr_number,
-                                   sub_repo):
+                                   sub_repo, pr_repo):
     """The materialization itself, run as the unprivileged user.
 
-    The workspace is materialized through the shared
-    ``shoggoth.workspace`` module: a plain repository goes into a
-    subdirectory of the source space, and a ccws workspace takes
-    the source space over -- its own clone becomes the source space
-    root (that is where the repository list lives) and
-    ``wshandler update`` fills the listed sub-repositories into
+    The workspace is materialized through ccws: a plain repository
+    goes into a subdirectory of the source space, and a ccws
+    workspace takes the source space over -- its own clone becomes
+    the source space root (that is where the repository list lives)
+    and ``checkout_src`` fills the listed sub-repositories into
     subdirectories of it. The PR's head ref is then checked out in
     the repository it belongs to, so the terminal opens on the PR's
     code inside a full ccws environment.
 
-    The workspace's *dependencies* are not installed here (see the
-    ``install_deps=False`` below): there is no ``/cache`` volume to
-    install them into, and building the code is not this entrypoint's
-    job.
+    The workspace's *dependencies* are not installed here: there is
+    no ``/cache`` volume to install them into, and building the code
+    is not this entrypoint's job.
     """
     # Imported here rather than at module scope: the shoggoth package
     # builds its parameter singleton at import time and dies without
@@ -572,16 +577,42 @@ def _materialize_workspace_as_user(repo, repo_type, branch, pr_number,
     #
     # The resolution + install is minutes, and the wait for the
     # sandbox to come up is 900 s.
-    materialize(_clone_url(repo), dest, repo_type=repo_type,
-                url_rewrites=_workspace_url_rewrites(repo),
-                install_deps=False, label="sandbox")
+    if repo_type == REPO_TYPE_WORKSPACE:
+        wshandler_args = " ".join(
+            f"--sed {shlex.quote(rule)}"
+            for rule in _workspace_url_rewrites(repo))
+        run([
+            "make", "-C", "/ccws", "checkout_src",
+            f"SOURCE_SPACE_REPO={_clone_url(repo)}",
+            "SOURCE_SPACE_VERSION=HEAD",
+            f"WORKSPACE_SRC={src}",
+            f"CCWS_SOURCE_DIR={src}",
+            f"WSHANDLER_ARGS={wshandler_args}",
+            "PKG_REPO=",
+            "PKG_VERSION=",
+        ])
+    else:
+        materialize(_clone_url(repo), dest, repo_type=repo_type,
+                    url_rewrites=_workspace_url_rewrites(repo),
+                    install_deps=False, label="sandbox")
     log(f"sandbox: workspace materialized in "
         f"{int(time.time() - started)}s")
 
+    if (repo_type == REPO_TYPE_WORKSPACE and not sub_repo
+            and pr_repo and pr_repo != repo):
+        from shoggoth.git import WsHandler
+        sub_repo = WsHandler(dest).repo_key_for_url(pr_repo)
+
     # The PR's head ref belongs to the repository the PR is against:
     # the project itself for a plain repository, the sub-repository
-    # it touches for a workspace.
+    # it touches for a workspace. A sub-repository cloned from its
+    # upstream mirror must fetch and push the PR on the internal Gitea
+    # remote instead.
     target = os.path.join(dest, sub_repo) if sub_repo else dest
+    if (repo_type == REPO_TYPE_WORKSPACE and sub_repo
+            and pr_repo and pr_repo != repo):
+        run(["git", "-C", target, "remote", "set-url", "origin",
+             _clone_url(pr_repo)])
     if branch:
         log(f"sandbox: checking out PR ref {branch!r} "
             f"(pr={pr_number or '-'}) in {target}")
@@ -601,7 +632,8 @@ def _materialize_workspace_as_user(repo, repo_type, branch, pr_number,
     return {"ok": True, "target": target}
 
 
-def sandbox(repo="", repo_type="", branch="", pr_number="", sub_repo=""):
+def sandbox(repo="", repo_type="", branch="", pr_number="", sub_repo="",
+            pr_repo=""):
     """Select the workspace directory, then serve it.
 
     The whole sandbox in one process tree:
@@ -638,7 +670,7 @@ def sandbox(repo="", repo_type="", branch="", pr_number="", sub_repo=""):
     if repo:
         _wait_for_git_cred()
         target = _materialize_workspace(repo, repo_type, branch, pr_number,
-                                        sub_repo)
+                                        sub_repo, pr_repo)
     else:
         target = "/ccws"
         _drop_privileges()
@@ -1201,6 +1233,8 @@ def main():
                            help="PR head branch to check out")
     p_sandbox.add_argument("--pr", default="",
                            help="PR number (the pull/<n>/head fallback)")
+    p_sandbox.add_argument("--pr-repo", default="",
+                           help="Base repository full name of the PR")
     p_sandbox.add_argument("--subrepo", default="",
                            help="Sub-repository of a workspace the PR "
                                 "touches")
@@ -1214,7 +1248,7 @@ def main():
         "wait-bootstrap": lambda: wait_bootstrap(),
         "init-perms": lambda: init_perms(),
         "sandbox": lambda: sandbox(args.repo, args.type, args.branch,
-                                    args.pr, args.subrepo),
+                                    args.pr, args.subrepo, args.pr_repo),
         "cleanup": lambda: cleanup(),
     }[args.cmd]()
     # The sandbox subcommand returns the exit code of the server

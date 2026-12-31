@@ -6,7 +6,6 @@ import sys
 import tempfile
 import time
 import uuid
-from datetime import datetime
 
 from ..git import Git
 from ..gitea import Gitea
@@ -188,18 +187,8 @@ class PrUpdateCommand(CommandBase):
 
         comments = self.gitea.get_pr_review_comments(
             pr_repo, pr_number, review_id)
-        submitted_at = resolved_review.get("submitted_at")
-        if submitted_at:
-            submitted_at = datetime.fromisoformat(
-                submitted_at.replace("Z", "+00:00"))
         do_comments = []
         for comment in sorted(comments, key=lambda item: item.get("id", 0)):
-            created_at = comment.get("created_at")
-            if submitted_at and created_at:
-                created_at = datetime.fromisoformat(
-                    created_at.replace("Z", "+00:00"))
-                if created_at > submitted_at:
-                    continue
             body = (comment.get("body") or "").strip()
             if not self.SLASH_DO_RE.match(body) or comment.get("resolver"):
                 continue
@@ -210,17 +199,16 @@ class PrUpdateCommand(CommandBase):
                 continue
             do_comments.append(comment)
 
+        deferred_resolves = []
+        pending_modified_repos = set()
+        committed = False
         for comment in do_comments:
             comment_id = comment.get("id")
             body = (comment.get("body") or "").strip()
             instructions = self.SLASH_DO_RE.sub("", body, count=1).strip()
             if not instructions:
-                if comment_id is None:
-                    continue
-                result = self.gitea.resolve_comment(pr_repo, comment_id)
-                if result is None:
-                    log(f"slash-do: WARNING resolve failed for "
-                        f"comment {comment_id}")
+                if comment_id is not None:
+                    deferred_resolves.append(comment_id)
                 continue
 
             repo_dir = self.shoggoth._resolve_working_repo_dir(pr_repo)
@@ -232,12 +220,28 @@ class PrUpdateCommand(CommandBase):
             print(f"=== PR SLASH COMMAND: pr={pr_url} "
                   f"repo={pr_repo} command=/do "
                   f"review_comment={comment_id} ===", flush=True)
-            self._run_do_prompt(
+            commit_created, resolve_ids = self._run_do_prompt(
                 pr_repo, pr_number, pr_url, prompt,
                 commit_subject="do: instructions from PR review comment",
                 comment_ids=[comment_id] if comment_id is not None else [],
                 resolve_ids=[comment_id] if comment_id is not None else [],
-                failure_comment_id=comment_id)
+                failure_comment_id=comment_id,
+                defer_push=True)
+            committed = committed or commit_created
+            deferred_resolves.extend(resolve_ids)
+            if self.shoggoth.type == "ccws":
+                pending_modified_repos.update(
+                    getattr(self, "_pending_modified_repos", []))
+
+        if committed:
+            if self.shoggoth.type == "ccws":
+                self._pending_modified_repos = sorted(pending_modified_repos)
+            self._push_pending_commits()
+        for comment_id in deferred_resolves:
+            result = self.gitea.resolve_comment(pr_repo, comment_id)
+            if result is None:
+                log(f"slash-do: WARNING resolve failed for "
+                    f"comment {comment_id}")
 
     def _pr_review(self, pr_url):
         pr_repo = self.shoggoth.working_repo
@@ -897,10 +901,11 @@ class PrUpdateCommand(CommandBase):
 
     def _run_do_prompt(self, pr_repo, pr_number, pr_url, prompt,
                        commit_subject, comment_ids, resolve_ids,
-                       failure_comment_id):
+                       failure_comment_id, defer_push=False):
         repo_dir = self.shoggoth._resolve_working_repo_dir(pr_repo)
         self.agent.start_session("pr-do")
         deferred_resolves = []
+        commit_created = False
         try:
             rc = self.agent.prompt_with_retry(
                 prompt,
@@ -929,15 +934,18 @@ class PrUpdateCommand(CommandBase):
                 f"{summary_section}"
             ).rstrip() + "\n"
             if self._commit_only(commit_msg):
+                commit_created = True
                 deferred_resolves.extend(resolve_ids)
         finally:
-            self._push_pending_commits()
-            for comment_id in deferred_resolves:
-                result = self.gitea.resolve_comment(pr_repo, comment_id)
-                if result is None:
-                    log(f"slash-do: WARNING resolve failed for "
-                        f"comment {comment_id}")
+            if not defer_push:
+                self._push_pending_commits()
+                for comment_id in deferred_resolves:
+                    result = self.gitea.resolve_comment(pr_repo, comment_id)
+                    if result is None:
+                        log(f"slash-do: WARNING resolve failed for "
+                            f"comment {comment_id}")
             self.agent.stop_session()
+        return commit_created, deferred_resolves
 
     def _post_do_failure(self, pr_repo, pr_number, thread_comment_id):
         """Post the generic ``/do`` failure to the appropriate PR surface."""

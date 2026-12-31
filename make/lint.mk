@@ -639,4 +639,5 @@ ansible_check: tunnel_up
 		"-e shoggoth_image=lint/not-a-real-image -e shoggoth_tag=check"; \
 	ansible_check_run clear_endpoints.yml "make k3s_clear_endpoints" \
 		"-e shoggoth_k3s_stale_ips=192.0.2.111 --ask-become-pass"; \
-	echo "--- check host.yml (make host_install_nixos) — skipped: the play's import gate refuses a host whose configuration.nix imports nothing yet"
+	echo "--- check host.yml (make host_install_nixos) — skipped: the play's import gate refuses a host whose configuration.nix imports nothing yet"; \
+	echo "--- check console.yml (make console_install_nixos) — skipped: the play's import gate requires configuration.nix to import console-blanking.nix"

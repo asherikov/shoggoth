@@ -58,9 +58,10 @@ ai:
       apiBase: https://api.minimax.io/v1
       tokenFileRef: ""
 
-# Workflow agent behaviour. Renders the SHOGGOTH_AGENT_TIMEOUT pod env var,
-# which ``Agent.AGENT_TIMEOUT`` reads.
+# Workflow agent behaviour. Selects the slave image distro and renders the
+# SHOGGOTH_AGENT_TIMEOUT pod env var, which ``Agent.AGENT_TIMEOUT`` reads.
 workflow:
+  slaveDistro: noble
   # Per-prompt wall-clock cap, in seconds, for the qwen agent the
   # command-handler worker step drives (pr-update, task, ci-failure).
   # The WorkflowTemplate's activeDeadlineSeconds (4 h) is the outer
@@ -69,10 +70,12 @@ workflow:
   # shoggoth-workflow-config ConfigMap, which command-handler.yaml
   # binds into the worker-step container's environment.
   agentTimeout: 1200
+  ciFailureMaxIterations: 3
 
 # Gitea.
 gitea:
   serverTokenFileRef: ""
+  ccwsJobs: 4
 
 github:
   tokenFileRef: ""

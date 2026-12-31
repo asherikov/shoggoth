@@ -68,7 +68,7 @@ metadata:
 # argo), `shoggoth-sandbox-spawner` (the command-handler dispatch step) and
 # `shoggoth-maintenance-secret-writer` (the maintenance steps). What runs
 # in those pods is this repo's own code (shoggoth/workflow, the
-# slave:noble image), so their permissions are an attack surface, not a
+# configured slave image), so their permissions are an attack surface, not a
 # convenience.
 #
 # This Role therefore carries NO write verb on any argoproj.io resource
@@ -1187,6 +1187,8 @@ data:
   # pod's budget. Quoted so the ConfigMap value is the string the env
   # var must be.
   SHOGGOTH_AGENT_TIMEOUT: {{ .Values.workflow.agentTimeout | quote }}
+  SHOGGOTH_CI_FAILURE_MAX_ITERATIONS: {{ .Values.workflow.ciFailureMaxIterations | quote }}
+  SHOGGOTH_SLAVE_DISTRO: {{ .Values.workflow.slaveDistro | quote }}
 ---
 # Controller configuration — workflow defaults that apply to every Workflow
 # created in the namespace.

@@ -2,7 +2,7 @@
 import base64
 import json
 import sys
-from urllib.parse import urlencode, urlparse
+from urllib.parse import quote, urlencode, urlparse
 from urllib.request import Request, urlopen
 from urllib.error import URLError, HTTPError
 
@@ -106,26 +106,26 @@ class Gitea(HttpApiClient):
         # that case (the default-{} only fires when the key is *absent*); a
         # truthiness check is the predicate the rest of this class already
         # relies on via ``_payload.get("review") or {}``. Without the
-        # truthiness check, ``is_review_by_slave_user()`` crashes with
+        # truthiness check, ``is_event_by_slave_user()`` crashes with
         # AttributeError: 'NoneType' object has no attribute 'get'.
         return bool(self._payload.get("review"))
 
-    def is_review_by_slave_user(self):
+    def is_event_by_slave_user(self):
         slave_user = params.shoggoth_slave_user
-        # ``or {}`` (not ``.get("review", {})``): on
-        # pull_request_review_request events ``"review": null`` arrives
-        # — the key is present but
-        # the value is None. ``.get(key, {})`` only falls back when the key
-        # is *absent*; the ``or {}`` coercion handles both. Without it this
-        # method raises AttributeError on the very payloads the predicate
-        # is meant to safely return False for.
+        if not slave_user:
+            return False
         review = self._payload.get("review") or {}
-        if review.get("user", {}).get("login") == slave_user:
-            return True
-        sender = self._payload.get("sender", {})
-        if sender.get("login") == slave_user:
-            return True
-        return False
+        comment = self._payload.get("comment") or {}
+        sender = self._payload.get("sender") or {}
+        logins = (
+            (review.get("user") or {}).get("login"),
+            (comment.get("user") or {}).get("login"),
+            sender.get("login"),
+        )
+        return any(
+            login == slave_user
+            or (login and login.startswith("slave@"))
+            for login in logins)
 
     def is_slave_user_reviewer(self):
         slave_user = params.shoggoth_slave_user
@@ -185,6 +185,15 @@ class Gitea(HttpApiClient):
         if error is not None:
             die(f"failed to list open pull requests for {repo}: {error}")
         return items
+
+    def merge_pull_request(self, repo, number, head_commit_id):
+        result = self.post(f"repos/{repo}/pulls/{number}/merge", {
+            "do": "fast-forward-only",
+            "head_commit_id": head_commit_id,
+        })
+        if result is None:
+            die(f"failed to merge pull request #{number} for {repo}")
+        return result
 
     # get/post/patch/delete/put/status inherited from HttpApiClient.
 
@@ -283,6 +292,14 @@ class Gitea(HttpApiClient):
 
     def get_repo(self, repo_full):
         return self.get(f"repos/{repo_full}")
+
+    def compare_commits(self, repo_full, base, head, page=1, limit=50):
+        path = (f"repos/{repo_full}/compare/"
+                f"{quote(base, safe='')}...{quote(head, safe='')}")
+        data = self.get(path, params={"page": page, "limit": limit})
+        if not isinstance(data, dict) or not isinstance(data.get("commits"), list):
+            return None
+        return data["commits"]
 
     def can_push(self, repo_full):
         """True if the authenticated user has push permission on

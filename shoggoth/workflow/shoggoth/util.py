@@ -8,6 +8,9 @@ import sys
 import threading
 
 
+CI_FAILURE_BRANCH_PREFIX = "shoggoth/ci-failure/"
+
+
 class TimestampedStream:
     def __init__(self, stream):
         self._stream = stream
@@ -144,3 +147,8 @@ def normalize_for_branch(text):
     text = re.sub(r"[^a-z0-9]", "-", text)
     text = re.sub(r"-+", "-", text)
     return text.strip("-")
+
+def ci_source_branch(branch):
+    if branch and branch.startswith(CI_FAILURE_BRANCH_PREFIX):
+        return branch[len(CI_FAILURE_BRANCH_PREFIX):]
+    return branch

@@ -132,24 +132,35 @@
         mode: "0644"
       become: true
 
-    - name: Check that configuration.nix imports the ports module
+    - name: Check that configuration.nix imports the shoggoth module
       ansible.builtin.command:
-        cmd: grep -q {{ inventory_hostname }}-ports.nix /etc/nixos/configuration.nix
-      register: shoggoth_host_import
+        cmd: grep -Fq shoggoth.nix /etc/nixos/configuration.nix
+      register: shoggoth_module_import
       changed_when: false
       # Not a failure: the assert below reports it, with the line to add.
       failed_when: false
       # A read, forced to run in check mode so the assert has a result.
       check_mode: false
 
-    - name: Refuse to rebuild without the import line
+    - name: Check that configuration.nix imports the ports module
+      ansible.builtin.command:
+        cmd: grep -Fq {{ inventory_hostname }}-ports.nix /etc/nixos/configuration.nix
+      register: shoggoth_ports_import
+      changed_when: false
+      # Not a failure: the assert below reports it, with the line to add.
+      failed_when: false
+      # A read, forced to run in check mode so the assert has a result.
+      check_mode: false
+
+    - name: Refuse to rebuild without the import lines
       ansible.builtin.assert:
         that:
-          - shoggoth_host_import.rc == 0
+          - shoggoth_module_import.rc == 0
+          - shoggoth_ports_import.rc == 0
         fail_msg: >-
-          /etc/nixos/configuration.nix does not import
-          ./{{ inventory_hostname }}-ports.nix, so a rebuild would ignore the
-          rendered modules and change nothing. Add the line
+          /etc/nixos/configuration.nix does not import both
+          ./shoggoth.nix and ./{{ inventory_hostname }}-ports.nix, so a rebuild
+          would ignore the rendered modules and change nothing. Add the line
 
             imports = [ ./shoggoth.nix ./{{ inventory_hostname }}-ports.nix ];
 
@@ -158,7 +169,7 @@
         quiet: true
       # The one manual step in the host install, and the reason the play is
       # safe to re-run: the first pass deploys the files and the gate stops
-      # it before the rebuild; the second pass — after the import line —
+      # it before the rebuild; the second pass — after the import lines —
       # completes.
 
     - name: Rebuild the host OS configuration

@@ -74,6 +74,11 @@ data:
             collection_interval: 15s
             scrapers:
                 cpu:
+                    metrics:
+                        system.cpu.time:
+                            attributes:
+                                - cpu
+                                - state
                 load:
                 memory:
                     metrics:

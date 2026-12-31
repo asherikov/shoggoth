@@ -41,7 +41,7 @@
 #      as defence in depth in case state changes between dispatch
 #      and worker start.
 #
-#   2. ``worker`` step — runs in a ``slave:noble`` pod (qwen
+#   2. ``worker`` step — runs in the configured ``slave`` image (qwen
 #      agent, git-cred sidecar, ccache). Depends on ``dispatch``
 #      and only runs when ``should_run_worker == "true"``. Carries
 #      the environment the work needs — git clone, agent run, git
@@ -165,13 +165,23 @@ spec:
         configMapKeyRef:
           name: shoggoth-workflow-config
           key: SHOGGOTH_AGENT_TIMEOUT
+    - name: SHOGGOTH_CI_FAILURE_MAX_ITERATIONS
+      valueFrom:
+        configMapKeyRef:
+          name: shoggoth-workflow-config
+          key: SHOGGOTH_CI_FAILURE_MAX_ITERATIONS
+    - name: SHOGGOTH_SLAVE_DISTRO
+      valueFrom:
+        configMapKeyRef:
+          name: shoggoth-workflow-config
+          key: SHOGGOTH_SLAVE_DISTRO
   activeDeadlineSeconds: 14400
   # No workflow-level synchronization here -- the dispatcher
   # step (shoggoth_tools:host) is intentionally unconstrained
   # so multiple webhooks can validate in parallel. The
   # single-flight constraint lives on the ``worker`` template
   # instead (see ``worker-step.synchronization`` below), so only
-  # the slave:noble worker is serialised. This split matters
+  # the configured slave worker is serialised. This split matters
   # because:
   #   * Two concurrent ``/sandbox`` webhook calls would otherwise
   #     queue at the dispatcher, leaving the second user waiting
@@ -267,7 +277,7 @@ spec:
     # ``shoggoth.py`` subcommand — decoupling lets it run in
     # the slim ``shoggoth_tools:host`` image (no agent, no
     # git-cred sidecar, no ``Shoggoth().checkout()``) while
-    # the worker runs in ``slave:noble``. The script is
+    # the worker runs in the configured slave image. The script is
     # invoked with an absolute path so the executor doesn't
     # need to put the scripts dir in ``PATH`` (it does anyway
     # because the shoggoth package is on ``sys.path`` — see
@@ -412,7 +422,7 @@ spec:
       - name: command
       - name: task_id
       - name: payload
-    # Per-template mutex: only one worker pod (slave:noble)
+    # Per-template mutex: only one worker pod
     # runs at a time. The mutex sits on this template rather than
     # at the workflow level (``spec.synchronization``), which
     # would block admission of any second workflow and therefore
@@ -593,7 +603,7 @@ spec:
         ]
       }
     container:
-      image: registry.{{workflow.parameters.SHOGGOTH_DOMAIN}}/slave:noble
+      image: registry.{{workflow.parameters.SHOGGOTH_DOMAIN}}/slave:{{workflow.parameters.SHOGGOTH_SLAVE_DISTRO}}
       imagePullPolicy: IfNotPresent
       command:
       - bash
@@ -641,6 +651,8 @@ spec:
       # shoggoth_tools dispatcher, which never invokes the agent.
       - name: SHOGGOTH_AGENT_TIMEOUT
         value: "{{workflow.parameters.SHOGGOTH_AGENT_TIMEOUT}}"
+      - name: SHOGGOTH_CI_FAILURE_MAX_ITERATIONS
+        value: "{{workflow.parameters.SHOGGOTH_CI_FAILURE_MAX_ITERATIONS}}"
       - name: GITEA_PAYLOAD
         value: "{{inputs.parameters.payload}}"
       - name: SHOGGOTH_ARGO_RUN_URL

@@ -58,12 +58,15 @@ ai:
       tokenFileRef: /shoggoth/private/stepfun-token.txt
 
 workflow:
+  slaveDistro: noble
   # Per-prompt wall-clock cap, in seconds. Default 1200 (20 min); raise it for
   # slow models or long review prompts.
   agentTimeout: 5000
+  ciFailureMaxIterations: 3
 
 gitea:
   serverTokenFileRef: /shoggoth/private/gitea-server-token.txt
+  ccwsJobs: 8
 
 github:
   tokenFileRef: /shoggoth/private/github-token.txt

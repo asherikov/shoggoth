@@ -31,11 +31,11 @@
 #         pull_request_review_request only.
 #     payload.action == "deleted"
 #         pull_request_comment only. The comment body was removed.
-#     payload.comment != nil && (payload.sender.login == "slave"
-#                                  || payload.sender.login startsWith "slave@")
-#         pull_request_comment only. Comments authored by the
-#         slave are dropped before any pod spin-up. The slave
-#         is a bot account.
+#     payload.sender.login == "slave"
+#                                  || payload.sender.login startsWith "slave@"
+#     pull_request_comment and pull_request_review events. Comments
+#         and reviews authored by the slave are dropped before any pod
+#         spin-up. The slave is a bot account.
 #
 #   Kept actions (NOT dropped by the selector):
 #     payload.action in {"submitted", "reviewed"}
@@ -84,7 +84,8 @@ spec:
       payload.action != "dismissed" &&
       payload.action != "review_request_removed" &&
       payload.action != "deleted" &&
-      (payload.comment == nil || (payload.sender.login != "slave" && !(payload.sender.login startsWith "slave@")))
+      payload.sender.login != "slave" &&
+      !(payload.sender.login startsWith "slave@")
   submit:
     metadata:
       annotations:

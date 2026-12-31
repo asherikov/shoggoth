@@ -7,11 +7,11 @@ import secrets as _secrets
 import sys
 import time
 
-from ..util import decode_payload, die, log, run
+from ..util import CI_FAILURE_BRANCH_PREFIX, decode_payload, die, log, run
 from .base import CommandBase
 from ..project import ProjectResolver
 from ..state import params
-from ..workspace import REPO_TYPE_WORKSPACE, repo_key_for_url
+from ..workspace import REPO_TYPE_WORKSPACE
 from . import slash_commands
 
 
@@ -259,21 +259,21 @@ class DispatchCommand(CommandBase):
         the worker.
 
         Mirrors the worker's ``CiFailureCommand.execute`` gates:
-        repair branches are ignored and ``conclusion`` must be
-        ``"failure"``. The worker keeps its own copy
-        (defence-in-depth).
+        failed runs repair CI; successful runs merge a repair branch.
+        The worker keeps its own copy (defence-in-depth).
         """
         branch = self.gitea.get_ci_branch()
-        if branch.startswith("ci-failure/"):
-            log("dispatch: ci-failure: ignoring repair branch "
-                f"{branch!r}; exiting 0 (not actionable)")
-            self._emit_output("should_run_worker", "false")
-            sys.exit(0)
         conclusion = self.gitea.get_ci_conclusion()
         log(f"dispatch: ci-failure: conclusion={conclusion!r}")
-        if conclusion != "failure":
-            log("dispatch: ci-failure: conclusion is not 'failure'; "
-                "exiting 0 (not actionable)")
+        if conclusion == "success":
+            if not branch.startswith(CI_FAILURE_BRANCH_PREFIX):
+                log("dispatch: ci-failure: successful run is not for a "
+                    "repair branch; exiting 0 (not actionable)")
+                self._emit_output("should_run_worker", "false")
+                sys.exit(0)
+        elif conclusion != "failure":
+            log("dispatch: ci-failure: conclusion is neither 'failure' nor "
+                "'success'; exiting 0 (not actionable)")
             self._emit_output("should_run_worker", "false")
             sys.exit(0)
         resolver = ProjectResolver(self.gitea, self.redmine,
@@ -313,6 +313,10 @@ class DispatchCommand(CommandBase):
         # must precede dispatcher-owned handlers so edited or deleted
         # ``/help`` and ``/sandbox`` comments remain inert.
         payload = self.gitea._payload
+        if self.gitea.is_event_by_slave_user():
+            log("dispatch: pr-update: ignoring slave-authored event")
+            self._emit_output("should_run_worker", "false")
+            return
         comment = payload.get("comment") or None
         if comment is not None and payload.get("action") != "created":
             log("dispatch: pr-update: ignoring comment action "
@@ -670,7 +674,7 @@ class DispatchCommand(CommandBase):
             # comment URL.
             self._run_sandbox(
                 sandbox_id, project_repo, repo_type, pr_branch,
-                pr_number, sub_repo, distro)
+                pr_number, sub_repo, distro, pr_repo=repo_full_name)
 
             body = self._format_sandbox_pr_comment(
                 sandbox_url, sandbox_id)
@@ -754,10 +758,10 @@ class DispatchCommand(CommandBase):
             die(f"sandbox: bringup failed: {e}")
 
     def _run_sandbox(self, sandbox_id, project_repo, repo_type,
-                     pr_branch, pr_number, sub_repo, distro):
+                     pr_branch, pr_number, sub_repo, distro, pr_repo=""):
         self._apply_sandbox_pod(
             sandbox_id, project_repo, repo_type, pr_branch,
-            pr_number, sub_repo, distro)
+            pr_number, sub_repo, distro, pr_repo=pr_repo)
         self._apply_sandbox_service(sandbox_id)
         pre_wait_state = self._snapshot_sandbox_pod(sandbox_id)
         self._wait_sandbox_ready(
@@ -985,28 +989,17 @@ class DispatchCommand(CommandBase):
         sub-repositories, and the PR's file paths name it. A PR
         against a sub-repository of the workspace targets that
         sub-repository itself: its file paths are relative to the
-        sub-repository's own root, so they name no workspace
-        sub-repository, and the PR's own repository is the one to
-        check out. Mirrors the worker's
-        ``_resolve_review_repo_dir``: a PR that touches exactly one
-        sub-repository is scoped to it, a PR that touches several is
-        scoped to the workspace itself.
+        sub-repository's own root, so the repository key is resolved
+        from the workspace's repository list inside the sandbox.
+        Mirrors the worker's ``_resolve_review_repo_dir``: a PR that
+        touches exactly one sub-repository is scoped to it, a PR
+        that touches several is scoped to the workspace itself.
         """
         if repo_type != REPO_TYPE_WORKSPACE:
             return ""
         if pr_repo and pr_repo != project_repo:
-            # The PR is against a sub-repository of the workspace:
-            # the PR's repository is the sub-repository to check the
-            # head ref out in.
-            key = repo_key_for_url(
-                self.gitea.get_file(project_repo, ".repos"), pr_repo)
-            if key:
-                log(f"dispatch: sandbox: PR is against sub-repo "
-                    f"{pr_repo}")
-                return key
-            log(f"dispatch: sandbox: PR repo {pr_repo} is not a "
-                f"sub-repo of {project_repo}; checking out at the "
-                f"workspace level")
+            log(f"dispatch: sandbox: PR is against sub-repo {pr_repo}; "
+                "resolving repository key in sandbox")
             return ""
         files = self.gitea.get_pr_files(pr_repo, pr_number) or []
         prefixes = {f["path"].split("/", 1)[0]
@@ -1020,7 +1013,8 @@ class DispatchCommand(CommandBase):
 
     def _apply_sandbox_pod(self, sandbox_id, project_repo=None, repo_type="",
                            pr_branch="", pr_number=None, sub_repo="",
-                           distro=slash_commands.SANDBOX_DEFAULT_DISTRO):
+                           distro=slash_commands.SANDBOX_DEFAULT_DISTRO,
+                           pr_repo=""):
         """kubectl-apply the sandbox Pod manifest.
 
         Pod layout:
@@ -1338,6 +1332,8 @@ class DispatchCommand(CommandBase):
                             "--branch", pr_branch,
                             "--pr", str(pr_number or ""),
                         ] if project_repo else []) + ([
+                            "--pr-repo", pr_repo,
+                        ] if pr_repo else []) + ([
                             "--subrepo", sub_repo,
                         ] if sub_repo else []),
                         "ports": [

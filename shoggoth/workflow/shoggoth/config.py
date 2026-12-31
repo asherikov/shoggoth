@@ -32,6 +32,7 @@ class Parameters:
             # (Agent.AGENT_TIMEOUT): the per-prompt ceiling, so a single
             # hung agent doesn't burn the whole run's budget.
             ("shoggoth_agent_timeout", "SHOGGOTH_AGENT_TIMEOUT", False, "1200"),
+            ("shoggoth_ci_failure_max_iterations", "SHOGGOTH_CI_FAILURE_MAX_ITERATIONS", False, "3"),
             # In-cluster zot registry Service port: the registry is
             # reached at http://registry:80 with no per-instance
             # configuration. The env override remains for runs outside
@@ -88,6 +89,13 @@ class Parameters:
             self.shoggoth_agent_timeout = int(self.shoggoth_agent_timeout)
         except ValueError:
             die("SHOGGOTH_AGENT_TIMEOUT must be an integer number of seconds")
+        try:
+            self.shoggoth_ci_failure_max_iterations = int(
+                self.shoggoth_ci_failure_max_iterations)
+        except ValueError:
+            die("SHOGGOTH_CI_FAILURE_MAX_ITERATIONS must be an integer")
+        if self.shoggoth_ci_failure_max_iterations < 1:
+            die("SHOGGOTH_CI_FAILURE_MAX_ITERATIONS must be at least 1")
 
     def resolve_ldap_dn(self, base):
         """Return ``ou=people,dc=<shoggoth_domain_components>``.

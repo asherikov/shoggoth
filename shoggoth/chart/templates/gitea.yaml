@@ -729,6 +729,7 @@ data:
       # would carry the same value as GITEA_SSH_HOST.
       envs:
         RUNNER_TOOL_CACHE: /toolcache
+        CCWS_JOBS: {{ .Values.gitea.ccwsJobs | quote }}
         SHOGGOTH_DOMAIN: {{ .Values.identity.domain }}
         GITEA_SSH_HOST: git.{{ .Values.identity.domain }}
         # GITEA_SERVER_URL is the direct service form, not the gateway
